@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COUNT = 200  # files of which a stop has to leave some, on a busy machine too
+COUNT = 200
 sys.path.insert(0, str(Path(__file__).parent))
 from made_pdf import MadePdf  # noqa: E402
 
@@ -54,6 +54,8 @@ def times(folder: Path) -> dict:
 
 
 def main():
+    # The background jobs of a shell ignore Ctrl-C, and so would the programs that are started here.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     with tempfile.TemporaryDirectory() as folder:
         old, new = Path(folder) / "old", Path(folder) / "new"
         (old / "a, b" / "c").mkdir(parents=True)
@@ -107,7 +109,8 @@ def main():
             (many / f"{i}.pdf").write_bytes(pdf(f"File number {i}"))
         for count in (1, 2):
             before = len(times(out))
-            run = start(many, "--output", out)
+            # Slow enough that the stop comes before the end on a busy machine, too.
+            run = start(many, "--output", out, "--ocr-all", "--cores", "1")
             while len(times(out)) < before + 3:
                 time.sleep(0.01)
             for _ in range(count):

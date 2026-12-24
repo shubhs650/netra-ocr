@@ -70,27 +70,35 @@ Later ones had 0.041 and 4.2%, because their line finder joined columns on scans
 here now was trained against that, and hasn't been measured there yet.
 
 Structure, on documents that training never saw. A unit counts if it has exactly its lines and its kind,
-so one line too many makes it wrong. "Papers" are 550 pages with their text in XML. "Made" are 605 pages
+so one line too many makes it wrong. "Papers" are 550 pages with their text in XML. "Made" are 606 pages
 that we printed in layouts that papers don't have, such as reports, notices, letters and laws, nearly
 half of them with scan damage.
 
 | | Papers | Made |
 | --- | ---: | ---: |
-| Lines whose kind is right | 94.9% | 96.3% |
-| Whole headings found, and right among those found | 90%, 86% | 93%, 94% |
+| Lines whose kind is right | 94.7% | 96.2% |
+| Whole headings found, and right among those found | 91%, 86% | 93%, 94% |
 | Whole paragraphs, likewise | 73%, 75% | 84%, 88% |
-| Whole list items, likewise | 62%, 87% | 76%, 80% |
-| Tables | 67 | 164 |
-| Pairs of cells beside or below each other | F 0.943 | F 0.977 |
-| Tables without any mistake in their rows, columns and wide cells | 49% | 85% |
+| Whole list items, likewise | 61%, 87% | 76%, 81% |
+| Whole tables, likewise | 37%, 39% | 77%, 65% |
+
+A table often comes out in two pieces, or with its caption or a note inside. The next results are about
+the cells alone, so there the table reader is given the lines of each true table.
+
+| | Papers | Made |
+| --- | ---: | ---: |
+| Tables | 63 | 164 |
+| Pairs of cells beside or below each other | F 0.933 | F 0.981 |
+| Tables without any mistake in their rows, columns and wide cells | 54% | 87% |
 
 In tagged PDFs from governments and arXiv, 68 to 78% of the lines have the kind that the tags say, but
 these tags are often wrong.
 
 ## Known limits
 
-- In tables without lines, a cell over several rows comes out as several cells. Half of the tables in papers
-  have a mistake somewhere in their rows, columns or wide cells.
+- In tables without lines, a cell over several rows comes out as several cells. Of the tables in papers,
+  46% have a mistake somewhere in their rows, columns or wide cells. The most common one is that two
+  rows of numbers become one where the text beside them has two lines.
 - Lines with only a number, a letter or a short word have more errors than whole lines: about 6% of
   their characters on our test PDFs, for each reader alone.
 - The long s (ſ) of print before 1800 isn't among the characters that the readers know.

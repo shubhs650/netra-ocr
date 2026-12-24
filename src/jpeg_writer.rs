@@ -4,6 +4,7 @@
 //! `jpeg.rs` reads such files.
 
 use crate::deflate::code_lengths;
+use std::simd::Simd;
 
 /// Brightness, and blue and red against it if the picture has colors. Those have a place for each
 /// two by two pixels, and stand at 128 where there is no color.
@@ -81,7 +82,12 @@ struct Plane<'a> {
 }
 
 /// One block's waves, divided by their steps, in the order in which they are sent.
-type Block = [i32; 64];
+type Block = [i16; 64];
+type V = Simd<i32, 8>;
+
+/// With this many bits, a factor in place of a division is exact for numbers below 4,096 and steps
+/// up to 255. A wave is at most 1,024 large.
+const FACTOR_BITS: u32 = 20;
 
 struct Encoder {
     waves: [[i32; 8]; 8],
@@ -89,31 +95,64 @@ struct Encoder {
     steps: [[i32; 64]; 2],
 }
 
+/// The same, as the kernel needs it: what each of eight pixels adds to all waves, and half of each
+/// step and the factor that divides by it.
+struct Kernel {
+    parts: [V; 8],
+    halves: [[V; 8]; 2],
+    factors: [[V; 8]; 2],
+}
+
 impl Encoder {
-    fn block(&self, plane: &Plane, across: usize, down: usize) -> Block {
-        let mut rows = [[0i32; 8]; 8];
+    fn kernel(&self) -> Kernel {
+        let part = |x: usize| V::from_array(std::array::from_fn(|wave| self.waves[wave][x]));
+        let rows = |of: &dyn Fn(i32) -> i32| {
+            let row = |kind: usize, y: usize| {
+                V::from_array(std::array::from_fn(|x| of(self.steps[kind][8 * y + x])))
+            };
+            [std::array::from_fn(|y| row(0, y)), std::array::from_fn(|y| row(1, y))]
+        };
+        Kernel {
+            parts: std::array::from_fn(part),
+            halves: rows(&|step| step << (LAST_BITS - 1)),
+            factors: rows(&|step| ((1 << FACTOR_BITS) + step - 1) / step),
+        }
+    }
+
+    fn block(&self, kernel: &Kernel, plane: &Plane, across: usize, down: usize) -> Block {
+        let mut rows = [V::splat(0); 8];
         for (y, row) in rows.iter_mut().enumerate() {
             // Past its end a picture goes on as it ends.
             let start = (8 * down + y).min(plane.height - 1) * plane.width;
-            let mut pixels = [0i32; 8];
-            for (x, pixel) in pixels.iter_mut().enumerate() {
-                let at = start + (8 * across + x).min(plane.width - 1);
-                *pixel = plane.pixels[at] as i32 - 128;
+            let left = start + 8 * across;
+            let mut pixels = [0u8; 8];
+            if 8 * across + 8 <= plane.width {
+                pixels.copy_from_slice(&plane.pixels[left..left + 8]);
+            } else {
+                for (x, pixel) in pixels.iter_mut().enumerate() {
+                    *pixel = plane.pixels[start + (8 * across + x).min(plane.width - 1)];
+                }
             }
-            for (value, wave) in row.iter_mut().zip(&self.waves) {
-                let sum: i32 = wave.iter().zip(&pixels).map(|(a, b)| a * b).sum();
-                *value = (sum + (1 << (FIRST_SHIFT - 1))) >> FIRST_SHIFT;
+            let mut sum = V::splat(1 << (FIRST_SHIFT - 1));
+            for (&part, &pixel) in kernel.parts.iter().zip(&pixels) {
+                sum += part * V::splat(pixel as i32 - 128);
             }
+            *row = sum >> V::splat(FIRST_SHIFT as i32);
         }
-        let mut out = [0; 64];
-        for (value, &place) in out.iter_mut().zip(&self.order) {
-            let wave = &self.waves[place / 8];
-            let sum: i32 = wave.iter().zip(&rows).map(|(a, row)| a * row[place % 8]).sum();
-            let step = self.steps[plane.kind][place] << LAST_BITS;
-            let size = (sum.abs() + step / 2) / step;
-            *value = if sum < 0 { -size } else { size };
+        let mut all = [0i32; 64];
+        let (halves, factors) = (&kernel.halves[plane.kind], &kernel.factors[plane.kind]);
+        for (y, out) in all.chunks_exact_mut(8).enumerate() {
+            let mut sum = V::splat(0);
+            for (&row, &factor) in rows.iter().zip(&self.waves[y]) {
+                sum += row * V::splat(factor);
+            }
+            // The sign is all ones or zeros, which turns a number into its opposite or not.
+            let sign = sum >> V::splat(31);
+            let size = ((sum ^ sign) - sign + halves[y]) >> V::splat(LAST_BITS as i32);
+            let size = (size * factors[y]) >> V::splat(FACTOR_BITS as i32);
+            out.copy_from_slice(&((size ^ sign) - sign).to_array());
         }
-        out
+        std::array::from_fn(|k| all[self.order[k]] as i16)
     }
 }
 
@@ -124,13 +163,13 @@ fn size_of(value: i32) -> u32 {
 
 /// Calls `put` with each symbol of a block, the bits after it and how many these are. The first
 /// symbol is for the mean, as its difference from the last one.
-fn symbols(block: &Block, last: i32, put: &mut dyn FnMut(bool, u8, u32, u32)) {
+fn symbols(block: &Block, last: i16, put: &mut impl FnMut(bool, u8, u32, u32)) {
     // Numbers below 0 are sent as one less, without their sign.
     let bits = |value: i32, size: u32| (value - (value < 0) as i32) as u32 & ((1u32 << size) - 1);
-    let mean = block[0] - last;
+    let mean = block[0] as i32 - last as i32;
     put(true, size_of(mean) as u8, bits(mean, size_of(mean)), size_of(mean));
     let mut zeros = 0;
-    for &value in &block[1..] {
+    for value in block[1..].iter().map(|&value| value as i32) {
         if value == 0 {
             zeros += 1;
             continue;
@@ -233,6 +272,7 @@ pub fn write(picture: &Picture, quality: i32) -> Option<Vec<u8>> {
         }
     }
 
+    let kernel = encoder.kernel();
     // Blocks in the order in which they are sent, with the plane of each.
     let mut blocks: Vec<(usize, Block)> = Vec::new();
     for down in 0..h.div_ceil(8 * share) {
@@ -241,7 +281,7 @@ pub fn write(picture: &Picture, quality: i32) -> Option<Vec<u8>> {
                 for k in 0..plane.share * plane.share {
                     let x = across * plane.share + k % plane.share;
                     let y = down * plane.share + k / plane.share;
-                    blocks.push((p, encoder.block(plane, x, y)));
+                    blocks.push((p, encoder.block(&kernel, plane, x, y)));
                 }
             }
         }

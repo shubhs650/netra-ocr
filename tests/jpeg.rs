@@ -28,6 +28,9 @@ const DAMAGED: usize = 2000;
 /// At a quality, the mean square of the difference to the image that was written. libjpeg's files
 /// of six such images have up to 0.34 and 19.5.
 const WRITTEN: [(i32, f64); 2] = [(95, 0.6), (60, 20.0)];
+/// The hash of the files as the first, plain version of the writer made them (PR 67). The fast one has
+/// to give the same bytes.
+const PLAIN: u32 = 0xda1b_c66b;
 
 struct Random(u64);
 
@@ -96,7 +99,7 @@ fn main() {
     }
     println!("{} images look as they should at all sizes", NAMES.len());
     println!("{} damaged images, {} refused, {} decoded", refused + decoded, refused, decoded);
-    hash = check_written(&mut decoder, &mut random, hash);
+    check_written(&mut decoder);
     println!("hash {:08x}", hash);
     if refused == 0 || decoded == 0 {
         fail("the damage", "is not varied enough");
@@ -104,8 +107,8 @@ fn main() {
 }
 
 /// Writes images of many sizes, with colors and without, and reads them again.
-fn check_written(decoder: &mut Decoder, random: &mut Random, mut hash: u32) -> u32 {
-    let mut out = Vec::new();
+fn check_written(decoder: &mut Decoder) {
+    let (mut out, mut hash, mut random) = (Vec::new(), 7, Random(0x9E37_79B9_7F4A_7C15));
     let sizes = [(1, 1), (8, 8), (9, 7), (16, 17), (33, 5), (100, 75), (200, 131)];
     for (width, height) in sizes {
         for (quality, most) in WRITTEN {
@@ -140,8 +143,10 @@ fn check_written(decoder: &mut Decoder, random: &mut Random, mut hash: u32) -> u
     if write(&Picture { width: 9, height: 9, ..Picture::default() }, 85).is_some() {
         fail("an image without pixels", "is written");
     }
+    if hash != PLAIN {
+        fail("the written images", &format!("aren't those of the plain version, but {:08x}", hash));
+    }
     println!("{} written images look the same", 4 * sizes.len());
-    hash
 }
 
 fn damage(bytes: &mut Vec<u8>, round: usize, random: &mut Random) {

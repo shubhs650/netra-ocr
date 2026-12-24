@@ -5,8 +5,9 @@
 //! 1. Lines at the same height make a band.
 //! 2. Learned trees say for each gap between two words of a band whether a column ends there.
 //! 3. The columns are the fewest that part all these gaps.
-//! 4. More trees say whether a band goes on with the row above, as where a cell has several lines,
-//!    and whether a row is a head.
+//! 4. More trees say whether a band goes on with the row above, as where a cell has several lines.
+//!    They look twice: the second time they see what was said of the bands around.
+//! 5. The last trees say whether a row is a head.
 //!
 //! `train/netra/tables.py` is the plain version, and gives the same cells.
 
@@ -19,7 +20,11 @@ use crate::spans::{self, Frame};
 use crate::weights::{Error, File};
 
 const GAP: usize = 22;
-const ROW: usize = 26;
+const ROW: usize = 34;
+/// What tells of a row is told again with eight scores.
+const AGAIN: usize = ROW + 8;
+/// In place of a score, where there is no band.
+const NOTHING: f32 = 1e9;
 const HEAD: usize = 15;
 /// A table with more gaps between words isn't one.
 const MOST_GAPS: usize = 20_000;
@@ -27,6 +32,7 @@ const MOST_GAPS: usize = 20_000;
 pub struct Tables {
     gaps: Forest,
     rows: Forest,
+    again: Forest,
     heads: Forest,
 }
 
@@ -70,6 +76,7 @@ impl Tables {
         Ok(Tables {
             gaps: Forest::new(file, "gaps", GAP, 1)?,
             rows: Forest::new(file, "rows", ROW, 1)?,
+            again: Forest::new(file, "again", AGAIN, 1)?,
             heads: Forest::new(file, "heads", HEAD, 1)?,
         })
     }
@@ -98,9 +105,9 @@ impl Tables {
             bands.iter().zip(&ends).map(|(band, ends)| self::pieces(band, ends, &cuts)).collect();
 
         let mut rows: Vec<Vec<usize>> = vec![vec![0]];
-        for i in 1..bands.len() {
+        for (i, goes_on) in (1..bands.len()).zip(self.go_on(&sheet, &pieces, columns)) {
             let last = rows.len() - 1;
-            if self.rows.says(&sheet.row(i, &pieces, columns)) {
+            if goes_on {
                 rows[last].push(i);
             } else {
                 rows.push(vec![i]);
@@ -128,6 +135,32 @@ impl Tables {
         };
         spans::stretch(&mut grid, &frame);
         Some(grid)
+    }
+
+    /// Whether each band but the first goes on with the row above. The second trees also see what
+    /// the first ones say of the two bands before and after, and of all.
+    fn go_on(&self, sheet: &Sheet, pieces: &[Vec<Piece>], columns: usize) -> Vec<bool> {
+        let layout = Layout::new(sheet, pieces, columns);
+        let looks: Vec<[f32; ROW]> =
+            (1..pieces.len()).map(|i| sheet.row(i, pieces, &layout)).collect();
+        let mut scores = vec![NOTHING; looks.len() + 4];
+        let (mut ones, mut most, mut least) = (0usize, f32::NEG_INFINITY, f32::INFINITY);
+        for (look, score) in looks.iter().zip(&mut scores[2..]) {
+            *score = self.rows.scores(look)[0] as f32;
+            ones += (*score > 0.0) as usize;
+            most = most.max(*score);
+            least = least.min(*score);
+        }
+        let share = (ones as f64 / looks.len() as f64) as f32;
+        let mut all = [0.0; AGAIN];
+        let mut out = Vec::new();
+        for (i, look) in looks.iter().enumerate() {
+            all[..ROW].copy_from_slice(look);
+            all[ROW..ROW + 5].copy_from_slice(&scores[i..i + 5]);
+            all[ROW + 5..].copy_from_slice(&[share, most, least]);
+            out.push(self.again.says(&all));
+        }
+        out
     }
 }
 
@@ -268,6 +301,52 @@ fn pieces(band: &Band, ends: &[bool], cuts: &[f64]) -> Vec<Piece> {
 struct RowLook {
     weight: f64,
     digits: f64,
+}
+
+/// Which columns the bands fill, and how far the texts of a column reach.
+struct Layout {
+    columns: usize,
+    /// For each band the piece in each column.
+    places: Vec<Vec<Option<Piece>>>,
+    /// Where the texts of each column start and end, without those over several columns.
+    ends: Vec<(f64, f64)>,
+    /// The share of bands with something in the first column, and of places that are filled.
+    with_first: f64,
+    filled: f64,
+    /// For each step between two bands how many are smaller.
+    ranks: Vec<usize>,
+}
+
+impl Layout {
+    fn new(sheet: &Sheet, pieces: &[Vec<Piece>], columns: usize) -> Layout {
+        let n = pieces.len();
+        let mut places = vec![vec![None; columns]; n];
+        let mut ends = vec![(f64::INFINITY, f64::NEG_INFINITY); columns];
+        let (mut firsts, mut count) = (0usize, 0usize);
+        for ((band, own), places) in sheet.bands.iter().zip(pieces).zip(&mut places) {
+            for piece in own {
+                for place in places.iter_mut().skip(piece.column).take(piece.columns) {
+                    *place = Some(*piece);
+                }
+                if piece.columns == 1 {
+                    let (from, to) = &mut ends[piece.column];
+                    *from = from.min(band.words[piece.first].x0);
+                    *to = to.max(band.words[piece.last].x1);
+                }
+            }
+            firsts += places[0].is_some() as usize;
+            count += places.iter().flatten().count();
+        }
+        let mut order: Vec<usize> = (0..sheet.steps.len()).collect();
+        order.sort_by(|&a, &b| sheet.steps[a].total_cmp(&sheet.steps[b]));
+        let mut ranks = vec![0; order.len()];
+        for (rank, &i) in order.iter().enumerate() {
+            ranks[i] = rank;
+        }
+        let with_first = firsts as f64 / n as f64;
+        let filled = count as f64 / (n * columns) as f64;
+        Layout { columns, places, ends, with_first, filled, ranks }
+    }
 }
 
 /// The bands of a table with what they are compared with.
@@ -483,17 +562,10 @@ impl<'a, 'b> Sheet<'a, 'b> {
     }
 
     /// What tells whether band `i` goes on with the row of the one above.
-    fn row(&self, i: usize, pieces: &[Vec<Piece>], columns: usize) -> [f32; ROW] {
+    fn row(&self, i: usize, pieces: &[Vec<Piece>], layout: &Layout) -> [f32; ROW] {
         let (one, two) = (&self.bands[i - 1], &self.bands[i]);
-        let mut above: Vec<Option<Piece>> = vec![None; columns];
-        let mut below: Vec<Option<Piece>> = vec![None; columns];
-        for (places, pieces) in [(&mut above, &pieces[i - 1]), (&mut below, &pieces[i])] {
-            for piece in pieces {
-                for place in places.iter_mut().skip(piece.column).take(piece.columns) {
-                    *place = Some(*piece);
-                }
-            }
-        }
+        let columns = layout.columns;
+        let (above, below) = (&layout.places[i - 1], &layout.places[i]);
         let shared: Vec<usize> =
             (0..columns).filter(|&k| above[k].is_some() && below[k].is_some()).collect();
         let only_above = (0..columns).filter(|&k| above[k].is_some() && below[k].is_none()).count();
@@ -522,7 +594,24 @@ impl<'a, 'b> Sheet<'a, 'b> {
             .iter()
             .map(|p| two.words[p.last].x1 - two.words[p.first].x0)
             .fold(f64::NEG_INFINITY, |a, b| a.max(b));
+        // A text goes on in the next line only if that line's first word had no room in this one.
+        let (mut least_room, mut rooms, mut wraps, mut numbers) = (f64::INFINITY, 0, 0, 0);
+        for ((above, below), ends) in above.iter().zip(below).zip(&layout.ends) {
+            let (Some(above), Some(below)) = (above, below) else { continue };
+            if above.columns > 1 || below.columns > 1 {
+                continue;
+            }
+            let (start, next) = (&one.words[above.first], &two.words[below.first]);
+            let own = one.words[above.last].x1 - start.x0;
+            let wanted = own + 0.3 * self.height + next.x1 - next.x0;
+            let room = (ends.1 - ends.0 - wanted) / self.height;
+            least_room = least_room.min(room);
+            rooms += 1;
+            wraps += (room > 0.5) as usize;
+            numbers += (has_digits(start.text) && has_digits(next.text)) as usize;
+        }
         let step = self.steps[i - 1];
+        let against = |other: Option<&f64>| other.map_or(-1.0, |other| step / other.max(1e-3));
         let width = (self.right - self.left).max(1e-3);
         let (first_above, first_below) = (above[0].is_some(), below[0].is_some());
         let all: [f64; ROW] = [
@@ -552,6 +641,14 @@ impl<'a, 'b> Sheet<'a, 'b> {
             share(&starts, &|text| "(±)".contains(first(text))),
             step / self.least_step.max(1e-3),
             (two.words[0].x0 - one.words[0].x0) / self.height,
+            if rooms > 0 { least_room } else { -9.0 },
+            if rooms > 0 { wraps as f64 / rooms as f64 } else { -1.0 },
+            numbers as f64 / rooms.max(1) as f64,
+            layout.with_first,
+            layout.filled,
+            layout.ranks[i - 1] as f64 / (self.steps.len() - 1).max(1) as f64,
+            against(if i > 1 { self.steps.get(i - 2) } else { None }),
+            against(self.steps.get(i)),
         ];
         all.map(|value| value as f32)
     }
@@ -642,7 +739,7 @@ impl<'a, 'b> Sheet<'a, 'b> {
 }
 
 /// The value in the middle, or the mean of the two there.
-fn median(mut values: Vec<f64>) -> f64 {
+pub fn median(mut values: Vec<f64>) -> f64 {
     values.sort_by(|a, b| a.total_cmp(b));
     let half = values.len() / 2;
     match values.len() {
