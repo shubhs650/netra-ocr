@@ -14,6 +14,7 @@ from make_lines import read  # noqa: E402
 from .render import encode  # noqa: E402
 
 BUCKET = 32  # widths are rounded up to this
+NARROW = 160  # most lines up to this wide get no empty columns, as in the engine
 MOST_LINES = 256
 
 
@@ -46,7 +47,9 @@ class Lines:
             batches = []
             self.rng.shuffle(lines)
             for line in lines:
-                width = -(-(line[0].shape[1] + 8) // BUCKET) * BUCKET
+                width = line[0].shape[1]
+                if width > NARROW or self.rng.random() < 0.4:
+                    width = -(-(width + 8) // BUCKET) * BUCKET
                 bucket = buckets.setdefault(width, [])
                 bucket.append(line)
                 if len(bucket) >= min(MOST_LINES, max(4, self.columns // width)):
@@ -67,7 +70,7 @@ class Lines:
         images = np.zeros((len(batch), 1, 32, width), np.uint8)
         for image, (pixels, _) in zip(images, batch):
             # A line may start at any column, so strides see each letter at every phase.
-            at = self.rng.randrange(0, 8)
+            at = self.rng.randrange(0, max(1, min(8, width - pixels.shape[1] + 1)))
             image[0, :, at : at + pixels.shape[1]] = pixels[:, : width - at]
         texts = [encode(t) for _, t in batch]
         return (
