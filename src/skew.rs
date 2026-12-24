@@ -66,14 +66,15 @@ pub fn find_turn(page: &Image, contrast: u8, work: &mut Skew) -> (Turn, Option<T
     let turned = work.best_slope(page.w, count);
     let turned_heights = work.text_heights(page.w, contrast);
     let turned_is_best = turned.0 > level.0;
-    // A narrow column of numbers looks turned, too.
-    let is_small = page.w * page.h < SMALL;
     let is_clear = CLEAR * level.0.min(turned.0) <= level.0.max(turned.0);
-    let is_clear = is_clear && !(is_small && turned_is_best);
     let (height, least) = level_heights;
     let level = Turn { turns: 0, slope: level.1, height, least };
     let (height, least) = turned_heights;
     let turned = Turn { turns: 1, slope: -turned.1, height, least };
+    // A narrow column of numbers or a single digit looks turned, too.
+    if turned_is_best && page.w * page.h < SMALL {
+        return (level, Some(turned));
+    }
     let (best, other) = if turned_is_best { (turned, level) } else { (level, turned) };
     (best, if is_clear { None } else { Some(other) })
 }
