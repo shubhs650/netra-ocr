@@ -50,6 +50,46 @@ block for all pixels, then its second, and so on. Three rules follow:
 - Each run of pixels has margins of zeros, as wide as the layers that read it need.
 - Runs of one row are never a multiple of 4 KiB apart, or they would share cache sets.
 
+## The int8 kernel and its proof
+
+`int8/` is a crate of its own, in full Rattle. Its machine code multiplies 6 rows of unsigned 8-bit
+inputs by the signed 8-bit weights of 16 outputs, and a proof says that every sum equals the plain
+formula.
+
+| File | What it does |
+| --- | --- |
+| `int8/src/lib.rt` | `Panel`, which checks weights once, and the kernel's contract with its slow reference |
+| `int8/specs/Lib.antt` | The formula, and what the kernel asks for. Read this to see what is proved. |
+| `int8/specs/Kernel.antt` | The machine code |
+| `int8/proofs/` | The proof. The compiler checks it, so nobody has to read it to trust it. |
+| `int8/check/` | A program that compares the kernel with the formula again, and measures its speed |
+
+```bash
+tools/prove.sh kernel 4   # proves the kernel, tests it, and measures it on 4 threads
+tools/prove.sh dev        # only rechecks the kernel's proof after an edit, in seconds
+tools/prove.sh engine     # proves the whole engine memory safe, and writes build/netra-proved
+```
+
+```rust
+let panel = Panel::new(weights, &biases)?;   // None if a weight is beyond 64 either way
+panel.multiply(&x[8 * pixel..], stride, &mut sums);
+```
+
+- Input `8 * b + i` of row `r` is at `stride * b + 8 * r + i`. This is a tensor's row with bytes in
+  place of `f32`, where the kernel's rows are pixels and `stride` is 8 times the tensor's.
+- Weight `i` of output `o` is at `64 * (i / 4) + 4 * o + i % 4`. Pad the inputs with weights of 0 to a
+  multiple of 8.
+- The sum of row `r` and output `o` is at `16 * r + o`. Sums are 32-bit integers that start from the
+  biases, and scaling them back to 8 bits is up to the caller.
+- With fewer than 6 rows left, move the last tile back over rows that are done, or let it read the
+  margin and ignore those sums.
+- **The machine code runs only in a proved build.** Any other build runs the reference, which is
+  about fifty times slower. So `src/` uses this crate only under `#[cfg(feature = "int8")]`, which
+  `tools/prove.sh engine` turns on.
+
+What the proofs don't cover: a panic, how long anything takes, and how good the text is. Code in
+`src/` has no contracts, so for it "proved" means that it can't read or write out of bounds.
+
 ## Rules for code here
 
 - Every `.rs` file must build with both compilers, and `tools/test.sh` compares their outputs.
