@@ -491,6 +491,10 @@ DEEPEST = 6
 LONGEST_LABEL = 3.0  # of numbers and marks beside a column, in heights
 FILL = 0.7  # of its column's width that a row of running text covers
 SPLIT_ROWS = 4  # above and below a line, that can show a gutter in it
+ALIGNED_ROWS = 4  # show a gutter if the text goes on at the same place in all of them, as a column does
+ALIGNED = 0.3  # how far from that place, in heights
+ALIGNED_GUTTER = 0.8  # how wide such a gutter has to be in the line itself, in heights
+SHORTEST_PART = 8.0  # of the line's parts on both sides of such a gutter, in heights
 
 
 @dataclass
@@ -677,13 +681,15 @@ def split_lines(boxes: list[Box], words: list[list[tuple[float, float]]]) -> lis
 
 def _split_once(boxes: list[Box], words: list[list[tuple[float, float]]]) -> list[tuple[int, int, int]]:
     """A wide space in a line is a gutter if two of the rows around it have lines on both sides of
-    it, and those to the right start about where the line goes on."""
+    it, and those to the right start about where the line goes on. Or if it has much text on both
+    sides, and four rows leave the space free and have a word that starts right after it."""
     rows = _rows(boxes, list(range(len(boxes))))
     row_of = {i: r for r, row in enumerate(rows) for i in row}
 
-    def count_shown(i: int, gap: tuple[float, float], step: int) -> int:
-        """How many of the rows above or below line i show the gutter."""
-        line, r, y, count, seen = boxes[i], row_of[i] + step, boxes[i].y, 0, 0
+    def count_shown(i: int, gap: tuple[float, float], step: int) -> tuple[int, int]:
+        """How many of the rows above or below line i have lines on both sides of the gutter, and
+        how many a word that starts right after it."""
+        line, r, y, count, aligned, seen = boxes[i], row_of[i] + step, boxes[i].y, 0, 0, 0
         free = gap
         while 0 <= r < len(rows) and seen < SPLIT_ROWS:
             row = rows[r]
@@ -695,15 +701,17 @@ def _split_once(boxes: list[Box], words: list[list[tuple[float, float]]]) -> lis
                 break
             y = boxes[near[0]].y
             seen += 1
-            free = _free_part(free, [span for k in near for span in words[k]])
+            spans = [span for k in near for span in words[k]]
+            free = _free_part(free, spans)
             if free[1] - free[0] < SMALLEST_GUTTER * line.height:
                 break
-            # A line's box reaches a little further than its words.
             middle = (free[0] + free[1]) / 2
             starts = [boxes[k].x0 for k in row if boxes[k].x0 >= middle]
             has_left = any(boxes[k].x1 <= middle for k in row)
             count += has_left and bool(starts) and abs(min(starts) - gap[1]) < line.height
-        return count
+            starts = [x0 for x0, _ in spans if x0 >= middle]
+            aligned += bool(starts) and abs(min(starts) - gap[1]) < ALIGNED * line.height
+        return count, aligned
 
     pieces = []
     for i, line in enumerate(boxes):
@@ -712,7 +720,14 @@ def _split_once(boxes: list[Box], words: list[list[tuple[float, float]]]) -> lis
             gap = (words[i][k - 1][1], words[i][k][0])
             if gap[1] - gap[0] < SMALLEST_GUTTER * line.height:
                 continue
-            if count_shown(i, gap, -1) + count_shown(i, gap, 1) >= 2:
+            above, below = count_shown(i, gap, -1), count_shown(i, gap, 1)
+            shortest = min(gap[0] - line.x0, line.x1 - gap[1])
+            is_aligned = (
+                gap[1] - gap[0] > ALIGNED_GUTTER * line.height
+                and shortest > SHORTEST_PART * line.height
+                and above[1] + below[1] >= ALIGNED_ROWS
+            )
+            if above[0] + below[0] >= 2 or is_aligned:
                 pieces.append((i, first, k))
                 first = k
         pieces.append((i, first, len(words[i])))
@@ -901,14 +916,17 @@ def page_ends(frame: Frame, shape: tuple[int, int], is_flipped: bool) -> tuple[f
     return (-max(corners), -min(corners)) if is_flipped else (min(corners), max(corners))
 
 
-def upright_box(fit: Fit, is_flipped: bool, span: tuple[float, float] | None = None) -> Box:
-    """The line's box, or that of the part of it from one place in the box to another."""
-    if span is None:
-        x0, x1, y = fit.x0, fit.x1, fit.y
-    else:
-        x0, x1 = (-span[1], -span[0]) if is_flipped else span
-        y = at(fit, (x0 + x1) / 2)
-    return Box(-x1, -x0, -y, fit.height) if is_flipped else Box(x0, x1, y, fit.height)
+def upright_box(fit: Fit, is_flipped: bool) -> Box:
+    if is_flipped:
+        return Box(-fit.x1, -fit.x0, -fit.y, fit.height)
+    return Box(fit.x0, fit.x1, fit.y, fit.height)
+
+
+def part_of_box(fit: Fit, is_flipped: bool, span: tuple[float, float]) -> Box:
+    """The part of the line's box from one place in it to another."""
+    x0, x1 = span
+    y = -at(fit, (-x1 + -x0) / 2) if is_flipped else at(fit, (x0 + x1) / 2)
+    return Box(x0, x1, y, fit.height)
 
 
 def word_spans(words: list[Word], box: Box, place: Line) -> list[tuple[float, float]]:
@@ -1129,19 +1147,22 @@ class Models:
 
         words = [split_words(readings[i].chars, readings[i].crop) for i in range(len(fits))]
         kept = [i for i in range(len(fits)) if words[i] and readings[i].is_text()]
-        boxes = [upright_box(fits[i], attempt.is_flipped) for i in kept]
-        spans = [word_spans(words[i], box, places[i]) for i, box in zip(kept, boxes)]
-        pieces, whole = split_lines(boxes, spans), boxes
-        boxes = []
-        for k, a, b in pieces:
-            is_whole = b - a == len(spans[k])
-            span = (spans[k][a][0], spans[k][b - 1][1])
-            boxes.append(whole[k] if is_whole else upright_box(fits[kept[k]], attempt.is_flipped, span))
+        whole = [upright_box(fits[i], attempt.is_flipped) for i in kept]
+        spans = [word_spans(words[i], box, places[i]) for i, box in zip(kept, whole)]
+
+        def part(k: int, a: int, b: int) -> Box:
+            """From the first word to the last. The finder's box may reach into the space between
+            columns, so it doesn't count for the order."""
+            return part_of_box(fits[kept[k]], attempt.is_flipped, (spans[k][a][0], spans[k][b - 1][1]))
+
+        pieces = split_lines([part(k, 0, len(spans[k])) for k in range(len(kept))], spans)
+        tight = [part(*piece) for piece in pieces]
+        boxes = [whole[k] if b - a == len(spans[k]) else box for (k, a, b), box in zip(pieces, tight)]
         texts = [" ".join(word.text for word in words[kept[k]][a:b]) for k, a, b in pieces]
         seen = [Seen(b.x0, b.x1, b.y, b.height, text) for b, text in zip(boxes, texts)]
         kinds = find_kinds(seen, *attempt.ends)
         lines, uprights = [], []
-        for number, block in enumerate(order(boxes)):
+        for number, block in enumerate(order(tight)):
             for row in block:
                 for at, piece in enumerate(row):
                     k, a, b = pieces[piece]

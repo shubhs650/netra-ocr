@@ -389,6 +389,14 @@ fn two_columns(out: &mut String) {
     }
     out.push_str("across");
     show_pieces(out, &boxes, &words);
+
+    for moved in [0.0, 9.0] {
+        let words_of =
+            |r: usize| vec![(0.0, 180.0), (186.0, 380.0), (400.0 + moved * (r % 3) as f64, 780.0)];
+        let words: Vec<Vec<Extent>> = (0..9).map(words_of).collect();
+        out.push_str("aligned");
+        show_pieces(out, &column(0.0, 780.0, 0..9), &words);
+    }
 }
 
 /// Zones of one to four columns, with lines missing, short or moved.

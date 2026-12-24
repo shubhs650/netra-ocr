@@ -31,6 +31,7 @@ from read_blocks import blocks  # noqa: E402
 ROOT = Path(__file__).parent.parent
 SIZES = (10, 14, 20, 30, 60, 110, 160, 240, 400, 700)
 LONGEST = 30  # in heights
+FEWEST = 9  # characters of a block
 PAGES = 12  # a block is on one of a document's first pages
 LARGEST = 4e7  # pixels
 LONGEST_SIDE = 15_000
@@ -126,7 +127,7 @@ def document(job):
     doc = pypdfium2.PdfDocument(PDFS / f"{name}.pdf")
     number = rng.randrange(min(len(doc), PAGES))
     found = []
-    for block in blocks(Page(doc, number, 200)):
+    for block in blocks(Page(doc, number, 200), FEWEST):
         boxes = np.array([line.box for line in block])
         height = float(np.median(boxes[:, 3] - boxes[:, 2]))
         if len(block) <= 3 and (boxes[:, 1] - boxes[:, 0]).max() < LONGEST * height:
