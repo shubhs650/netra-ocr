@@ -95,38 +95,50 @@ result counts. The commands are at the top of `train/evaluate.py`.
 
 | Unseen fonts and texts | Reader alone | With all steps | Tesseract |
 | --- | --- | --- | --- |
-| 2,000 clean lines, 8 to 12 points at 200 dpi | 1.55 | **1.09** | 4.37 |
-| 2,000 damaged lines | 4.65 | **3.55** | 9.41 |
-| 2,000 clean lines, 5.5 to 7.5 points | 1.89 | **1.29** | 5.11 |
-| 2,000 clean lines in display fonts | 4.15 | **2.53** | 6.42 |
-| 40 clean pages | | 1.37 | **1.25** |
-| 40 damaged pages | | **4.38** | 9.17 |
+| 2,000 clean lines, 8 to 12 points at 200 dpi | 1.52 | **1.05** | 4.37 |
+| 8,000 such lines | | **0.96** | |
+| 2,000 damaged lines | 4.63 | **3.33** | 9.41 |
+| 2,000 clean lines, 5.5 to 7.5 points | 1.94 | **1.41** | 5.11 |
+| 2,000 clean lines in display fonts | 3.94 | **2.18** | 6.42 |
+| 40 clean pages | | 1.53 | **1.25** |
+| 40 damaged pages | | **4.40** | 9.16 |
 
-The gate for clean print is under 1%, and 1.09% misses it. Of its 83 font families, half have less
-than 0.45% errors. One, the decorative Sankofa Display, holds 29% of all errors, and three more with
-odd letter shapes (Yuji Mai, Yuji Boku, Wire One) another 27%. Most of the rest are in strings of
-random characters, where a language model can't help.
+The gate for clean print is under 1%. On the 2,000 lines that all earlier weights were measured on, 1.05%
+misses it. On 8,000 lines, which include these, 0.96% meets it, but only just: 90% of random samples
+of so many lines have between 0.88 and 1.05%. The weights of v0.1 have 0.98% there with the same
+engine. Of the 83 font families, half have less than 0.45% errors. One, the decorative Sankofa
+Display, holds 18% of all errors on the 8,000 lines, and three more with odd letter shapes (Yuji Boku,
+Yuji Mai, Wire One) another 35%. Most of the rest are in strings of random characters, where a
+language model can't help.
+
+On the lines of 5.5 to 7.5 points, a single line holds 0.05 points. Its 39 leader dots are read as
+hyphens.
 
 On the clean pages Tesseract is a little better, because of one page in an odd outline font with a gap
-in every letter. It holds nearly all of our errors, at 26%, where Tesseract has 15%. On the other 39
-pages we have 0.30% and Tesseract 0.65%. One of the damaged pages is so thin that neither can read
-it. On the other 39, we have 1.13% and Tesseract 6.27%.
+in every letter. It holds nearly all of our errors, at 30%, where Tesseract has 15%. On the other 39
+pages we have 0.29% and Tesseract 0.65%. One of the damaged pages is so thin that neither can read
+it. On the other 39, we have 1.11% and Tesseract 6.27%.
 
 "All steps" are the careful reader and the language model. Without the careful reader, the four sets
-of lines have 1.29, 3.98, 1.50 and 2.95% errors.
+of lines have 1.21, 3.89, 1.60 and 2.84% errors.
+
+| 2,000 lines of a number or a short word | Weights of v0.1 | These |
+| --- | --- | --- |
+| From test PDFs | 6.00 | **4.55** |
+| Made | 10.32 | **7.42** |
 
 | Real print that training never sees | First weights | These |
 | --- | --- | --- |
 | 94 pages of old English books (`train/read_scans.py --page 1`) | 0.38 | **0.20** |
-| 125 pages of modern PDFs (`train/read_pdfs.py --first 2`) | 0.65 | **0.45** |
+| 125 pages of modern PDFs (`train/read_pdfs.py --first 2`) | 0.65 | **0.44** |
 
 | 1,400 to 2,000 real lines of tests, each reader alone | Reader | Careful reader |
 | --- | --- | --- |
-| Test PDFs of 2026 | 1.55 | 1.39 |
+| Test PDFs of 2026 | 1.55 | 1.38 |
 | Old English books | 0.27 | 0.24 |
-| Old books in five other languages | 1.27 | 1.09 |
+| Old books in five other languages | 1.09 | 0.90 |
 
-8 bits cost 0.01 points on the clean lines and 0.05 on the damaged ones, where 0.1 is allowed.
+8 bits cost less than 0.01 points on 4,000 clean lines, where 0.1 is allowed.
 
 **The finder** covers the middle half of each line. On real modern pages, what it finds and the truth
 share 89.7% of the area that either has, where the first weights had 87.7%, and on made pages 88.3%
@@ -150,10 +162,15 @@ of each set, before the change to 8 bits:
 | Test PDFs of 2026 | 1.46 | 1.42 | **1.41** |
 | Made lines of a few characters | 8.75 | **8.71** | 8.73 |
 
-The careful reader gains as much. The weights in `models/` don't have this yet. Learning from the careful
+The careful reader gains as much, and both are averages in `models/`. Learning from the careful
 reader's scores, on the other hand, brought nothing: `DECISIONS.md` has the numbers.
 
 **The careful reader** is the design `large`, with twice the reader's multiply-adds. It learned from
-the same lines for 30,000 steps, and its errors stayed the same from step 26,000. It reads only lines
-with a character below 0.9 in confidence: 31% of the clean made lines and 9% of those from old books.
-The two readers make different mistakes, so choosing between their texts beats either one.
+the same lines for 30,000 steps, and its errors stayed the same from step 26,000. Two more runs of
+12,000 and 10,000 steps, now also with lines of a number or a short word, are the two of the average.
+With the run of 30,000 in it, too, those short lines got 3 to 6% more errors, and the others were no
+better on the whole.
+It reads only lines with a character below 0.9 in confidence: 29% of the clean made lines and 8% of
+those from old books. The two readers make different mistakes, so choosing between their texts beats
+either one. The hard ones it reads twice, which are 15 to 35% of what it reads
+([PIPELINE.md](PIPELINE.md#from-scores-to-text)).

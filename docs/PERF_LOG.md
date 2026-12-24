@@ -919,13 +919,79 @@ The structure is as good as before on 63 of the test documents (`train/train_str
 92.0% of the lines have the right kind, where it was 92.1%, and whole paragraphs have a precision of
 73.8% and a recall of 63.3%, where they had 73.0 and 62.6%. The tables stay at F 0.934.
 
-The rest stays as it was, measured before the readers of 8fd8494. On 125 modern pages (`--first 2`), 0.452% of the characters are wrong, and
-0.448% with the old finder. On 95 pages of old books it is 0.200% with both. There 1.74% of the text
-counts as missed instead of 1.19%, nearly all of it on one page, where the back page's print shows through
-and confuses the matching. Both finders read all of that page's own lines. The order takes 0.41 ms a
-page, where it took 0.39.
+The rest stays as it was, measured before the readers of 8fd8494. On 125 modern pages (`--first 2`),
+0.452% of the characters are wrong, and 0.448% with the old finder. On 95 pages of old books it is
+0.200% with both. There 1.74% of the text counts as missed instead of 1.19%, nearly all of it on one
+page, where the back page's print shows through and confuses the matching. Both finders read all of
+that page's own lines. The order takes 0.41 ms a page, where it took 0.39.
 
 Of 32,347 lines on the first four pages of 120 PDFs, 3 changed between body and head. Of blocks from 10
 to 700 px a line (`train/read_sizes.py --split test`), about as many are bad as with the old finder,
 and at 700 px 3 of 92 instead of 7. Pieces of 1 to 8 characters have a mean error rate of 13.8%
 instead of 14.6% on the test documents.
+
+## 2026-12-24: images of a number or a short word (machine A)
+
+More correct, not faster. Such an image has too few letters for the pipeline to tell their size, so the
+finder got it at 100 dpi, where a digit is one or two cells of its map. Then its core often stayed
+below the limit that keeps out specks, and nothing was read. Now all rows with text, from the first to
+the last, give the size.
+
+Pieces with a letter or a digit and at most 8 characters, cut out of the PDFs of
+`train/data_sources/pdfs_2026.tsv`. The error is the mean of the pieces' own error rates. "At half
+the size" is about what a screenshot has:
+
+| Pieces | Error before | after | Nothing read before | after |
+| --- | --- | --- | --- | --- |
+| 1,217 of the training documents, for tuning | 8.50% | 6.28% | 41 | 19 |
+| the same at half the size | 44.67% | 8.06% | 388 | 37 |
+| 469 turned pieces, for tuning | 34.29% | 30.85% | 39 | 26 |
+| 702 of the test documents | 9.52% | 7.31% | 24 | 12 |
+| the same at half the size | 53.04% | 10.21% | 249 | 29 |
+
+`train/read_blocks.py --least 1 --pages 200` goes from 3.70 to 3.38%, all of it on blocks of 1 to 4
+characters (17.34 to 15.09%). None of 550 usual pages changes, nor do longer blocks.
+
+Tried on the pieces for tuning, first as they are and then at half the size:
+
+| Scale, in times 100 dpi | Error | at half the size |
+| --- | --- | --- |
+| 4/3 for all images below 2 inches | 7.03% | 23.65% |
+| by the rows with text, times 1.15 | 6.32% | 6.87% |
+| times 1.3 | 6.30% | 7.52% |
+| times 1.45 | 6.82% | 8.08% |
+| times 1.15, and at least 4/3 | 7.27% | 6.87% |
+
+1.27 is what the height of longer text already uses. The one loss is images of nothing but a dot or an
+asterisk: a dozen more of the 76 for tuning are read as something else, or as nothing.
+
+## 2026-12-24: averaged weights (machine A)
+
+All three networks are now the average of two training runs (docs/MODELS.md). `build/netra-proved` and
+`-wide` from 05ed4e9 with these weights, on one core, all pages drawn as images, best of 5, against
+v0.1 a minute earlier or later:
+
+| Pages | CPU | v0.1 | now | Pages/s now |
+| --- | --- | --- | --- | --- |
+| "Attention Is All You Need", 15 pages | AVX2 | 1,404 ms | 1,601 ms | 9.4 |
+| | AVX-512 VNNI | 939 ms | 1,106 ms | 13.6 |
+| A PLOS article (`pone.0165630`), 33 pages | AVX2 | 4,253 ms | 4,210 ms | 7.8 |
+| | AVX-512 VNNI | 2,771 ms | 2,791 ms | 11.8 |
+
+The first reader is sure of 71% of the clean made lines, where v0.1's was of 69%. That pays for a part of
+the third reading.
+
+The weights of the vote (`WEIGHT`, `BONUS`, `DOUBTFUL`) were fitted again on one half of the lines kept
+for tuning, and checked on the other. No other choice was better by more than 1% on both, so they stay.
+Two more ideas for these images brought nothing, so they aren't in the engine:
+
+- **A lead for the upright reading.** Of the 1,217 pieces, 3 are read wrong because a digit reads better
+  as a letter on its side. A lead of 0.3 saves all 3, but of 469 pieces that really are turned, about 5
+  more are then read wrong.
+- **Rows of letters across two strips.** In a slanted stroke, as in a 7, two strips can each see only a
+  few rows, which makes it look like very small print. With the rows of neighboring strips together,
+  the height is off by more than 1.74 times on 0.5% of such pieces instead of 2.7%. But the finder of
+  PR 55 then leaves 17 pieces empty instead of 19, and the one after it (`runs/finder-mean2`) 11
+  instead of 12, with the same errors.
+
+With `runs/finder-mean2`, the scale by the rows with text takes the errors from 7.87 to 5.93%.

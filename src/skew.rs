@@ -48,9 +48,9 @@ pub struct Turn {
     pub turns: usize,
     /// In units.
     pub slope: i32,
-    /// The usual height of a line's box, in pixels at half the page's size, or 0.
+    /// The usual height of a line's box, in pixels at half the page's size, or 0 without text.
     pub height: f64,
-    /// The same if the page's small text is what counts.
+    /// The same if the page's small text is what counts, or 0 if there is too little text to tell.
     pub least: f64,
 }
 
@@ -153,7 +153,7 @@ impl Skew {
         let good = &counts[SHORTEST - 1..LONGEST - 1];
         let n: usize = good.iter().sum();
         if n < FEWEST {
-            return (0.0, 0.0);
+            return (FULL_HEIGHT * self.rows_with_text(h, contrast) as f64, 0.0);
         }
         // Letters like "d" and "p" and capitals are the longer ones. The longest are pictures.
         let times_mean = |by: f64, tenth: usize| {
@@ -167,6 +167,21 @@ impl Skew {
             by * sum as f64 / (to - from) as f64
         };
         (times_mean(FULL_HEIGHT, 7), times_mean(LEAST_HEIGHT, 2))
+    }
+
+    /// From the first row with much change to the last. For a digit or a short word, that is how high
+    /// it is. On a page, it says that nothing is small.
+    fn rows_with_text(&self, h: usize, contrast: u8) -> usize {
+        let (mut first, mut end) = (h, 0);
+        for strip in self.strips.chunks_exact(h.max(1)) {
+            for (y, &change) in strip.iter().enumerate() {
+                if change >= contrast as u16 {
+                    first = first.min(y);
+                    end = end.max(y + 1);
+                }
+            }
+        }
+        end.saturating_sub(first)
     }
 
     /// The best score and its slope. Among equal scores, the flattest slope wins.
