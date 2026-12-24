@@ -106,3 +106,35 @@ no difference to one page:
 | 4 | 82 ms |
 
 Cleaning and the line finder stay on one thread, which is about 32 ms of it.
+
+## 2026-12-24: whole pages with the first trained weights (machine A)
+
+Weights: `models/` at commit fbb6874, trained on made pages only, and still in training. Of the
+6,133 words in the paper's text layer, 5,564 also came out of its images (91%), wherever they are on
+the page.
+
+The made A4 page of 42 full lines, on one thread, `bench/run.sh page`, best of 10:
+
+| Clean | Turn | Scale | Find lines | Fit boxes | Cut | Read lines | Decode | Whole page |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 3.1 ms | 1.7 ms | 2.1 ms | 23.5 ms | 0.6 ms | 5.5 ms | 96.9 ms | 5.9 ms | 141 ms |
+
+A digital paper of 15 US Letter pages, "Attention Is All You Need", rendered at 200 dpi. Its pages
+were sent 4 times to `build/netra --cores N --stats`, without the time to render them. Best of 3
+runs, of which the slowest took 38% longer:
+
+| Workers | Time for 60 pages | Pages/s | Against perfect scaling | Peak memory of the engine |
+| --- | --- | --- | --- | --- |
+| 1 | 6.23 s | 9.6 | | 37 MB |
+| 2 | 3.06 s | 19.6 | 102% | 64 MB |
+| 4 | 1.56 s | 38.5 | 100% | 117 MB |
+
+The machine shows its 4 virtual CPUs as 4 cores of one thread each, but other tenants use it too, so
+these can't show a loss of a few percent.
+
+The whole command on the same PDF, with starting Python and rendering, best of 3:
+
+| Command | Time for 15 pages | Per page |
+| --- | --- | --- |
+| `taskset -c 1 ./ocr attn.pdf --ocr-all --cores 1` | 2.13 s | 142 ms |
+| `./ocr attn.pdf --ocr-all --cores 4` | 0.76 s | 51 ms |

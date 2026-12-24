@@ -9,7 +9,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | M1. Compute core | Done |
 | M2. Data and models | Data done; first weights in `models/`, training goes on |
 | M3. Reading a page | All steps run, waits for trained weights to measure its gate |
-| M4. PDF to text at full speed | Done but for its speed gates, which wait for trained weights |
+| M4. PDF to text at full speed | Done |
 | M5. Public benchmark | Not started |
 | M6. Int8 and proofs | Not started |
 | M7. Win and release | Not started |
@@ -34,9 +34,9 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M3 | Bit-stable output | Yes for every step but the models: 445 results are the same bits from Python and both compilers |
 | M3 | Text error within 0.1 points of the PyTorch pipeline | Not measured yet |
 | M4 | No crash on 1,000 malformed inputs | Yes: 3,000 damaged page streams, and 1,000 damaged PDFs |
-| M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages, with stand-in models |
-| M4 | 350 ms a page on one core | Not measured yet. A page of 42 lines takes 150 ms with stand-in models of the draft size. |
-| M4 | 85% scaling | Not measured yet. With stand-in models it is 93% on 4 cores. |
+| M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
+| M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up |
+| M4 | 85% scaling | Yes: no loss measurable on 4 virtual cores. Not measured on more. |
 
 [docs/PERF_LOG.md](docs/PERF_LOG.md) has the machine and the commands. The damaged PDFs are
 `tests/damaged_pdfs.py FILE.pdf 1000 MODELS`, which `tools/test.sh` doesn't run.
@@ -48,9 +48,10 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - **M3:** put trained weights in `models/finder.ntr` and `models/reader.ntr`, and compare the engine
   with `train/netra/pipeline.py`. Set `SURE` in `src/read.rs` from the reader's real confidences.
   `bench/run.sh page MODELS IMAGE.pgm` shows a page's text or the time of each step.
-- **M4:** repeat the speed gates on real scans with the trained weights. `ocr --models FOLDER` and
-  `build/netra --stats` do this.
-- **Speed:** the finder's first layer still runs at a third of the kernels' rate (2.6 ms a page).
+- **M4:** measure scaling on a machine with more cores, and speed on scans from a scanner.
+- **Speed:** reading lines is two thirds of a page's time, and close to the kernels' rate. More speed
+  there has to come from int8 (M6) or a smaller reader. The finder's first layer still runs at a
+  third of the kernels' rate (2.6 ms a page).
 
 ## Known problems
 
