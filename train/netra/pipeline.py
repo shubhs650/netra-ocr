@@ -10,7 +10,7 @@ are of integers and in the same order as there, so both give the same boxes for 
 
 import math
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -68,6 +68,27 @@ def find_turn(page: Page) -> tuple[int, int]:
     if turned_score > score:
         return 1, -turned_slope
     return 0, slope
+
+
+# ---------------------------------------------------------------------------------------------
+# Leaving out the page's margins
+
+TILE = 16  # a multiple of all of the finder's strides, so its maps stay the same
+LEAST_INK = 0.15
+LEAST_PIXELS = 3
+
+
+def crop_to_ink(image: np.ndarray, frame: Frame) -> tuple[np.ndarray, Frame] | None:
+    """The finder's image without its empty margins, but for one tile. None if it has no ink."""
+    h, w = image.shape[0] // TILE, image.shape[1] // TILE
+    is_ink = (image >= np.float32(LEAST_INK)).reshape(h, TILE, w, TILE).sum((1, 3)) >= LEAST_PIXELS
+    rows, cols = np.flatnonzero(is_ink.any(1)), np.flatnonzero(is_ink.any(0))
+    if rows.size == 0:
+        return None
+    y0, y1 = max(int(rows[0]) - 1, 0) * TILE, min(int(rows[-1]) + 2, h) * TILE
+    x0, x1 = max(int(cols[0]) - 1, 0) * TILE, min(int(cols[-1]) + 2, w) * TILE
+    ox, oy = frame.to_page(float(x0), float(y0))
+    return image[y0:y1, x0:x1], replace(frame, ox=ox, oy=oy)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -269,7 +290,7 @@ def join(core, heights, found):
         for k, (left, _) in enumerate(done):
             small, large = sorted((left.height, line.height))
             gap = line.x0 - left.x1
-            if large > 1.4 * small or gap > 0.9 * small or gap < -0.5 * small:
+            if large > 1.4 * small or gap > 0.4 * small or gap < -0.5 * small:
                 continue
             joint = (line.x0 + left.x1) / 2
             # A short piece's slope means little, so its height at the joint is that of its middle.
@@ -371,8 +392,12 @@ def split_words(chars: list[Char], crop: np.ndarray) -> list[Word]:
 # ---------------------------------------------------------------------------------------------
 # Reading order
 
-SMALLEST_GUTTER = 1.0  # in heights of the zone's lines
+SMALLEST_GUTTER = 0.5  # in heights of the zone's lines
+LARGEST_SPACE = 2.5  # between lines of one column, in heights
+REACH = 0.35  # lines side by side overlap by this share of their height, to each side
 DEEPEST = 6
+LONGEST_LABEL = 3.0  # of numbers and marks beside a column, in heights
+FILL = 0.7  # of its column's width that a row of running text covers
 
 
 @dataclass
@@ -403,30 +428,84 @@ def _free(boxes: list[Box], least: float) -> list[tuple[float, float]]:
 def _bands(boxes: list[Box], which: list[int]) -> list[list[int]]:
     """Groups of lines, from top to bottom, with a horizontal cut between each two."""
     bands, end = [], 0.0
-    for i in sorted(which, key=lambda i: (boxes[i].y - 0.35 * boxes[i].height, i)):
+    for i in sorted(which, key=lambda i: (boxes[i].y - REACH * boxes[i].height, i)):
         box = boxes[i]
-        if bands and box.y - 0.35 * box.height < end:
+        if bands and box.y - REACH * box.height < end:
             bands[-1].append(i)
-            end = max(end, box.y + 0.35 * box.height)
+            end = max(end, box.y + REACH * box.height)
         else:
             bands.append([i])
-            end = box.y + 0.35 * box.height
+            end = box.y + REACH * box.height
     return bands
 
 
+def _spans(boxes: list[Box], which: list[int]) -> list[float]:
+    """The width of each row, in heights. Wide spaces cut some lines into several boxes."""
+    spans = []
+    for row in _rows(boxes, which):
+        wide = max(boxes[i].x1 for i in row) - boxes[row[0]].x0
+        spans.append(wide / boxes[row[0]].height)
+    return spans
+
+
+def _are_prose(boxes: list[Box], columns: list[list[int]]) -> list[bool]:
+    """Which columns could be running text: most rows reach about as far as the next column."""
+    left = [min(boxes[i].x0 for i in column) for column in columns]
+    right = [max(boxes[i].x1 for i in column) for column in columns]
+    are_prose = []
+    for k, column in enumerate(columns):
+        end = left[k + 1] if k + 1 < len(columns) else right[k]
+        inked, heights = [], []
+        for row in _rows(boxes, column):
+            inked.append(sum(boxes[i].x1 - boxes[i].x0 for i in row))
+            heights.append(boxes[row[0]].height)
+        are_prose.append(median(inked) >= max(7.0 * median(heights), FILL * (end - left[k])))
+    return are_prose
+
+
+def _count_aligned(boxes: list[Box], some: list[int], others: list[int]) -> int:
+    """How many lines have one of the others beside them."""
+    count = 0
+    for i in some:
+        near = REACH * boxes[i].height
+        count += any(abs(boxes[j].y - boxes[i].y) < near for j in others)
+    return count
+
+
 def _is_table(boxes: list[Box], columns: list[list[int]]) -> bool:
-    """Cells are short and side by side, and text in columns is neither."""
-    lengths = [median([(boxes[i].x1 - boxes[i].x0) / boxes[i].height for i in c]) for c in columns]
-    if sorted(lengths)[-2] >= 7.0:
+    """Cells stand side by side, and at most one column could be running text."""
+    prose = sum(_are_prose(boxes, columns))
+    if prose >= 2:
         return False
     aligned = total = 0
     for k, column in enumerate(columns):
         others = [i for j, c in enumerate(columns) if j != k for i in c]
-        for i in column:
-            total += 1
-            near = 0.35 * boxes[i].height
-            aligned += any(abs(boxes[j].y - boxes[i].y) < near for j in others)
-    return aligned * 10 >= total * 7
+        aligned += _count_aligned(boxes, column, others)
+        total += len(column)
+    return 10 * aligned >= (7 if prose == 0 else 9) * total
+
+
+def _join_labels(boxes: list[Box], columns: list[list[int]]) -> list[tuple[list[int], bool]]:
+    """Puts numbers and marks that stand beside the lines of another column into that column.
+    Also returns whether a column got some."""
+    joined: list[tuple[list[int], bool]] = []
+    labels: list[int] = []
+    for k, column in enumerate(columns):
+        if median(_spans(boxes, column)) < LONGEST_LABEL:
+
+            def belong_to(other):
+                return 5 * _count_aligned(boxes, column, other) >= 4 * len(column)
+
+            if k + 1 < len(columns) and belong_to(columns[k + 1]):
+                labels += column
+                continue
+            if joined and belong_to(joined[-1][0]):
+                joined[-1] = (joined[-1][0] + labels + column, True)
+                labels = []
+                continue
+        joined.append((labels + column, bool(labels)))
+        labels = []
+    return joined
 
 
 def _rows(boxes: list[Box], which: list[int]) -> list[list[int]]:
@@ -442,67 +521,118 @@ def _rows(boxes: list[Box], which: list[int]) -> list[list[int]]:
     return [sorted(row, key=lambda i: (boxes[i].x0, i)) for row in rows]
 
 
+class _Bands:
+    """Bands of lines, from top to bottom, and the space above each."""
+
+    def __init__(self, boxes: list[Box], which: list[int]):
+        self.boxes = boxes
+        self.bands = _bands(boxes, which)
+        self.usual = median([boxes[i].height for i in which])
+        self.least = SMALLEST_GUTTER * self.usual
+        self.tops = [min(boxes[i].y - REACH * boxes[i].height for i in b) for b in self.bands]
+        self.bottoms = [max(boxes[i].y + REACH * boxes[i].height for i in b) for b in self.bands]
+
+    def lines(self, a, b):
+        return [i for band in self.bands[a:b] for i in band]
+
+    def space(self, k):
+        """Between band k and the one before it."""
+        return self.tops[k] - self.bottoms[k - 1]
+
+    def gutters(self, a, b):
+        return _free([self.boxes[i] for i in self.lines(a, b)], self.least)
+
+    def columns(self, a, b):
+        ends = [end for _, end in self.gutters(a, b)]
+        columns: list[list[int]] = [[] for _ in range(len(ends) + 1)]
+        for i in self.lines(a, b):
+            columns[sum(self.boxes[i].x0 >= end for end in ends)].append(i)
+        return columns
+
+    def rows(self, a, b):
+        return _rows(self.boxes, self.lines(a, b))
+
+    def is_table(self, a, b):
+        return _is_table(self.boxes, self.columns(a, b))
+
+    def is_running(self, k, space, inner):
+        """Whether band k is a running head or foot: one row with a gap in it, away from the text.
+        Its gap says nothing about columns."""
+        is_away = space >= self.usual and space >= 1.5 * inner
+        return is_away and len(self.rows(k, k + 1)) == 1 and bool(self.gutters(k, k + 1))
+
+    def tallest(self, a, b):
+        """The tallest stretch of the bands a to b with a gutter through all of it."""
+        best = None
+        for seed in range(a, b):
+            if not self.gutters(seed, seed + 1):
+                continue
+            c, d = seed, seed + 1
+            while d < b and self.space(d) < LARGEST_SPACE * self.usual and self.gutters(c, d + 1):
+                d += 1
+            while c > a and self.space(c) < LARGEST_SPACE * self.usual and self.gutters(c - 1, d):
+                c -= 1
+            if d - c >= 3 and self.is_running(c, self.space(c + 1), self.space(c + 2)):
+                c += 1
+            if d - c >= 3 and self.is_running(d - 1, self.space(d - 1), self.space(d - 2)):
+                d -= 1
+            if not self.gutters(c, d) or len(self.rows(c, d)) < 3:
+                continue
+            height = self.bottoms[d - 1] - self.tops[c]
+            if best is None or height > best[0]:
+                best = (height, c, d)
+        return best and best[1:]
+
+    def is_cut(self, a, b, k):
+        """Whether there is more space above band k than the bands around it keep."""
+        near = min(self.space(j) for j in range(max(k - 1, a + 1), min(k + 2, b)))
+        return self.space(k) >= 1.2 * self.usual and self.space(k) > 1.3 * near
+
+    def without_tables(self, a, b):
+        """Cuts a stretch with gutters into tables and columns: (first, last + 1, is table)."""
+        cuts = [a] + [k for k in range(a + 1, b) if self.is_cut(a, b, k)] + [b]
+        parts = []
+        for c, d in zip(cuts, cuts[1:]):
+            has_cells = bool(self.gutters(c, d)) and len(self.rows(c, d)) >= 3
+            is_table = has_cells and self.is_table(c, d)
+            if parts and not is_table and not parts[-1][2]:
+                c = parts.pop()[0]
+            parts.append((c, d, is_table))
+        return parts if any(part[2] for part in parts) else [(a, b, self.is_table(a, b))]
+
+
 def order(boxes: list[Box], which: list[int] | None = None, depth: int = 0):
     """Blocks of rows of indices into `boxes`, in the order that a person reads them."""
     if which is None:
         which = list(range(len(boxes)))
     if not which:
         return []
-    usual = median([boxes[i].height for i in which])
-    least = SMALLEST_GUTTER * usual
-
-    # Bands join into zones as long as they keep the zone's gutters.
-    zones: list[list[list[int]]] = []
-
-    def gaps(bands):
-        return len(_free([boxes[i] for band in bands for i in band], least))
-
-    def space(above, below):
-        """From the bottom of one band to the top of the next."""
-        end = max(boxes[i].y + 0.35 * boxes[i].height for i in above)
-        return min(boxes[i].y - 0.35 * boxes[i].height for i in below) - end
-
-    count = 0  # gutters of the last zone
-    for band in _bands(boxes, which):
-        own = gaps([band])
-        if zones:
-            zone = zones[-1]
-            together = gaps(zone + [band])
-            if (own == 0 and count == 0) or (
-                0 < count <= together and space(zone[-1], band) < 2.0 * usual
-            ):
-                zone.append(band)
-                count = together
-                continue
-        zone = [band]
-        # Columns may start at different heights, so lines just above can belong to one of them.
-        # Zones with gutters stay whole.
-        while own > 0 and count == 0 and zones:
-            above = zones[-1][-1]
-            if space(above, zone[0]) >= usual or gaps([above] + zone) < own:
-                break
-            zone.insert(0, zones[-1].pop())
-            if not zones[-1]:
-                zones.pop()
-                break
-        zones.append(zone)
-        count = own
-
     blocks = []
-    for bands in zones:
-        zone = [i for band in bands for i in band]
-        gutters = _free([boxes[i] for i in zone], least)
-        if not gutters or depth == DEEPEST:
-            blocks += _paragraphs(boxes, zone)
+    page = _Bands(boxes, which)
+    # Stretches of bands from top to bottom, of which the last is next.
+    waiting = [(0, len(page.bands))]
+    while waiting:
+        a, b = waiting.pop()
+        if a == b:
             continue
-        columns: list[list[int]] = [[] for _ in range(len(gutters) + 1)]
-        for i in zone:
-            columns[sum(boxes[i].x0 >= gutter[1] for gutter in gutters)].append(i)
-        if _is_table(boxes, columns):
-            blocks.append(_rows(boxes, zone))
+        found = None if depth == DEEPEST else page.tallest(a, b)
+        if found is None:
+            blocks += _paragraphs(boxes, page.lines(a, b))
             continue
-        for column in columns:
-            blocks += order(boxes, column, depth + 1)
+        c, d = found
+        if a < c:
+            waiting += [(d, b), (c, d), (a, c)]
+            continue
+        waiting.append((d, b))
+        for c, d, is_table in page.without_tables(c, d):
+            if is_table:
+                blocks.append(page.rows(c, d))
+                continue
+            for column, has_labels in _join_labels(boxes, page.columns(c, d)):
+                if has_labels:
+                    blocks += _paragraphs(boxes, column)
+                else:
+                    blocks += order(boxes, column, depth + 1)
     return blocks
 
 
@@ -535,6 +665,20 @@ class TextLine:
     words: list[Word] = field(default_factory=list)
 
 
+PROBES = 6  # lines that tell whether the page is upside down
+PROBE_LENGTH = 15.0  # in heights, if there is a choice
+SURE = 0.9  # upright text reads with at least this mean confidence
+
+
+def turn_over(place: Line) -> Line:
+    return replace(place, ux=-place.ux, uy=-place.uy, bend=-place.bend)
+
+
+def _confidence(readings) -> float:
+    each = [char.confidence for chars, _ in readings for char in chars]
+    return sum(each) / len(each) if each else 0.0
+
+
 class Models:
     def __init__(self, finder: str, reader: str):
         self.finder, _ = load(finder)
@@ -546,23 +690,48 @@ class Models:
         # A tenth of a degree isn't worth sampling the whole page at an angle.
         slope = 0.0 if abs(slope) < 2 else slope / SLOPE_UNITS
         image, frame = page.finder_input(turns, slope)
+        cropped = crop_to_ink(image, frame)
+        if cropped is None:
+            return [], frame
+        image, frame = cropped
         return find_lines(run(self.finder, image)), frame
 
-    def read_line(self, page: Page, place: Line) -> list[Word]:
+    def read_line(self, page: Page, place: Line) -> tuple[list[Char], np.ndarray]:
         crop = page.cut(place)
         scores = run(self.reader, crop)[:, 0]
         classes = len(self.charset) + 1
         steps = scores.shape[0] // classes
         scores = scores.T.reshape(-1, classes)
-        return split_words(decode(scores, self.charset, 4.0 / steps), crop)
+        return decode(scores, self.charset, 4.0 / steps), crop
 
     def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:
+        """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""
+        dpi = 200 if dpi < 50 else dpi
         page = Page(grey, max(dpi, max(grey.shape) * 1.2 / FINDER_LIMIT * FINDER_DPI))
         fits, frame = self.lines(page)
         places = [on_page(line, frame) for line in fits]
-        words = [self.read_line(page, place) for place in places]
+
+        # Lines of middling length tell whether the page is upside down.
+        def far(i):
+            return abs((fits[i].x1 - fits[i].x0) / fits[i].height - PROBE_LENGTH)
+
+        probes = sorted(range(len(fits)), key=lambda i: (far(i), i))[:PROBES]
+        read = {i: self.read_line(page, places[i]) for i in probes}
+        is_flipped = False
+        if probes and _confidence(read.values()) < SURE:
+            turned = {i: self.read_line(page, turn_over(places[i])) for i in probes}
+            if _confidence(turned.values()) > _confidence(read.values()):
+                is_flipped, read = True, turned
+                places = [turn_over(place) for place in places]
+        for i in range(len(fits)):
+            if i not in read:
+                read[i] = self.read_line(page, places[i])
+
+        words = [split_words(*read[i]) for i in range(len(fits))]
         kept = [i for i in range(len(fits)) if words[i]]
         boxes = [Box(fits[i].x0, fits[i].x1, fits[i].y, fits[i].height) for i in kept]
+        if is_flipped:
+            boxes = [Box(-box.x1, -box.x0, -box.y, box.height) for box in boxes]
         lines = []
         for number, block in enumerate(order(boxes)):
             for row in block:

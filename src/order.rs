@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reading order: splits the page into zones, zones into columns, and columns into blocks.
-//! `train/netra/pipeline.py` is the plain version.
+//! Reading order: finds the stretches of the page that have columns or tables, and cuts them
+//! into columns, and columns into blocks. `train/netra/pipeline.py` is the plain version.
 
 /// The narrowest gap between columns, in heights of the lines around it.
-const SMALLEST_GUTTER: f64 = 1.0;
-const DEEPEST: usize = 6;
+const SMALLEST_GUTTER: f64 = 0.5;
+/// Between lines of one column, in heights.
+const LARGEST_SPACE: f64 = 2.5;
 /// Lines overlap up and down if they do so within this share of their height, to each side.
 const REACH: f64 = 0.35;
+const DEEPEST: usize = 6;
+/// Of numbers and marks beside a column, in heights.
+const LONGEST_LABEL: f64 = 3.0;
+/// Of its column's width that a row of running text covers.
+const FILL: f64 = 0.7;
 
 /// A line's box in the upright page.
 #[derive(Clone, Copy, Debug)]
@@ -47,21 +53,6 @@ fn median(mut values: Vec<f64>) -> f64 {
     values[values.len() / 2]
 }
 
-/// The right ends of gaps at least this wide that no line reaches into, from left to right.
-fn gutters(boxes: &[Box], which: impl Iterator<Item = usize>, least: f64) -> Vec<f64> {
-    let mut spans: Vec<(f64, f64)> = which.map(|i| (boxes[i].x0, boxes[i].x1)).collect();
-    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut found = Vec::new();
-    let mut end = f64::INFINITY;
-    for (i, &(x0, x1)) in spans.iter().enumerate() {
-        if i > 0 && x0 - end >= least {
-            found.push(x0);
-        }
-        end = if i == 0 { x1 } else { end.max(x1) };
-    }
-    found
-}
-
 /// Groups of lines, from top to bottom, with a horizontal cut between each two.
 fn bands(boxes: &[Box], which: &[usize]) -> Vec<Vec<usize>> {
     let mut sorted = which.to_vec();
@@ -83,110 +74,299 @@ fn bands(boxes: &[Box], which: &[usize]) -> Vec<Vec<usize>> {
     bands
 }
 
-/// From the bottom of one band to the top of the next.
-fn space(boxes: &[Box], above: &[usize], below: &[usize]) -> f64 {
-    let end = above.iter().fold(f64::NEG_INFINITY, |end, &i| end.max(boxes[i].bottom()));
-    below.iter().fold(f64::INFINITY, |top, &i| top.min(boxes[i].top())) - end
+/// Parts of the page's width that lines reach into, from left to right.
+type Cover = Vec<(f64, f64)>;
+
+/// Joins parts with less than `least` between them.
+fn joined(parts: impl Iterator<Item = (f64, f64)>, least: f64) -> Cover {
+    let mut cover: Cover = Vec::new();
+    for (x0, x1) in parts {
+        match cover.last_mut() {
+            Some(last) if x0 - last.1 < least => last.1 = last.1.max(x1),
+            _ => cover.push((x0, x1)),
+        }
+    }
+    cover
 }
 
-/// Joins bands into zones, as long as they keep the zone's gutters.
-fn zones(boxes: &[Box], which: &[usize], usual: f64) -> Vec<Vec<Vec<usize>>> {
-    let least = SMALLEST_GUTTER * usual;
-    let mut zones: Vec<Vec<Vec<usize>>> = Vec::new();
-    // Of the last zone.
-    let mut count = 0;
-    for band in bands(boxes, which) {
-        let own = gutters(boxes, band.iter().copied(), least).len();
-        if let Some(zone) = zones.last_mut() {
-            let lines = zone.iter().flatten().chain(&band).copied();
-            let is_plain = own == 0 && count == 0;
-            let together = if is_plain { 0 } else { gutters(boxes, lines, least).len() };
-            let keeps = count > 0
-                && together >= count
-                && space(boxes, &zone[zone.len() - 1], &band) < 2.0 * usual;
-            if is_plain || keeps {
-                zone.push(band);
-                count = together;
+fn merged(a: &[(f64, f64)], b: &[(f64, f64)], least: f64) -> Cover {
+    let (mut i, mut j) = (0, 0);
+    let parts = std::iter::from_fn(|| {
+        let from_a = i < a.len() && (j == b.len() || a[i].0 <= b[j].0);
+        if from_a {
+            i += 1;
+            Some(a[i - 1])
+        } else if j < b.len() {
+            j += 1;
+            Some(b[j - 1])
+        } else {
+            None
+        }
+    });
+    joined(parts, least)
+}
+
+/// Bands of lines, from top to bottom.
+struct Bands<'a> {
+    boxes: &'a [Box],
+    bands: Vec<Vec<usize>>,
+    /// Between each band and the one before it.
+    spaces: Vec<f64>,
+    tops: Vec<f64>,
+    bottoms: Vec<f64>,
+    covers: Vec<Cover>,
+    /// The usual height of a line.
+    usual: f64,
+    /// The narrowest gutter.
+    least: f64,
+}
+
+impl<'a> Bands<'a> {
+    fn new(boxes: &'a [Box], which: &[usize]) -> Self {
+        let usual = median(which.iter().map(|&i| boxes[i].height).collect());
+        let least = SMALLEST_GUTTER * usual;
+        let bands = bands(boxes, which);
+        let (mut tops, mut bottoms, mut covers) = (Vec::new(), Vec::new(), Vec::new());
+        for band in &bands {
+            tops.push(band.iter().fold(f64::INFINITY, |top, &i| top.min(boxes[i].top())));
+            bottoms.push(band.iter().fold(f64::NEG_INFINITY, |end, &i| end.max(boxes[i].bottom())));
+            let mut parts: Cover = band.iter().map(|&i| (boxes[i].x0, boxes[i].x1)).collect();
+            parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            covers.push(joined(parts.into_iter(), least));
+        }
+        let mut spaces = vec![0.0; bands.len()];
+        for k in 1..bands.len() {
+            spaces[k] = tops[k] - bottoms[k - 1];
+        }
+        Bands { boxes, bands, spaces, tops, bottoms, covers, usual, least }
+    }
+
+    fn lines(&self, a: usize, b: usize) -> Vec<usize> {
+        self.bands[a..b].iter().flatten().copied().collect()
+    }
+
+    fn rows(&self, a: usize, b: usize) -> Block {
+        rows(self.boxes, &self.lines(a, b))
+    }
+
+    /// Of the bands a to b. There are gutters between its parts.
+    fn cover(&self, a: usize, b: usize) -> Cover {
+        let first = self.covers[a].clone();
+        self.covers[a + 1..b].iter().fold(first, |all, next| merged(&all, next, self.least))
+    }
+
+    fn columns(&self, a: usize, b: usize) -> Vec<Vec<usize>> {
+        let cover = self.cover(a, b);
+        let mut columns = vec![Vec::new(); cover.len()];
+        for i in self.lines(a, b) {
+            let k = cover[1..].iter().filter(|part| self.boxes[i].x0 >= part.0).count();
+            columns[k].push(i);
+        }
+        columns
+    }
+
+    /// Whether band k is a running head or foot: one row with a gap in it, away from the text.
+    /// Its gap says nothing about columns. The spaces are to the text and between the text's
+    /// first two bands.
+    fn is_running(&self, k: usize, space: f64, inner: f64) -> bool {
+        space >= self.usual
+            && space >= 1.5 * inner
+            && self.covers[k].len() > 1
+            && self.rows(k, k + 1).len() == 1
+    }
+
+    /// The tallest stretch of the bands a to b with a gutter through all of it.
+    fn tallest(&self, a: usize, b: usize) -> Option<(usize, usize)> {
+        let largest = LARGEST_SPACE * self.usual;
+        let mut best = None;
+        for seed in a..b {
+            if self.covers[seed].len() < 2 {
                 continue;
             }
+            let (mut c, mut d) = (seed, seed + 1);
+            let mut cover = self.covers[seed].clone();
+            while d < b && self.spaces[d] < largest {
+                let more = merged(&cover, &self.covers[d], self.least);
+                if more.len() < 2 {
+                    break;
+                }
+                cover = more;
+                d += 1;
+            }
+            while c > a && self.spaces[c] < largest {
+                let more = merged(&cover, &self.covers[c - 1], self.least);
+                if more.len() < 2 {
+                    break;
+                }
+                cover = more;
+                c -= 1;
+            }
+            if d - c >= 3 && self.is_running(c, self.spaces[c + 1], self.spaces[c + 2]) {
+                c += 1;
+            }
+            if d - c >= 3 && self.is_running(d - 1, self.spaces[d - 1], self.spaces[d - 2]) {
+                d -= 1;
+            }
+            let height = self.bottoms[d - 1] - self.tops[c];
+            if best.is_none_or(|(most, _, _)| height > most) && self.rows(c, d).len() >= 3 {
+                best = Some((height, c, d));
+            }
         }
-        let mut zone = vec![band];
-        // Columns may start at different heights, so lines just above can belong to one of them.
-        // Zones with gutters stay whole.
-        while own > 0 && count == 0 {
-            let Some(before) = zones.last_mut() else { break };
-            let above = &before[before.len() - 1];
-            let lines = above.iter().chain(zone.iter().flatten()).copied();
-            if space(boxes, above, &zone[0]) >= usual || gutters(boxes, lines, least).len() < own {
-                break;
-            }
-            if let Some(band) = before.pop() {
-                zone.insert(0, band);
-            }
-            if before.is_empty() {
-                zones.pop();
-                break;
-            }
-        }
-        zones.push(zone);
-        count = own;
+        best.map(|(_, c, d)| (c, d))
     }
-    zones
+
+    /// Whether there is more space above band k than the bands a to b around it keep.
+    fn is_cut(&self, a: usize, b: usize, k: usize) -> bool {
+        let around = &self.spaces[(k - 1).max(a + 1)..(k + 2).min(b)];
+        let near = around.iter().fold(f64::INFINITY, |least, &space| least.min(space));
+        self.spaces[k] >= 1.2 * self.usual && self.spaces[k] > 1.3 * near
+    }
+
+    /// Cuts a stretch with gutters into tables and columns: (first, last + 1, is table).
+    fn without_tables(&self, a: usize, b: usize) -> Vec<(usize, usize, bool)> {
+        let mut parts: Vec<(usize, usize, bool)> = Vec::new();
+        let mut c = a;
+        for d in a + 1..=b {
+            if d < b && !self.is_cut(a, b, d) {
+                continue;
+            }
+            let has_cells = self.cover(c, d).len() > 1 && self.rows(c, d).len() >= 3;
+            let is_table = has_cells && is_table(self.boxes, &self.columns(c, d));
+            match parts.last_mut() {
+                Some(last) if !is_table && !last.2 => last.1 = d,
+                _ => parts.push((c, d, is_table)),
+            }
+            c = d;
+        }
+        if !parts.iter().any(|part| part.2) {
+            return vec![(a, b, is_table(self.boxes, &self.columns(a, b)))];
+        }
+        parts
+    }
 }
 
 fn order_some(boxes: &[Box], which: &[usize], depth: usize, blocks: &mut Vec<Block>) {
     if which.is_empty() {
         return;
     }
-    let usual = median(which.iter().map(|&i| boxes[i].height).collect());
-    for zone in zones(boxes, which, usual) {
-        let zone: Vec<usize> = zone.into_iter().flatten().collect();
-        let gutters = gutters(boxes, zone.iter().copied(), SMALLEST_GUTTER * usual);
-        if gutters.is_empty() || depth == DEEPEST {
-            paragraphs(boxes, &zone, blocks);
+    let page = Bands::new(boxes, which);
+    // Stretches of bands from top to bottom, of which the last is next.
+    let mut waiting = vec![(0, page.bands.len())];
+    while let Some((a, b)) = waiting.pop() {
+        if a == b {
             continue;
         }
-        let mut columns = vec![Vec::new(); gutters.len() + 1];
-        for &i in &zone {
-            let k = gutters.iter().filter(|&&end| boxes[i].x0 >= end).count();
-            columns[k].push(i);
-        }
-        if is_table(boxes, &columns) {
-            blocks.push(rows(boxes, &zone));
+        let found = if depth == DEEPEST { None } else { page.tallest(a, b) };
+        let Some((c, d)) = found else {
+            paragraphs(boxes, &page.lines(a, b), blocks);
+            continue;
+        };
+        if a < c {
+            waiting.extend([(d, b), (c, d), (a, c)]);
             continue;
         }
-        for column in &columns {
-            order_some(boxes, column, depth + 1, blocks);
+        waiting.push((d, b));
+        for (c, d, is_table) in page.without_tables(c, d) {
+            if is_table {
+                blocks.push(page.rows(c, d));
+                continue;
+            }
+            for (column, has_labels) in join_labels(boxes, page.columns(c, d)) {
+                if has_labels {
+                    paragraphs(boxes, &column, blocks);
+                } else {
+                    order_some(boxes, &column, depth + 1, blocks);
+                }
+            }
         }
     }
 }
 
-/// Cells are short and side by side, and text in columns is neither.
+/// How many columns could be running text: most rows reach about as far as the next column.
+fn count_prose(boxes: &[Box], columns: &[Vec<usize>]) -> usize {
+    let left = |column: &Vec<usize>| column.iter().fold(f64::INFINITY, |x, &i| x.min(boxes[i].x0));
+    let mut count = 0;
+    for (k, column) in columns.iter().enumerate() {
+        let end = match columns.get(k + 1) {
+            Some(next) => left(next),
+            None => column.iter().fold(f64::NEG_INFINITY, |x, &i| x.max(boxes[i].x1)),
+        };
+        let (mut inked, mut heights) = (Vec::new(), Vec::new());
+        for row in rows(boxes, column) {
+            inked.push(row.iter().fold(0.0, |sum, &i| sum + (boxes[i].x1 - boxes[i].x0)));
+            heights.push(boxes[row[0]].height);
+        }
+        let least = (7.0 * median(heights)).max(FILL * (end - left(column)));
+        count += (median(inked) >= least) as usize;
+    }
+    count
+}
+
+/// How many lines have one of the others beside them.
+fn count_aligned(boxes: &[Box], some: &[usize], others: impl Iterator<Item = usize>) -> usize {
+    let mut centers: Vec<f64> = others.map(|i| boxes[i].y).collect();
+    centers.sort_by(|a, b| a.total_cmp(b));
+    let has_other = |&&i: &&usize| {
+        let (y, near) = (boxes[i].y, REACH * boxes[i].height);
+        let k = centers.partition_point(|&center| center - y <= -near);
+        k < centers.len() && centers[k] - y < near
+    };
+    some.iter().filter(has_other).count()
+}
+
+/// Cells stand side by side, and at most one column could be running text.
 fn is_table(boxes: &[Box], columns: &[Vec<usize>]) -> bool {
-    let length = |&i: &usize| (boxes[i].x1 - boxes[i].x0) / boxes[i].height;
-    let mut lengths: Vec<f64> =
-        columns.iter().map(|column| median(column.iter().map(length).collect())).collect();
-    lengths.sort_by(|a, b| a.total_cmp(b));
-    if lengths[lengths.len() - 2] >= 7.0 {
+    let prose = count_prose(boxes, columns);
+    if prose >= 2 {
         return false;
     }
-    // Lines by height on the page, each with its column, so that only neighbors need a look.
-    let mut lines: Vec<(f64, usize, usize)> = Vec::new();
+    let (mut aligned, mut total) = (0, 0);
     for (k, column) in columns.iter().enumerate() {
-        lines.extend(column.iter().map(|&i| (boxes[i].y, k, i)));
+        let others = columns.iter().enumerate().filter(|other| other.0 != k);
+        aligned += count_aligned(boxes, column, others.flat_map(|other| other.1.iter().copied()));
+        total += column.len();
     }
-    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut aligned = 0;
-    for (n, &(y, k, i)) in lines.iter().enumerate() {
-        let near = REACH * boxes[i].height;
-        let is_partner = |other: &&(f64, usize, usize)| other.1 != k;
-        let above = lines[..n].iter().rev().take_while(|other| (other.0 - y).abs() < near);
-        let below = lines[n + 1..].iter().take_while(|other| (other.0 - y).abs() < near);
-        if above.chain(below).any(|other| is_partner(&other)) {
-            aligned += 1;
+    10 * aligned >= if prose == 0 { 7 } else { 9 } * total
+}
+
+/// The width of each row, in heights. Wide spaces cut some lines into several boxes.
+fn spans(boxes: &[Box], which: &[usize]) -> Vec<f64> {
+    let mut spans = Vec::new();
+    for row in rows(boxes, which) {
+        let end = row.iter().fold(f64::NEG_INFINITY, |x, &i| x.max(boxes[i].x1));
+        spans.push((end - boxes[row[0]].x0) / boxes[row[0]].height);
+    }
+    spans
+}
+
+/// Puts numbers and marks that stand beside the lines of another column into that column.
+/// Also returns whether a column got some.
+fn join_labels(boxes: &[Box], columns: Vec<Vec<usize>>) -> Vec<(Vec<usize>, bool)> {
+    let mut joined: Vec<(Vec<usize>, bool)> = Vec::new();
+    let mut labels: Vec<usize> = Vec::new();
+    for (k, column) in columns.iter().enumerate() {
+        if median(spans(boxes, column)) < LONGEST_LABEL {
+            let belong_to = |other: &[usize]| {
+                5 * count_aligned(boxes, column, other.iter().copied()) >= 4 * column.len()
+            };
+            if columns.get(k + 1).is_some_and(|next| belong_to(next)) {
+                labels.extend(column);
+                continue;
+            }
+            if let Some(last) = joined.last_mut() {
+                if belong_to(&last.0) {
+                    last.0.append(&mut labels);
+                    last.0.extend(column);
+                    last.1 = true;
+                    continue;
+                }
+            }
         }
+        let has_labels = !labels.is_empty();
+        labels.extend(column);
+        joined.push((std::mem::take(&mut labels), has_labels));
     }
-    aligned * 10 >= lines.len() * 7
+    joined
 }
 
 /// Lines side by side make one row.

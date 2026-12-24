@@ -6,9 +6,9 @@
 
 use crate::clean::{Image, Ink, LEVELS, histogram};
 use crate::tensor::Plane;
-use std::simd::cmp::SimdOrd;
+use std::simd::cmp::{SimdOrd, SimdPartialOrd};
 use std::simd::num::{SimdInt, SimdUint};
-use std::simd::{f32x8, i32x8, u8x8, u16x8, u32x8};
+use std::simd::{Select, f32x8, i32x8, u8x8, u8x16, u16x8, u32x8};
 
 /// Rows of the reader's input.
 pub const LINE_HEIGHT: usize = 32;
@@ -20,7 +20,11 @@ pub const END_ROOM: usize = 8;
 const LINE_MULTIPLE: usize = 8;
 const LONGEST_LINE: f64 = 8192.0;
 const FINDER_DPI: f64 = 100.0;
+/// Both the finder's sides and what its margins are cut by. All of its strides divide this.
 const FINDER_MULTIPLE: usize = 16;
+/// A tile of the finder's image is empty if fewer than 3 pixels have 15% ink or more.
+const LEAST_INK: usize = 15;
+const LEAST_PIXELS: usize = 3;
 /// Past this many pixels a step, sampling goes to a smaller copy of the page.
 const MOST_REDUCED: f64 = 1.5;
 /// The most pixels along a side of the finder's image. Sums over its maps then fit 64 bits.
@@ -91,12 +95,16 @@ impl Cutter {
 
     /// The page at 100 dpi, for text that needs `turns` quarter turns to the left to be upright,
     /// and then falls by `slope` pixels for each pixel to the right. Returns where it lies.
+    ///
+    /// Unless it has to be whole, empty margins are left out, but for one tile. Without any ink,
+    /// the image is then empty.
     pub fn finder_input(
         &mut self,
         ink: &Ink,
         dpi: f64,
         turns: usize,
         slope: f64,
+        is_whole: bool,
         out: &mut Plane,
     ) -> Frame {
         let (w, h) = (ink.levels[0].w as f64, ink.levels[0].h as f64);
@@ -124,10 +132,23 @@ impl Cutter {
             uy,
         };
         self.sample(ink, frame, out_h, out_w, None);
-        (out.h, out.w) = (out_h, out_w);
-        out.data.resize(out_h * out_w, 0.0);
-        scale_values(&self.crop.data[..out_h * out_w], 0, 0, ink.contrast(), &mut out.data);
-        frame
+        let most = ink.contrast();
+        let [x0, y0, x1, y1] = if is_whole {
+            [0, 0, out_w, out_h]
+        } else {
+            inked_part(&self.crop, (most as usize * LEAST_INK).div_ceil(100) as u8)
+        };
+        (out.h, out.w) = (y1 - y0, x1 - x0);
+        out.data.resize(out.h * out.w, 0.0);
+        for y in y0..y1 {
+            let to = &mut out.data[(y - y0) * out.w..(y - y0 + 1) * out.w];
+            scale_values(&self.crop.row(y)[x0..x1], 0, 0, most, to);
+        }
+        if out.h == 0 {
+            return frame;
+        }
+        let (ox, oy) = frame.to_page(x0 as f64, y0 as f64);
+        Frame { ox, oy, ..frame }
     }
 
     /// The line as the reader's input: 32 rows of dark text on light ground, at full contrast.
@@ -223,6 +244,37 @@ impl Cutter {
             blend(&self.across[0], &self.across[1], part, out);
         }
     }
+}
+
+/// The part of the finder's image with ink, and one tile around it: left, top, right, bottom.
+fn inked_part(image: &Image, least: u8) -> [usize; 4] {
+    const TILE: usize = FINDER_MULTIPLE;
+    let (rows, cols) = (image.h / TILE, image.w / TILE);
+    let (mut left, mut right) = (cols, 0);
+    let (mut top, mut bottom) = (rows, 0);
+    let (least, one) = (u8x16::splat(least), u8x16::splat(1));
+    for r in 0..rows {
+        for c in 0..cols {
+            // This row is already known to have ink, and so is a column on each side.
+            if bottom == r + 1 && c >= left && c < right {
+                continue;
+            }
+            let mut counts = u8x16::splat(0);
+            for y in r * TILE..(r + 1) * TILE {
+                let pixels = u8x16::from_slice(&image.row(y)[c * TILE..(c + 1) * TILE]);
+                counts += pixels.simd_ge(least).select(one, u8x16::splat(0));
+            }
+            if counts.cast::<u16>().reduce_sum() as usize >= LEAST_PIXELS {
+                (left, right) = (left.min(c), right.max(c + 1));
+                (top, bottom) = (top.min(r), r + 1);
+            }
+        }
+    }
+    if bottom == 0 {
+        return [0; 4];
+    }
+    let end = |at: usize, most: usize| (at + 1).min(most) * TILE;
+    [(left.max(1) - 1) * TILE, (top.max(1) - 1) * TILE, end(right, cols), end(bottom, rows)]
 }
 
 /// One row of the page at the given positions, times 256.

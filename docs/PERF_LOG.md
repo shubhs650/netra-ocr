@@ -81,30 +81,28 @@ each page a second time, upside down, which a trained reader would avoid. No acc
 this, and the times have to be repeated with the trained models.
 
 The page is a made one of 42 lines at 200 dpi, 1654x2339 px, sent 40 times to
-`build/netra --cores N --stats`. Best of 4 runs, of which the slowest took 18% longer:
+`build/netra --cores N --stats`. Best of 3 runs, of which the slowest took 36% longer, because other
+tenants share the machine:
 
 | Workers | Time | Pages/s | Against perfect scaling | Peak memory of the engine |
 | --- | --- | --- | --- | --- |
-| 1 | 7.75 s | 5.2 | | 38 MB |
-| 2 | 3.65 s | 11.0 | 106% | 65 MB |
-| 4 | 1.89 s | 21.2 | 103% | 118 MB |
+| 1 | 5.99 s | 6.7 | | 36 MB |
+| 2 | 3.09 s | 12.9 | 97% | 60 MB |
+| 4 | 1.60 s | 24.9 | 93% | 110 MB |
 
-More than 100% can't be real. It comes from other tenants on the machine, so the table only shows
-that no loss is measurable.
-
-Steps of this page on one thread, `bench/run.sh page`, best of 20:
+Steps of this page on one thread, `bench/run.sh page`, best of 15:
 
 | Clean | Turn | Scale | Find lines | Fit boxes | Cut | Read lines | Decode | Whole page |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2.9 ms | 1.8 ms | 2.4 ms | 31.5 ms | 0.7 ms | 6.5 ms | 107.8 ms | 5.1 ms | 161 ms |
+| 3.2 ms | 1.8 ms | 2.2 ms | 24.3 ms | 0.6 ms | 6.2 ms | 106.4 ms | 5.1 ms | 150 ms |
 
 A single page, from starting the engine to its end, best of 6. Before this change, more workers made
 no difference to one page:
 
 | Workers | Time |
 | --- | --- |
-| 1 | 193 ms |
-| 2 | 128 ms |
-| 4 | 98 ms |
+| 1 | 163 ms |
+| 2 | 107 ms |
+| 4 | 82 ms |
 
-Cleaning and the line finder stay on one thread, which is about 40 ms of it.
+Cleaning and the line finder stay on one thread, which is about 32 ms of it.

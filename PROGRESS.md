@@ -31,12 +31,12 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M1 | Every layer within 1e-4 of PyTorch | Yes: 25 fixtures, worst error 5.7e-7 |
 | M1 | Both compilers agree | Yes: identical bits on all fixtures |
 | M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
-| M3 | Bit-stable output | Yes for every step but the models: 315 results are the same bits from Python and both compilers |
+| M3 | Bit-stable output | Yes for every step but the models: 445 results are the same bits from Python and both compilers |
 | M3 | Text error within 0.1 points of the PyTorch pipeline | Not measured yet |
 | M4 | No crash on 1,000 malformed inputs | Yes: 3,000 damaged page streams, and 1,000 damaged PDFs |
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages, with stand-in models |
-| M4 | 350 ms a page on one core | Not measured yet. A page of 42 lines takes 161 ms with stand-in models of the draft size. |
-| M4 | 85% scaling | Not measured yet. With stand-in models, no loss is measurable on 4 cores. |
+| M4 | 350 ms a page on one core | Not measured yet. A page of 42 lines takes 150 ms with stand-in models of the draft size. |
+| M4 | 85% scaling | Not measured yet. With stand-in models it is 93% on 4 cores. |
 
 [docs/PERF_LOG.md](docs/PERF_LOG.md) has the machine and the commands. The damaged PDFs are
 `tests/damaged_pdfs.py FILE.pdf 1000 MODELS`, which `tools/test.sh` doesn't run.
