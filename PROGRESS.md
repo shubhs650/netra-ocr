@@ -65,15 +65,15 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    has 4,000 damaged files, and `tests/searchable.py` looks for the words with PDFium.
 2. **Headings, paragraphs, lists, captions and tables with their cells.** Decision
    trees find them (`src/structure.rs`, `src/tables.rs`), and `--format markdown`, `html`, `word` and
-   `json` write them. [docs/MODEL_CARD.md](docs/MODEL_CARD.md) has the results: 95% of the lines are
-   right. Of the tables, 37% in papers and 77% in pages we made come out with exactly their lines, and
-   given these, 54 and 87% have no mistake in their cells.
+   `json` write them. [docs/MODEL_CARD.md](docs/MODEL_CARD.md) has the results: 96% of the lines are
+   right. Of the tables, 68% in papers and 82% in pages we made come out with exactly their lines, and
+   given these, 55 and 87% have no mistake in their cells.
 3. **A quality for each page, and whole folders.** `ocr FOLDER --output OTHER` reads all PDFs in it, goes
    on after a stop, and lists all pages with their quality in `report.csv`. Quality and the true share of
    right words have a correlation of 0.96 (`src/quality.rs`, `tests/folders.py`).
 4. **Pictures in Word and HTML.** `src/pictures.rs` finds photos, charts and drawings by the ink that isn't
    text, and `src/jpeg_writer.rs` writes them in color. `tests/pictures.py` checks place and colors.
-5. **Next:** tables that come out in pieces or with their caption, then figures that come out in several
+5. **Next:** other parts that are taken for tables, such as lists of authors, then figures that come out in several
    pieces because their panels lie far apart.
 
 ## Next

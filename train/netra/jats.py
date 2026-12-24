@@ -42,6 +42,7 @@ class Article:
         self.units: list[Unit] = []
         self.tables: list[str] = []
         self.has_drawn_tables = False  # whether some table is only there as a picture
+        self.number: list[str] = []  # of the section whose title comes next
         parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False)
         root = etree.parse(file, parser).getroot()
         self.walk(root, "text", 0, None)
@@ -68,6 +69,10 @@ class Article:
                 unit = unit or self.new("caption")
             else:
                 unit = self.new("heading", level + 1)
+                unit.words, self.number = self.number, []
+        elif name == "label" and unit is None and node.getnext() is not None and node.getnext().tag == "title":
+            self.number = plain_words("".join(node.itertext()))
+            return
         elif name in ("fig", "table-wrap", "boxed-text", "supplementary-material"):
             if name in ("fig", "table-wrap"):
                 if name == "table-wrap" and not any(etree.QName(x).localname == "table" for x in node.iter(etree.Element)):

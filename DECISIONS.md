@@ -140,3 +140,6 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Columns of running text may have wider spaces in them than tables | Typed letters need it: on pairs of pages with wide line spacing, text out of place fell from 8.5 to 1.8%. For tables, the same rule joins what doesn't belong together |
 | 2026-12-24 | One page buffer more than workers, not two | It saves 3.5 MB and no time is lost |
 | 2026-12-24 | The careful reader still reads whole lines, not only their doubtful words | Reading less would save 10% of the time, but clean lines get slightly worse, and that gate is met by a hair |
+| 2026-12-24 | Trees look twice at which lines belong together, and then at each whole part to say what it is | With cross-validation, that takes 9% of the wrong kinds away in papers and 5% in made pages. Before, the lines voted, and a part's size and its neighbors didn't count |
+| 2026-12-24 | The lines of a table in a paper all go to one table in the training labels | Many numbers stand in two tables, and single lines went to the wrong one. With the same trees, 65 instead of 37% of the tables in papers then come out whole, so nearly half of the mistakes were in the labels |
+| 2026-12-24 | Lines whose true kind isn't known no longer count when whole parts are compared | A line that the XML file writes in another way isn't a mistake of the trees |
