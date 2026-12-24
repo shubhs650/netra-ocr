@@ -9,7 +9,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .forest import relative
+from .forest import UNIT, relative
+from .truth import KINDS
 
 FAR = 9.0  # stands for a neighbor or a rule that isn't there
 NOTHING = 1e9  # stands for a score that isn't there
@@ -433,4 +434,18 @@ def units_of(sheet: Sheet, own: np.ndarray, forests: dict) -> list[tuple[int, li
         scores = forests["units"].scores(np.hstack([pairs, around_features(sheet, second, scores)]))[:, 0]
     units = split(sheet.body, scores)
     kinds = forests["kinds"].scores(unit_features(sheet, own, second, units)).argmax(1)
-    return list(zip(kinds.tolist(), units))
+    return join_tables(kinds.tolist(), units, scores)
+
+
+def join_tables(kinds: list[int], units: list[list[int]], scores: np.ndarray) -> list[tuple[int, list[int]]]:
+    """Two tables in a row are pieces of one if that was nearly likely before their kinds were known."""
+    out: list[tuple[int, list[int]]] = []
+    table = KINDS.index("table")
+    at = -1  # the place of the score that parted a unit from the one before
+    for kind, unit in zip(kinds, units):
+        if out and kind == out[-1][0] == table and scores[at] > -UNIT:
+            out[-1] = (kind, out[-1][1] + unit)
+        else:
+            out.append((kind, unit))
+        at += len(unit)
+    return out
