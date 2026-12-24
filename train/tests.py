@@ -143,7 +143,21 @@ def test_gaps():
     truth[:, 2:8] = truth[:, 12:20] = truth[:, 22:25] = True
     found[0, 2:25] = found[1, 2:11] = found[3, 2:25] = True
     counts[3, 9] = False
-    assert count_gaps(truth, found, counts) == (3, 1)
+    # Of the two gaps in each row, the unknown cell takes one away.
+    assert count_gaps(truth, found, counts) == (7, 3)
+
+
+def test_tears():
+    """A piece of text counts as torn only if two cells or more are missing inside it, not at an end."""
+    from train_finder import count_tears
+
+    truth, found, counts = np.zeros((5, 30), bool), np.zeros((5, 30), bool), np.ones((5, 30), bool)
+    truth[:, 2:14] = truth[:, 20:25] = True
+    found[0, 2:14] = found[1, 5:12] = True
+    found[2, 2:7] = found[2, 9:14] = found[3, 2:7] = found[3, 8:14] = True
+    found[4] = found[2]
+    counts[4, 12] = False
+    assert count_tears(truth, found, counts) == (4, 1)
 
 
 def test_average():

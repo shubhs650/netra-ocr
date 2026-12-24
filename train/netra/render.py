@@ -34,6 +34,7 @@ class Style:
     raise_digits: bool = False  # draw raised digits from plain ones, as typesetters do
     shake: float = 0.0  # how far letters are off their place, in ems, as from a typewriter
     apart: float = 0.0  # ems of space around ; : ! ? and inside quotes, as in old books
+    stop: float = 0.0  # more ems of space after a sentence, as in old books and from typewriters
     small: float = 0.78  # size of small capitals, in that of the capitals
 
     @property

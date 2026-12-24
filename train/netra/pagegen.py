@@ -57,7 +57,7 @@ class PageMaker:
         words = text.split(" ")
         if gaps is None:
             space = style.font.at(style.size, style.engine).getlength(" ") * style.space + style.tracking
-            gaps = [max(space, 0.12 * style.size)] * (len(words) - 1)
+            gaps = [max(space, 0.12 * style.size) + self.stop(word, style) for word in words[:-1]]
         part, start, end = [], x, x
         for i, word in enumerate(words):
             if i:
@@ -81,6 +81,10 @@ class PageMaker:
     def width(self, text, style):
         return style.font.at(style.size, style.engine).getlength(text) + style.tracking * len(text)
 
+    def stop(self, word, style):
+        """The space after a word on top of the usual one."""
+        return style.stop * style.size if word.rstrip("\"')]”’»").endswith((".", "!", "?", ":")) else 0.0
+
     def wrap(self, text, style, width, first=0.0):
         """Words in rows that fit the width, with the width of each word."""
         space = max(self.width(" ", style) * style.space, 0.12 * style.size)
@@ -92,7 +96,7 @@ class PageMaker:
             if row and used + space + w > width:
                 rows.append(row)
                 row, used = [], 0.0
-            used += w + (space if row else 0)
+            used += w + (space if row else 0) + self.stop(word, style)
             row.append((word, w))
         return rows + ([row] if row else []), space
 
@@ -122,14 +126,16 @@ class PageMaker:
                 return y
             left = x + (indent if i == 0 else 0)
             room = width - (indent if i == 0 else 0) - sum(w for _, w in row)
-            gaps = [space] * (len(row) - 1)
-            if align == "justify" and i + 1 < len(rows) and gaps:
-                gaps = [room / len(gaps)] * len(gaps)
+            gaps = [space + self.stop(word, style) for word, _ in row[:-1]]
+            more = (room - sum(gaps)) / max(1, len(gaps))
+            # A typesetter doesn't leave holes in a row, but breaks a word or lets the row end early.
+            if align == "justify" and i + 1 < len(rows) and more < 1.2 * style.size:
+                gaps = [gap + more for gap in gaps]
             elif align == "center":
                 left += (room - sum(gaps)) / 2
             elif align == "right":
                 left += room - sum(gaps)
-            self.put(left, y + style.top, " ".join(w for w, _ in row), style, gaps)
+            self.put(left, y + style.top, " ".join(w for w, _ in row), style, gaps, whole=True)
             y += pitch
         return y
 
@@ -200,6 +206,43 @@ class PageMaker:
                     self.put(x + width - self.width(number, style), y + style.top, number, style)
             y += pitch
         return y
+
+    def index(self, x, y, width, bottom, style, pitch):
+        """Entries of an index or a price list, whose numbers come after a comma, or after dots or
+        dashes up to the column's edge. What doesn't fit goes on in the next row, further in."""
+        r = self.rng
+        kind = r.choice((",", ",", ".", ".", ". ", "-", "—", " "))
+        inset = r.uniform(0.8, 2) * style.size
+        mark, number = r.choice(("Fig.", "No.", "Plate", "Art.")) if r.random() < 0.15 else "", r.randint(1, 80)
+        for _ in range(r.randint(8, 40)):
+            if y + style.height > bottom:
+                break
+            name = r.choice((self.text.person, lambda: self.text.prose(r.randint(4, 30)), lambda: self.text.prose(r.randint(20, 70))))()
+            if mark:
+                name, number = f"{mark} {number}. {name}", number + 1
+            left = x + (inset if r.random() < 0.2 else 0)
+            numbers = ", ".join(str(r.randint(1, 900)) for _ in range(r.choice((1, 1, 1, 2, 3, 5))))
+            if kind == ",":
+                name, numbers = f"{name}, {numbers}", ""
+            rows, _ = self.wrap(name, style, x + width - left - inset)
+            for i, row in enumerate(rows):
+                if y + style.height > bottom:
+                    return y
+                at, text = left + (inset if i else 0), " ".join(w for w, _ in row)
+                if i + 1 < len(rows) or not numbers:
+                    self.put(at, y + style.top, text, style)
+                else:
+                    room = x + width - at - self.width(f"{text}  {numbers}", style)
+                    n = int(room / max(self.width(kind, style), 1))
+                    if kind != " " and n > 1:
+                        self.put(at, y + style.top, f"{text} {(kind * n).strip()} {numbers}", style)
+                    elif room > 0:
+                        self.put(at, y + style.top, text, style)
+                        self.put(x + width - self.width(numbers, style), y + style.top, numbers, style)
+                    else:
+                        self.put(at, y + style.top, text, style)
+                y += pitch
+        return y + r.choice((0, 0.5, 1)) * pitch
 
     def table(self, x, y, width, bottom, style, pitch):
         r = self.rng
@@ -330,6 +373,8 @@ class PageMaker:
                 y = self.listing(x, y, width, bottom, body, pitch) + after
             elif kind == "contents":
                 y = self.contents(x, y, width, bottom, body, pitch) + after
+            elif kind == "index":
+                y = self.index(x, y, width, bottom, body, pitch)
             elif kind == "table":
                 y = self.table(x, y + body.size, width, bottom, body, pitch)
             elif kind == "figure":
@@ -347,6 +392,9 @@ class PageMaker:
         "report": (22, {"text": 30, "heading": 16, "list": 16, "table": 18, "figure": 8, "form": 5, "gap": 7}),
         "form": (10, {"form": 35, "table": 30, "text": 10, "heading": 10, "list": 10, "gap": 10}),
         "contents": (5, {"contents": 70, "heading": 15, "gap": 10}),
+        "index": (5, {"index": 90, "heading": 10}),
+        "lexicon": (5, {"text": 95, "heading": 5}),  # narrow columns with little between them
+        "spread": (4, {"text": 80, "heading": 8, "index": 12}),  # two pages of a book in one image
         "drawing": (5, {"figure": 65, "form": 15, "table": 10, "list": 5}),
         "plain": (0, {"text": 90, "heading": 10}),  # one column, for tests of the text alone
     }
@@ -354,16 +402,20 @@ class PageMaker:
     def make(self, level: float | None = None, skew: float | None = None, kind: str | None = None) -> MadePage:
         r = self.rng
         w, h = r.choices(SIZES, (45, 25, 8, 10, 7, 3))[0]
-        if r.random() < 0.06:
+        kind = kind or r.choices(list(self.MIXES), [m[0] for m in self.MIXES.values()])[0]
+        if r.random() < 0.06 or kind == "spread":
             w, h = h, w
         self.pen = Pen(self.fonts, r, h, w)
         self.printed: list[Printed] = []
         self.photos, self.holes, ignore = [], [], []
-        kind = kind or r.choices(list(self.MIXES), [m[0] for m in self.MIXES.values()])[0]
         points = r.uniform(8.5, 12.5) if r.random() < 0.8 else r.uniform(5.5, 8.5) if r.random() < 0.7 else r.uniform(12.5, 18)
+        if kind in ("index", "lexicon", "spread"):
+            points = r.uniform(6, 10.5)
         kinds = {"Serif": 60, "Sans Serif": 28, "Monospace": 9, "Display": 3 * (kind != "plain")}
-        body = random_style(self.fonts, r, points * PT, {"Serif": 92, "Monospace": 8} if kind == "book" else kinds)
+        body = random_style(self.fonts, r, points * PT, {"Serif": 92, "Monospace": 8} if kind in ("book", "index", "lexicon", "spread") else kinds)
         body.space = min(body.space, 1.5)
+        if r.random() < (0.5 if kind in ("book", "index", "lexicon", "spread") else 0.1):
+            body.stop = r.uniform(0.2, 1.3)
         body.tracking = max(0.0, min(body.tracking, 0.05 * body.size))
         if "bold" in body.font.style or r.random() < 0.5 and "italic" in body.font.style:
             plain = [f for f in self.fonts.fonts if f.family == body.font.family and f.style == "regular"]
@@ -389,15 +441,16 @@ class PageMaker:
             y = self.paragraph(left, y, width, y + h * 0.2, title, title.height * r.uniform(1.15, 1.4), r.choice(("center", "left")), self.text.prose(r.randint(10, 90)))
             y += body.size * r.uniform(0.5, 2)
         most = width / (body.size * 13)
-        columns = {"book": 2 if r.random() < 0.2 else 1, "paper": r.choice((1, 2, 2, 2, 3)), "report": r.choice((1, 1, 1, 2))}.get(kind, 1)
+        columns = {"book": 2 if r.random() < 0.2 else 1, "paper": r.choice((1, 2, 2, 2, 3)), "report": r.choice((1, 1, 1, 2)),
+                   "index": r.choice((2, 2, 3, 4)), "lexicon": r.choice((2, 2, 3)), "spread": 2}.get(kind, 1)
         columns = max(1, min(columns, int(most)))
-        gutter = body.size * r.uniform(1.1, 3) if columns > 1 else 0
+        gutter = body.size * r.uniform(*{"index": (0.7, 2.5), "lexicon": (0.6, 1.6), "spread": (2, 10)}.get(kind, (1.1, 3))) if columns > 1 else 0
         each = (width - gutter * (columns - 1)) / columns
         align = "justify" if r.random() < 0.6 else "left"
         for c in range(columns):
             x = left + c * (each + gutter)
             self.column(x, y, each, bottom - (r.random() < 0.15) * r.uniform(0, 0.4) * h, body, pitch, align, self.MIXES[kind][1])
-            if c and r.random() < 0.12:
+            if c and r.random() < (0.3 if kind in ("index", "lexicon") else 0.12):
                 self.pen.draw.line((x - gutter / 2, y, x - gutter / 2, bottom), fill=255, width=r.choice((1, 2)))
         if r.random() < 0.07 and left > 60:  # text up the margin, which isn't to be read
             side = Pen(self.fonts, r, 60, 900)
