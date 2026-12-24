@@ -56,13 +56,15 @@ def cut(a, y, x, height, width):
     return np.ascontiguousarray(out)
 
 
-def losses(maps, core, size, counts):
+def losses(maps, core, size, counts, image):
     """The score's loss, the overlap's, and the height's."""
     truth = core.float() / 255
     counts = counts.float()[:, None]
     # Bare cells close to text keep lines apart, so they weigh more than those of empty paper.
     near = F.max_pool2d(truth.amax(1, keepdim=True), (5, 5), 1, 2)
-    weight = counts * (0.25 + 1.5 * near)
+    # So do the spaces between a line's words, which hold its pieces together.
+    bare = F.max_pool2d(image, (12, 4), 4, (4, 0)) < 0.3
+    weight = counts * (0.25 + 1.5 * near) * (1 + 2 * (bare & (truth.amax(1, keepdim=True) > 0.5)))
     score = F.binary_cross_entropy_with_logits(maps[:, :2], truth, reduction="none")
     score = (score * weight).sum() / weight.sum() / 2
     p = maps[:, :2].sigmoid() * counts
@@ -85,7 +87,7 @@ class FinderTraining(Training):
             x = x ** float(np.exp(random.uniform(-0.4, 0.4)))
         with self.precision():
             maps = self.net(x.contiguous(memory_format=torch.channels_last))
-        score, overlap, height = losses(maps.float(), core, size, counts)
+        score, overlap, height = losses(maps.float(), core, size, counts, x)
         return score + 0.5 * overlap + 0.5 * height, len(image)
 
     @torch.no_grad()

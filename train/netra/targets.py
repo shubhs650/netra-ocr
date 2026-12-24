@@ -18,8 +18,8 @@ def _to_finder(frame: Frame, points: np.ndarray) -> np.ndarray:
     return np.stack([(p @ [frame.ux, frame.uy]) / size, (p @ [-frame.uy, frame.ux]) / size], -1)
 
 
-def corners(line: Line, height_share: float = 1.0) -> np.ndarray:
-    along = np.array([line.ux, line.uy]) * line.length / 2
+def corners(line: Line, height_share: float = 1.0, least: float = 0.0) -> np.ndarray:
+    along = np.array([line.ux, line.uy]) * max(line.length, least) / 2
     down = np.array([-line.uy, line.ux]) * line.height / 2 * height_share
     c = np.array([line.cx, line.cy])
     return np.stack([c - along - down, c + along - down, c + along + down, c - along + down])
@@ -39,10 +39,11 @@ def targets(shape, frame: Frame, lines: list[Line], ignore=()):
     size = np.zeros((h // CELL, w // CELL), np.float32)
     counts = np.ones((h // CELL, w // CELL), np.uint8)
     scale = float(np.hypot(frame.ux, frame.uy))
+    least = 1.5 * CELL * scale  # a single "l" is as wide as a cell and a half, or it would vanish
     for line in lines:
-        _fill(core, _to_finder(frame, corners(line, CORE)) * fine, 255)
+        _fill(core, _to_finder(frame, corners(line, CORE, least)) * fine, 255)
         # A cell more on each side, so that every cell with some core has a height.
-        area = _to_finder(frame, corners(line, 0.8)) / CELL
+        area = _to_finder(frame, corners(line, 0.8, least)) / CELL
         _fill(size, area, float(np.log2(line.height / scale / HEIGHT_UNIT)))
     for q in ignore:
         _fill(counts, _to_finder(frame, np.asarray(q)) / CELL, 0)
