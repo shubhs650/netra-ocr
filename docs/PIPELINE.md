@@ -100,11 +100,13 @@ lines of small print set close together would run into each other.
 
 1. The best class of each step, without repeats and blanks, is the text (greedy CTC).
 2. If a character's confidence is below 0.9 and the folder has a `careful.ntr`, that larger reader
-   reads the line again, and its text counts instead. A few lines hold most of the errors, so
-   this costs much less than reading every line with the larger model.
-3. If a character's confidence is still below 0.7, the line is read again with the help of the
-   [language model](LANGUAGE.md).
-4. A line whose mean confidence was below 0.6 before the language model's help is left out. Most of these are
+   reads the line again. A few lines hold most of the errors, so this costs much less than reading
+   every line with the larger model.
+3. If a character's confidence is below 0.7 for a reader, its scores are read again with the help of
+   the [language model](LANGUAGE.md).
+4. After two readers there are up to four texts for the line, and [both readers and the language
+   model choose](LANGUAGE.md#choosing-between-two-readers-texts) together.
+5. A line whose mean confidence was below 0.6 before the language model's help is left out. Most of these are
    specks, pictures, or print that shines through from the other side.
 
 ## Reading order

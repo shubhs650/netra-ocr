@@ -171,3 +171,44 @@ def find_steps(scores: np.ndarray, text: Text) -> list[int]:
         steps.append(text.born + int(scores[text.born : end, text.class_].argmax()))
         text, end = text.before, text.born
     return steps[::-1]
+
+
+# ---------------------------------------------------------------------------------------------
+# Choosing between texts that two readers and the language model gave
+
+CHOICE_WEIGHT = 38  # for each sixteenth of the language model's cost
+CHOICE_BONUS = 819  # for each character, since each one also costs something
+
+
+def likelihood(scores: np.ndarray, text: list[int]) -> int:
+    """The score of the best path that gives the text. A path takes a class at each step, and its
+    repeats and blanks don't count. `scores` come from `whole_scores`."""
+    count = len(text) + 1
+    # The best paths that have given the first 0, 1, .. characters, and end with a blank or with
+    # the last of these.
+    after_blank = np.full(count, IMPOSSIBLE)
+    after_char = np.full(count, IMPOSSIBLE)
+    after_blank[0] = 0
+    text = np.array(text, int)
+    # The same character twice needs a blank between.
+    fresh = np.where(np.diff(text, prepend=0) == 0, IMPOSSIBLE, 0)
+    for step in scores:
+        new = np.maximum(after_blank[:-1], after_char[:-1] + fresh)
+        new = np.maximum(new, after_char[1:]) + step[text]
+        after_blank = np.maximum(np.maximum(after_blank, after_char) + step[0], IMPOSSIBLE)
+        after_char[1:] = np.maximum(new, IMPOSSIBLE)
+    return int(max(after_blank[-1], after_char[-1]))
+
+
+def choose(texts: list[list[int]], readers: list[np.ndarray], charset: str, language: Language) -> int:
+    """Which of the texts the readers and the language model together find likeliest."""
+    totals = []
+    for text in texts:
+        total = sum(likelihood(scores, text) for scores in readers)
+        state = language.start()
+        for class_ in text:
+            symbol, extra = language.symbol(charset[class_ - 1])
+            cost, state = language.after(state, symbol)
+            total += CHOICE_BONUS - CHOICE_WEIGHT * (cost + extra)
+        totals.append(total)
+    return totals.index(max(totals))

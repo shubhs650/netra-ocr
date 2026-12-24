@@ -20,6 +20,8 @@ const DOUBTFUL: f32 = 0.7;
 #[derive(Clone, Copy, Debug)]
 pub struct Char {
     pub char: char,
+    /// The reader's class for it.
+    pub class: u16,
     pub confidence: f32,
     /// Columns of the crop.
     pub x0: f32,
@@ -42,7 +44,8 @@ pub struct Decoder {
     pub chars: Vec<Char>,
     pub words: Vec<Span>,
     scores: Vec<f32>,
-    tops: Vec<Top>,
+    /// Of each of the last line's steps.
+    pub tops: Vec<Top>,
     peaks: Vec<Peak>,
     eights: Vec<f32x8>,
     is_inked: Vec<bool>,
@@ -137,6 +140,7 @@ impl Decoder {
                 }
                 _ => self.chars.push(Char {
                     char: charset[class - 1],
+                    class: class as u16,
                     confidence,
                     x0: start,
                     x1: start + step,
@@ -252,12 +256,14 @@ impl Decoder {
             return;
         }
         self.beam.read(scores, &self.tops, classes, language);
-        let text = self.beam.text.iter().map(|&class| charset[class as usize - 1]);
-        if text.clone().eq(self.chars.iter().map(|char| char.char)) {
+        if self.beam.text.iter().copied().eq(self.chars.iter().map(|char| char.class)) {
             return;
         }
         self.chars.clear();
-        self.chars.extend(text.map(|char| Char { char, confidence: 0.0, x0: 0.0, x1: 0.0 }));
+        self.chars.extend(self.beam.text.iter().map(|&class| {
+            let char = charset[class as usize - 1];
+            Char { char, class, confidence: 0.0, x0: 0.0, x1: 0.0 }
+        }));
         let count = charset.len() + 1;
         self.beam.find_steps(scores, &self.tops, count);
         let step = COLUMN / (scores.c / count) as f32;
