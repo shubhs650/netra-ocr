@@ -12,7 +12,8 @@ use netra::conv::{Conv, Scratch};
 use netra::dwconv::Depthwise;
 use netra::gemm::{Packed, Runs, RunsMut};
 use netra::shape::Window;
-use netra::tensor::{Tensor, V, blocks, spread, zero};
+use netra::stem::Stem;
+use netra::tensor::{Plane, Tensor, V, blocks, spread, zero};
 use std::sync::Barrier;
 use std::time::Instant;
 
@@ -27,12 +28,14 @@ fn main() {
     };
     println!("threads: {}", threads);
     for (k, cout, n) in
-        [(128, 16, 6), (128, 32, 24), (64, 64, 400), (128, 128, 400), (256, 256, 128)]
+        [(128, 16, 6), (128, 32, 24), (64, 64, 400), (128, 128, 400), (256, 256, 128), (32, 8, 300)]
     {
         let name = format!("matrix {}x{}, {} rows", k, cout, n);
         measure(&name, threads, || matrix(k, cout, n));
     }
     measure("conv 3x3, 16 to 32, 24x400", threads, || conv(3, 3, 16, 32, 24, 400));
+    measure("stem 3x3 step 2, 16 outputs, 32x416", threads, || stem(16, 32, 416));
+    measure("stem 3x3 step 2, 24 outputs, 16x560", threads, || stem(24, 16, 560));
     measure("depthwise 3x3, 32 channels, 24x400", threads, || depthwise(3, 3, 32, 24, 400));
     measure("depthwise 3x3, 128 channels, 24x100", threads, || depthwise(3, 3, 128, 24, 100));
     measure("depthwise 5x5, 64 channels, 24x100", threads, || depthwise(5, 5, 64, 24, 100));
@@ -109,7 +112,16 @@ fn conv(kh: usize, kw: usize, cin: usize, cout: usize, h: usize, w: usize) -> Jo
     let (x, mut out) = (image(h, w, cin, window.margin()), image(h, w, cout, 0));
     let mut scratch = Scratch::default();
     let cost = kh * kw * cin * cout * h * w;
-    (Box::new(move || conv.run(&x, Act::Relu, 0..h, &mut out, &mut scratch)), cost)
+    (Box::new(move || conv.run(&x, &x, Act::Relu, 0..h, &mut out, &mut scratch)), cost)
+}
+
+fn stem(cout: usize, h: usize, w: usize) -> Job {
+    let window = Window { sh: 2, sw: 2, ..same(3, 3) };
+    let stem = Stem::new(window, cout, &numbers(9 * cout), &numbers(cout));
+    let x = Plane { h: 2 * h, w: 2 * w, data: numbers(4 * h * w) };
+    let mut out = image(h, w, cout, 0);
+    let mut scratch = Scratch::default();
+    (Box::new(move || stem.run(&x, Act::Relu, 0..h, &mut out, &mut scratch)), 9 * cout * h * w)
 }
 
 fn depthwise(kh: usize, kw: usize, c: usize, h: usize, w: usize) -> Job {
