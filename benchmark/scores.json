@@ -43,10 +43,10 @@
    "edit_distance_official": 0.031791640167719286,
    "edit_distance_all_characters": 0.012094242746222068,
    "failed": 0,
-   "peak_mb": 85.4,
-   "pages_per_second": 378.53,
-   "date": "2026-12-24 20:40",
-   "commit": "cee74b0abb5c"
+   "peak_mb": 87.3,
+   "pages_per_second": 561.48,
+   "date": "2026-12-24 23:41",
+   "commit": "e99aa421ccff"
   },
   "ocria-nano-1": {
    "blocks": 4302,
@@ -173,10 +173,10 @@
    "edit_distance_official": 0.035075973737677964,
    "edit_distance_all_characters": 0.01194675868735512,
    "failed": 0,
-   "peak_mb": 97.8,
-   "pages_per_second": 282.628,
-   "date": "2026-12-24 20:41",
-   "commit": "cee74b0abb5c"
+   "peak_mb": 98.3,
+   "pages_per_second": 426.759,
+   "date": "2026-12-24 23:41",
+   "commit": "e99aa421ccff"
   },
   "ocria-nano-1": {
    "blocks": 4302,
@@ -354,10 +354,10 @@
     "high": 0.21608231707317074
    },
    "failed": 0,
-   "peak_mb": 222.4,
-   "pages_per_second": 18.123,
-   "date": "2026-12-24 20:41",
-   "commit": "cee74b0abb5c"
+   "peak_mb": 231.6,
+   "pages_per_second": 26.899,
+   "date": "2026-12-24 23:42",
+   "commit": "e99aa421ccff"
   },
   "ocria-nano-1": {
    "pages": 433,
@@ -595,9 +595,9 @@
     "high": 0.9334916864608076
    },
    "old_scans": {
-    "value": 0.2908745247148289,
-    "low": 0.22263450834879406,
-    "high": 0.35793357933579334
+    "value": 0.2984790874524715,
+    "low": 0.22972972972972974,
+    "high": 0.36792452830188677
    },
    "headers_footers": {
     "value": 0.8118421052631579,
@@ -605,10 +605,10 @@
     "high": 0.8506900878293601
    },
    "failed": 0,
-   "peak_mb": 322.1,
-   "pages_per_second": 17.924,
-   "date": "2026-12-24 20:42",
-   "commit": "cee74b0abb5c"
+   "peak_mb": 316.2,
+   "pages_per_second": 26.725,
+   "date": "2026-12-24 23:42",
+   "commit": "e99aa421ccff"
   },
   "ocria-nano-1": {
    "pages": 657,

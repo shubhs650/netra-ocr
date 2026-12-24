@@ -14,7 +14,7 @@ The targets are those of milestone M7, with the stretch target in brackets.
 | One A4 page on one AVX2 core | 250 ms (125 ms) | 208 ms, the median of 40 pages. One in ten takes over 340 ms | Target met |
 | Throughput against Indra Tiny | Faster (2 times) | 3.9 times with AVX2, 4.9 times with AVX-512, on one core | Stretch met |
 | Scaling to all physical cores | 85% (95%) | 86% with AVX2 and 90% with AVX-512, on 4 virtual cores. In other hours of this machine it was 79 to 95% | Not settled: needs a machine with physical cores of its own |
-| Weights | 3 MB (1 MB) | 2.8 MB | Target met |
+| Weights | 3 MB (1 MB) | 2.9 MB | Target met |
 | OmniDocBench English, edit distance | 0.058 (0.045) | 0.040 | Stretch met |
 | BHL old print, character error | Fewer than Indra Tiny, 5.7% (4.8%) | 3.7% | Stretch met |
 
@@ -34,14 +34,13 @@ The same pages, read by v0.1 and by this version, and compared page by page with
 | olmOCR-bench, several columns | 76.7% | 78.5% | Better by 1.8 points (0.2 to 3.4) |
 | olmOCR-bench, headers and footers left out | 80.1% | 81.2% | Within chance (0.5 points worse to 3.1 better) |
 | olmOCR-bench, long tiny text | 89.1% | 89.6% | Within chance (1.1 points worse to 2.2 better) |
-| olmOCR-bench, old scans | 29.3% | 29.1% | Within chance (2.5 points worse to 1.7 better) |
+| olmOCR-bench, old scans | 29.3% | 29.8% | Within chance (1.3 points worse to 2.1 better) |
 | Pages a second on one core, AVX2 | 4.52 | 4.59 | Within noise |
 | Pages a second on one core, AVX-512 | 6.31 | 6.12 | Within noise |
 | Memory of a process with one worker | 61 MB | 64 MB | 3 MB more |
 
-- Two images of typed letters are read worse than by v0.1. One shows two pages side by side, whose lines
-  are read in turn. In the other, spaces between words happen to line up over six lines, and the
-  paragraph is cut there as if it had two columns.
+- One image of a typed letter is read clearly worse than by v0.1. It shows two pages side by side, whose
+  lines are read in turn.
 - An earlier version, `af68f87`, had 4.2% on old print and 84.8% on long tiny text, because it joined lines
   across the space between columns. That is mended, after tests on other books and documents.
 - For the speeds in this table both versions took turns, three times. The runs of one version differ by
@@ -49,9 +48,12 @@ The same pages, read by v0.1 and by this version, and compared page by page with
 
 ## About these numbers
 
-These are results of 24 December 2026, with the engine and weights of commit `cee74b0`. The machine is
-a cloud VM with 4 virtual cores of an Intel Xeon at 2.1 GHz, which has AVX-512 VNNI, and 15 GB of
-memory. Every engine may use what the CPU has, and "Netra on AVX2" shows ours without AVX-512.
+These are results of 24 December 2026. The errors are those of commit `e99aa42`, from which version 0.3 is
+packed. The table of speed and memory was measured at `cee74b0`, which has the same line finder, readers
+and language model. Only 24 of 9,694 images give another text since then.
+
+The machine is a cloud VM with 4 virtual cores of an Intel Xeon at 2.1 GHz, which has AVX-512 VNNI, and
+15 GB of memory. Every engine may use what the CPU has, and "Netra on AVX2" shows ours without AVX-512.
 
 The scripts and how to run them are in [benchmark/](https://github.com/shubhs650/netra-ocr/tree/main/benchmark), and the scores with all
 their digits in [benchmark/scores.json](https://github.com/shubhs650/netra-ocr/blob/main/benchmark/scores.json). Every number that isn't marked as
@@ -99,7 +101,7 @@ PP-OCRv6 small and OCRia-nano-1.5 ran once.
   Netra needs a seventh of Indra Tiny's.
 - As `ocr` runs it, Netra has one process whose workers share the weights. With four workers that takes
   174 MB on these pages, or 44 MB a worker.
-- Very large pages take more, up to 322 MB for a process with one worker on the pages of olmOCR-bench.
+- Very large pages take more, up to 316 MB for a process with one worker on the pages of olmOCR-bench.
 - Tesseract is much closer to Indra here than in Indra's own test. Here its model is loaded only
   once, and not for every page.
 - The three runs of an engine differed by up to 16%, so differences of that size in the scaling column mean
@@ -168,7 +170,7 @@ formulas.
 <!-- table olmocr -->
 | Engine | Old scans | Long tiny text | Several columns | Headers and footers left out |
 | --- | ---: | ---: | ---: | ---: |
-| **Netra** | 29.1 (22.3 to 35.8) | 89.6 (84.8 to 93.3) | 78.5 (74.5 to 82.2) | 81.2 (76.4 to 85.1) |
+| **Netra** | 29.8 (23.0 to 36.8) | 89.6 (84.8 to 93.3) | 78.5 (74.5 to 82.2) | 81.2 (76.4 to 85.1) |
 | OCRia-nano-1.5 | 28.9 (22.3 to 35.8) | 78.5 (72.1 to 83.6) | 74.7 (70.7 to 78.5) | 89.1 (85.3 to 92.7) |
 | Indra | 28.1 (21.6 to 34.8) | 80.1 (73.5 to 85.8) | 77.3 (73.4 to 80.9) | 90.0 (86.8 to 93.0) |
 | OCRia-nano-1 | 24.9 (19.0 to 31.1) | 78.7 (72.3 to 84.1) | 72.3 (67.9 to 76.3) | 86.7 (83.1 to 90.5) |
