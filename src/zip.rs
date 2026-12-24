@@ -19,7 +19,8 @@ pub fn pack(files: &[(&str, &[u8])]) -> Option<Vec<u8>> {
     for &(name, bytes) in files {
         let packed = deflate(bytes);
         let start = u32::try_from(out.len()).ok()?;
-        let sizes = [crc.of(bytes), u32::try_from(packed.len()).ok()?, u32::try_from(bytes.len()).ok()?];
+        let sizes =
+            [crc.of(bytes), u32::try_from(packed.len()).ok()?, u32::try_from(bytes.len()).ok()?];
         let mut common = Vec::new();
         for value in [VERSION, UTF8, DEFLATED, 0, DATE] {
             common.extend_from_slice(&value.to_le_bytes());

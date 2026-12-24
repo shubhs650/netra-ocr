@@ -218,8 +218,7 @@ fn words(payload: &[u8], width: usize, height: usize) -> Result<PageText, &'stat
             return Err("a message's text isn't UTF-8");
         };
         let bounds = [left as i32, top as i32, right as i32, bottom as i32];
-        let word =
-            Word { text: String::from(text), confidence: 1.0, bounds, ..Word::default() };
+        let word = Word { text: String::from(text), confidence: 1.0, bounds, ..Word::default() };
         if last != Some((block, line)) {
             if matches!(last, Some(before) if (block, line) < before) {
                 return Err("a page's lines are out of order");

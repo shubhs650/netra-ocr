@@ -300,11 +300,7 @@ pub fn place_words(
     words: &PageText,
     work: &mut PageWork,
 ) -> PageText {
-    let mut text = PageText { width: page.width, height: page.height, ..PageText::default() };
-    if is_whole(page) {
-        read_whole(models, page, 1, Some(words), work, &|_| (), &mut text);
-    }
-    text
+    read_or_place(models, page, Some(words), work, &|_| ())
 }
 
 /// Reads a page on this thread alone.
@@ -322,17 +318,27 @@ pub fn read_shared_page(
     work: &mut PageWork,
     call: &impl Fn(&Share),
 ) -> PageText {
+    read_or_place(models, page, None, work, call)
+}
+
+fn read_or_place(
+    models: &Models,
+    page: &GreyPage,
+    known: Option<&PageText>,
+    work: &mut PageWork,
+    call: &impl Fn(&Share),
+) -> PageText {
     let (w, h) = (page.width, page.height);
     let mut text = PageText { width: w, height: h, ..PageText::default() };
     if !is_whole(page) {
         return text;
     }
     if w.max(h) <= LARGEST_SIDE {
-        read_whole(models, page, 1, None, work, call, &mut text);
+        read_whole(models, page, 1, known, work, call, &mut text);
         return text;
     }
     let (small, times) = shrink(page);
-    read_whole(models, &small, times, None, work, call, &mut text);
+    read_whole(models, &small, times, known, work, call, &mut text);
     text
 }
 
@@ -407,9 +413,10 @@ fn read_whole(
     let (rules, tiles) = (attempt.rules, attempt.tiles);
     let mut readings: Vec<Reading> = Vec::new();
     if let Some(known) = known {
-        let words = KnownWord::all(known, times);
-        let owners = owners(&words, &mut fits, &mut places, &attempt.frame, is_flipped);
         let sheet = share.0.sheet.read().unwrap_or_else(PoisonError::into_inner);
+        let mut words = KnownWord::all(known, times);
+        words.retain(|word| word.is_seen(&sheet.ink.levels[0]));
+        let owners = owners(&words, &mut fits, &mut places, &attempt.frame, is_flipped);
         readings.extend(places.iter().zip(owners).map(|(place, own)| {
             let own = own.into_iter().map(|i| words[i]).collect();
             known_reading(models, &sheet.ink, place, own, work, &mut watch)
@@ -698,8 +705,7 @@ fn read_line(
     decoder.split_words(&work.plane);
     let (chars, words) = (decoder.chars.clone(), decoder.words.clone());
     let has_styles = models.sees_look && is_text;
-    let styles =
-        if has_styles { work.looker.styles(&work.plane, &words) } else { Vec::new() };
+    let styles = if has_styles { work.looker.styles(&work.plane, &words) } else { Vec::new() };
     let reading = Reading { chars, words, styles, certainty, count };
     watch.lap(&mut work.nanos, 7);
     reading
@@ -727,6 +733,22 @@ impl KnownWord<'_> {
                 KnownWord { text: &word.text, x, y, half_width, half_height }
             })
             .collect()
+    }
+
+    /// Whether there is any ink in its place. PDFs may hold text that nobody sees, such as marks for
+    /// a printer.
+    fn is_seen(&self, ink: &Image) -> bool {
+        /// Of 255. Paper is 0.
+        const LEAST: u8 = 16;
+        let end = |at: f64, most: usize| (at.ceil() as usize + 1).min(most);
+        let start = |at: f64| (at.max(1.0) as usize) - 1;
+        let columns = start(self.x - self.half_width)..end(self.x + self.half_width, ink.w);
+        let rows = start(self.y - self.half_height)..end(self.y + self.half_height, ink.h);
+        rows.into_iter().any(|y| {
+            ink.row(y)
+                .get(columns.clone())
+                .is_some_and(|row| row.iter().any(|&level| level >= LEAST))
+        })
     }
 
     /// Where its center is along a line, from the line's center, and how far below it.
@@ -795,7 +817,8 @@ fn owners(
         let size = frame.ux * frame.ux + frame.uy * frame.uy;
         let scale = size.sqrt();
         let (dx, dy) = (word.x - frame.ox, word.y - frame.oy);
-        let (x, y) = ((dx * frame.ux + dy * frame.uy) / size, (dy * frame.ux - dx * frame.uy) / size);
+        let (x, y) =
+            ((dx * frame.ux + dy * frame.uy) / size, (dy * frame.ux - dx * frame.uy) / size);
         let is_level = frame.ux.abs() >= frame.uy.abs();
         let (across, up) = if is_level {
             (word.half_width, word.half_height)

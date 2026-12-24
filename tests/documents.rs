@@ -59,12 +59,22 @@ fn document() -> Document {
         rows: 2,
         columns: 2,
         // The table's lines are the tenth and eleventh of the page.
-        cells: vec![cell(0, 0, 1, 9, (0, 1)), cell(0, 1, 1, 9, (1, 2)), cell(1, 0, 1, 10, (0, 1)), cell(1, 1, 1, 10, (1, 3))],
+        cells: vec![
+            cell(0, 0, 1, 9, (0, 1)),
+            cell(0, 1, 1, 9, (1, 2)),
+            cell(1, 0, 1, 10, (0, 1)),
+            cell(1, 1, 1, 10, (1, 3)),
+        ],
     };
     let wide = Grid {
         rows: 3,
         columns: 3,
-        cells: vec![cell(0, 1, 2, 3, (0, 2)), cell(1, 0, 1, 4, (0, 1)), cell(1, 2, 1, 4, (1, 2)), cell(2, 1, 1, 5, (0, 1))],
+        cells: vec![
+            cell(0, 1, 2, 3, (0, 2)),
+            cell(1, 0, 1, 4, (0, 1)),
+            cell(1, 2, 1, 4, (1, 2)),
+            cell(2, 1, 1, 5, (0, 1)),
+        ],
     };
     let mut document = Document { size: [595.0, 842.0], ..Document::default() };
     document.add(page(
@@ -75,7 +85,12 @@ fn document() -> Document {
             (
                 Role::Text,
                 vec![
-                    line("The /boiler /feed pump runs at 5 * 10 bar <max> and [no] more repre-", 100, 300, 30),
+                    line(
+                        "The /boiler /feed pump runs at 5 * 10 bar <max> and [no] more repre-",
+                        100,
+                        300,
+                        30,
+                    ),
                     line("sentatives say. It !never !stops snake_case or _this_", 100, 340, 30),
                 ],
                 None,
@@ -85,7 +100,11 @@ fn document() -> Document {
             (Role::Item, vec![line("• Second", 100, 480, 30)], None),
             (Role::Item, vec![line("(a) With a letter", 100, 520, 30)], None),
             (Role::Caption, vec![line("Table 1. Pressures", 100, 600, 28)], None),
-            (Role::Table, vec![line("Part Limit", 100, 660, 30), line("Drum 12|3 bar", 100, 700, 30)], Some(plain)),
+            (
+                Role::Table,
+                vec![line("Part Limit", 100, 660, 30), line("Drum 12|3 bar", 100, 700, 30)],
+                Some(plain),
+            ),
             (Role::Text, vec![line("1. January was cold, and the", 100, 800, 30)], None),
         ],
     ));
@@ -97,11 +116,19 @@ fn document() -> Document {
             (Role::Heading, vec![line("!1.1 !Details", 100, 300, 34)], None),
             (
                 Role::Table,
-                vec![line("Both sides", 300, 400, 30), line("Left Right", 100, 440, 30), line("Middle", 300, 480, 30)],
+                vec![
+                    line("Both sides", 300, 400, 30),
+                    line("Left Right", 100, 440, 30),
+                    line("Middle", 300, 480, 30),
+                ],
                 Some(wide),
             ),
+            (Role::Contents, vec![line("Pumps......... 12", 100, 580, 30)], None),
             (Role::Item, vec![line("7. Seventh", 100, 600, 30)], None),
             (Role::Item, vec![line("8. Eighth", 100, 640, 30)], None),
+            (Role::Text, vec![line("The valve, which is", 100, 660, 30)], None),
+            (Role::Caption, vec![line("Figure 2. A valve", 100, 680, 28)], None),
+            (Role::Text, vec![line("(as shown) new, holds.", 100, 690, 30)], None),
             (Role::Note, vec![line("# Not a heading", 100, 700, 24)], None),
         ],
     ));
@@ -138,8 +165,14 @@ Figure 1. A drum
 <tr><td></td><td>Middle</td><td></td></tr>
 </table>
 
+- Pumps .... 12
+
 7. Seventh
 8. Eighth
+
+The valve, which is (as shown) new, holds.
+
+Figure 2. A valve
 
 \# Not a heading
 ";

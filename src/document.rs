@@ -112,6 +112,8 @@ pub struct TableCell {
 pub struct Block {
     /// The page that it starts on, from 0.
     pub page: usize,
+    /// The page that it ends on.
+    end: usize,
     pub role: Role,
     /// Of a heading from 1 on, and of an item from 0 on. Others have none.
     pub level: usize,
@@ -136,12 +138,20 @@ struct Look {
     indent: f32,
 }
 
-/// Words beside each other are bold if their strokes are each this much thicker than those of most
-/// words on the page, and all together by the second number.
-const BOLD: (f32, f32) = (1.15, 1.3);
-/// The same for how much words lean to the right in italics.
-const ITALIC: (f32, f32) = (-0.02, 0.025);
-/// Letters in a word that has a style of its own. Shorter ones go with the word before them.
+/// When words beside each other have a style. A few letters have to show it more clearly than many.
+struct Limits {
+    /// What each word has to be more than.
+    each: f32,
+    /// What they have to be more than together, and how much more if that is for one letter.
+    all: f32,
+    extra: f32,
+}
+
+/// How thick strokes are, against those of most words on the page.
+const BOLD: Limits = Limits { each: 1.15, all: 1.25, extra: 1.0 };
+/// How much letters lean to the right.
+const ITALIC: Limits = Limits { each: -0.02, all: 0.015, extra: 0.2 };
+/// Letters in a word that has a style of its own. Shorter ones go with those before them.
 const CLEAR: usize = 3;
 
 pub const BULLETS: &str = "•·●○◦▪■□►▶➢✓–—-*";
@@ -155,22 +165,35 @@ pub struct Document {
 }
 
 impl Document {
-    /// Adds what stands on the next page. A paragraph may go on from the page before.
-    pub fn add(&mut self, mut blocks: Vec<Block>) {
-        let goes_on = |block: &&mut Block| matches!(block.role, Role::Text | Role::Item);
+    /// Adds what stands on the next page. A paragraph may go on from the page before, or after a
+    /// table or a caption that stands in its middle.
+    pub fn add(&mut self, blocks: Vec<Block>) {
         let is_beside =
             |role: Role| matches!(role, Role::Caption | Role::Note | Role::Table | Role::Loose);
-        let first = blocks.iter().position(|block| !is_beside(block.role));
-        if let Some(first) = first.filter(|&i| blocks[i].role == Role::Text)
-            && let Some(last) = self.blocks.iter_mut().rev().find(|block| !is_beside(block.role))
-            && let Some(last) = Some(last).filter(goes_on)
-            && last.page + 1 == blocks[first].page
-            && is_continued(&last.runs, &blocks[first].runs)
-        {
-            let next = blocks.remove(first);
-            append(&mut last.runs, next.runs);
+        // The last block that is part of the running text.
+        let mut last = self.blocks.iter().rposition(|block| !is_beside(block.role));
+        for block in blocks {
+            if is_beside(block.role) {
+                self.blocks.push(block);
+                continue;
+            }
+            let count = self.blocks.len();
+            let before = last.map(|i| (i, &mut self.blocks[i])).filter(|(i, last)| {
+                let is_cut = last.end + 1 == block.page || last.end == block.page && i + 1 < count;
+                let goes_on = matches!(last.role, Role::Text | Role::Item);
+                is_cut
+                    && goes_on
+                    && block.role == Role::Text
+                    && is_continued(&last.runs, &block.runs)
+            });
+            if let Some((_, last)) = before {
+                last.end = block.end;
+                append(&mut last.runs, block.runs);
+            } else {
+                last = Some(count);
+                self.blocks.push(block);
+            }
         }
-        self.blocks.append(&mut blocks);
     }
 
     /// Gives the headings their levels, once all pages are there.
@@ -185,7 +208,7 @@ fn is_continued(one: &[Run], two: &[Run]) -> bool {
     let start = two.first().and_then(|run| run.text.chars().next());
     let (Some(end), Some(start)) = (end, start) else { return false };
     let is_open = end.is_alphanumeric() || matches!(end, ',' | '-' | '–' | ')' | ']' | '%');
-    is_open && start.is_lowercase()
+    is_open && (start.is_lowercase() || start == '(')
 }
 
 /// Adds text that goes on from one page to the next, which may split a word.
@@ -218,16 +241,18 @@ fn push(runs: &mut Vec<Run>, run: Run) {
 
 /// The text of the parts of a page.
 pub fn blocks(number: usize, page: &PageText, dpi: usize, parts: &[Part]) -> Vec<Block> {
-    let usual = usual_weight(&page.lines);
+    let usual = usual_weight(page.lines.iter());
     let points = 72.0 / dpi.max(1) as f32;
     // Boxes in pixels of the image, against those of the upright page.
     let mut blocks = Vec::new();
     for part in parts {
         let Some(&first) = part.lines.first() else { continue };
         let line = &page.lines[first];
-        let mut block = Block { page: number, role: part.role, ..Block::default() };
+        let mut block = Block { page: number, end: number, role: part.role, ..Block::default() };
         if let Some(grid) = &part.grid {
-            block.table = Some(table(page, grid, usual));
+            // Tables often have a font of their own.
+            let lines = part.lines.iter().map(|&i| &page.lines[i]);
+            block.table = Some(table(page, grid, usual_weight(lines).max(usual)));
             blocks.push(block);
             continue;
         }
@@ -277,9 +302,8 @@ fn height_of(line: &Line) -> f32 {
 }
 
 /// The weight of most letters.
-fn usual_weight(lines: &[Line]) -> f32 {
+fn usual_weight<'a>(lines: impl Iterator<Item = &'a Line>) -> f32 {
     let mut weights: Vec<(f32, usize)> = lines
-        .iter()
         .flat_map(|line| &line.words)
         .map(|word| (word.style.weight, word.text.len()))
         .collect();
@@ -330,7 +354,7 @@ fn runs(
                 continue;
             }
             let is_joined = at == 0 && from == 0 && other_half.take() == Some(i);
-            let mut text = word.text.clone();
+            let mut text = short_leader(&word.text);
             if from + at + 1 == line.words.len()
                 && let Some(joint) = line.joint
             {
@@ -357,35 +381,50 @@ fn runs(
     runs
 }
 
-/// Which words have a style, by a number for each word and what it has to be more than. Only some
-/// characters tell.
+/// A row of dots, as between a title and its page, gets four.
+fn short_leader(word: &str) -> String {
+    const DOTS: &str = "....";
+    match (word.find(DOTS), word.rfind(DOTS)) {
+        (Some(first), Some(last)) if first < last => {
+            let (before, after) = (&word[..first], &word[last + DOTS.len()..]);
+            let spaces = [before, after].map(|part| if part.is_empty() { "" } else { " " });
+            format!("{}{}{}{}{}", before, spaces[0], DOTS, spaces[1], after)
+        }
+        _ => word.into(),
+    }
+}
+
+/// Which words have a style, by a number for each word. Only some characters tell.
 fn styled(
     words: &[Word],
-    (each, all): (f32, f32),
+    limits: Limits,
     number: impl Fn(&Word) -> f32,
     tells: impl Fn(char) -> bool,
 ) -> Vec<bool> {
     let mut found = vec![false; words.len()];
     let mut from = 0;
     while from < words.len() {
-        let (mut sum, mut count, mut to) = (0.0, 0, from);
-        while to < words.len() {
-            let own = words[to].text.chars().filter(|&c| tells(c)).count();
-            // A short word goes with those before it.
+        let (mut sum, mut count, mut end, mut at) = (0.0, 0, from, from);
+        while at < words.len() {
+            let own = words[at].text.chars().filter(|&c| tells(c)).count();
+            let number = number(&words[at]);
             if own >= CLEAR || count == 0 {
-                let number = number(&words[to]);
-                if own == 0 || number <= each {
+                if own == 0 || number <= limits.each {
                     break;
                 }
                 sum += number * own as f32;
                 count += own;
+                end = at + 1;
+            } else if own > 0 && number > limits.all {
+                end = at + 1;
             }
-            to += 1;
+            at += 1;
         }
-        if sum > all * count as f32 {
-            found[from..to].fill(true);
+        let count = count as f32;
+        if count >= CLEAR as f32 && sum > limits.all * count + limits.extra {
+            found[from..end].fill(true);
         }
-        from = to + 1;
+        from = at + 1;
     }
     found
 }
@@ -444,11 +483,8 @@ fn set_levels(blocks: &mut [Block]) {
     /// Heights that differ by less are the same.
     const SAME: f32 = 1.09;
     let is_heading = |block: &&mut Block| block.role == Role::Heading;
-    let looks: Vec<Look> = blocks
-        .iter()
-        .filter(|block| block.role == Role::Heading)
-        .map(|block| block.look)
-        .collect();
+    let looks: Vec<Look> =
+        blocks.iter().filter(|block| block.role == Role::Heading).map(|block| block.look).collect();
     let mut heights: Vec<f32> = looks.iter().map(|look| look.height).collect();
     heights.sort_by(|a, b| b.total_cmp(a));
     // The largest height of each group.

@@ -65,7 +65,9 @@ fn item(out: &mut String, block: &Block) {
 /// Whether a table can be written with pipes: one row of heads at most, and no cell that covers
 /// several places.
 fn is_plain(table: &Table) -> bool {
-    table.cells.iter().all(|cell| cell.rows == 1 && cell.columns == 1 && (!cell.is_head || cell.row == 0 || cell.column == 0))
+    table.cells.iter().all(|cell| {
+        cell.rows == 1 && cell.columns == 1 && (!cell.is_head || cell.row == 0 || cell.column == 0)
+    })
 }
 
 fn pipes(out: &mut String, table: &Table) {

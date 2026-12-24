@@ -9,7 +9,7 @@
 //!
 //! `train/netra/structure.py` is the plain version, and `train/train_structure.py` learns the trees.
 
-use crate::document::{Part, ROLES, Role};
+use crate::document::{Cell, Part, ROLES, Role};
 use crate::forest::{Forest, relative};
 use crate::look::{Rule, TILE, Tiles};
 use crate::order::Box;
@@ -20,8 +20,8 @@ use crate::weights::{Error, File};
 /// Stands for a neighbor or a rule that isn't there.
 const FAR: f64 = 9.0;
 const CAPTIONS: [&str; 12] = [
-    "fig", "figure", "table", "chart", "plate", "scheme", "box", "map", "image", "graph", "exhibit",
-    "source",
+    "fig", "figure", "table", "chart", "plate", "scheme", "box", "map", "image", "graph",
+    "exhibit", "source",
 ];
 const TITLES: [&str; 19] = [
     "abstract",
@@ -203,11 +203,13 @@ impl Structure {
 
     /// The parts of a page in reading order, without running heads, footers and page numbers.
     pub fn parts(&self, page: &PageText) -> Vec<Part> {
-        let mut parts = self.units(page);
-        for part in &mut parts {
+        let mut parts = Vec::new();
+        for mut part in self.units(page) {
             if part.role == Role::Table {
                 part.grid = self.tables.grid(page, &part.lines);
+                parts.extend(split_title(page, &mut part));
             }
+            parts.push(part);
         }
         parts
     }
@@ -247,6 +249,36 @@ impl Structure {
         }
         parts
     }
+}
+
+/// Takes the rows with a table's title out of its grid, if they are at its top.
+fn split_title(page: &PageText, table: &mut Part) -> Option<Part> {
+    let grid = table.grid.as_mut()?;
+    let first = &page.lines[grid.cells.first()?.words.first()?.0].words;
+    let has_number = |word: &str| word.bytes().any(|byte| byte.is_ascii_digit());
+    if !is_caption(&first[0].text) || !first.get(1).is_some_and(|word| has_number(&word.text)) {
+        return None;
+    }
+    let columns = grid.columns;
+    let is_wide = |row: &usize| {
+        grid.cells.iter().filter(|cell| cell.row == *row).all(|cell| cell.columns == columns)
+    };
+    let count = (0..grid.rows).take_while(is_wide).count();
+    if count == 0 || count == grid.rows {
+        return None;
+    }
+    let (title, rest): (Vec<Cell>, Vec<Cell>) =
+        std::mem::take(&mut grid.cells).into_iter().partition(|cell| cell.row < count);
+    grid.cells = rest;
+    for cell in &mut grid.cells {
+        cell.row -= count;
+    }
+    grid.rows -= count;
+    let own: Vec<usize> = title.iter().flat_map(|cell| &cell.words).map(|piece| piece.0).collect();
+    let is_own = |line: &usize| own.contains(line);
+    let (lines, rest) = table.lines.iter().partition(|line| is_own(line));
+    table.lines = rest;
+    Some(Part { role: Role::Caption, lines, grid: None })
 }
 
 /// The value in the middle if each counts several times: the lower one of two.
@@ -295,7 +327,7 @@ fn number_kind(word: &str) -> usize {
     if inner.bytes().all(|b| b"ivxlcIVXLC".contains(&b)) { 5 } else { 0 }
 }
 
-/// The small letters that a line starts with.
+/// Whether a line starts like a caption.
 fn is_caption(word: &str) -> bool {
     let lower = word.to_lowercase();
     let end = lower.find(|c: char| !c.is_ascii_lowercase()).unwrap_or(lower.len());
@@ -479,8 +511,7 @@ impl<'a> Sheet<'a> {
                 steps.push((least_down, 1));
             }
         }
-        let pitch =
-            if steps.is_empty() { 1.5 * height } else { middle(&steps).max(0.5 * height) };
+        let pitch = if steps.is_empty() { 1.5 * height } else { middle(&steps).max(0.5 * height) };
         let pictures = find_pictures(&page.tiles, lines, &page.rules);
         Sheet { page, words, letters, totals, height, weight, pitch, up, down, beside, pictures }
     }
@@ -490,9 +521,8 @@ impl<'a> Sheet<'a> {
         let n = lines.len();
         let (height, pitch) = (self.height, self.pitch);
         let place = |i: usize| lines[i].place;
-        let weights: Vec<f64> = (0..n)
-            .map(|i| self.mean(i, |word| word.style.weight as f64) / self.weight)
-            .collect();
+        let weights: Vec<f64> =
+            (0..n).map(|i| self.mean(i, |word| word.style.weight as f64) / self.weight).collect();
         let is_cell: Vec<bool> = (0..n)
             .map(|i| {
                 let (one, others) = (place(i), &self.beside[i]);
@@ -547,17 +577,25 @@ impl<'a> Sheet<'a> {
                 f[is::HEIGHT] = h / height;
                 f[is::WEIGHT] = weights[i];
                 f[is::SLANT] = self.mean(i, |word| word.style.slant as f64);
-                let is_bold = |word: &crate::page::Word| {
-                    word.style.weight as f64 > 1.25 * self.weight
-                };
+                let is_bold =
+                    |word: &crate::page::Word| word.style.weight as f64 > 1.25 * self.weight;
                 let bold = line.words.iter().filter(|word| is_bold(word)).count();
                 f[is::BOLD_WORDS] = share(bold, line.words.len());
-                f[is::FIRST_BOLD] =
-                    flag(line.words.first().is_some_and(is_bold) && !line.words.last().is_some_and(is_bold));
+                f[is::FIRST_BOLD] = flag(
+                    line.words.first().is_some_and(is_bold)
+                        && !line.words.last().is_some_and(is_bold),
+                );
                 f[is::GAP_UP] = up.map_or(FAR, |j| ((y - place(j).y) / pitch).min(FAR));
                 f[is::GAP_DOWN] = down.map_or(FAR, |j| ((place(j).y - y) / pitch).min(FAR));
                 let sides = [
-                    (up, is::HEIGHT_UP, is::WEIGHT_UP, is::LEFT_TO_UP, is::RIGHT_TO_UP, is::NUMBER_UP),
+                    (
+                        up,
+                        is::HEIGHT_UP,
+                        is::WEIGHT_UP,
+                        is::LEFT_TO_UP,
+                        is::RIGHT_TO_UP,
+                        is::NUMBER_UP,
+                    ),
                     (
                         down,
                         is::HEIGHT_DOWN,
@@ -659,7 +697,8 @@ impl<'a> Sheet<'a> {
                 let run = first[i];
                 let run_start = self.words[run].first().copied().unwrap_or("");
                 f[is::RUN_LINE] = ((y - place(run).y) / pitch).min(40.0);
-                f[is::RUN_LINES] = first.iter().filter(|&&other| other == run).count().min(60) as f64;
+                f[is::RUN_LINES] =
+                    first.iter().filter(|&&other| other == run).count().min(60) as f64;
                 f[is::RUN_BULLET] = flag(run_start.chars().next().is_some_and(is_bullet));
                 f[is::RUN_NUMBER] = numbers[run] as f64;
                 f[is::RUN_CAPTION] = flag(is_caption(run_start));

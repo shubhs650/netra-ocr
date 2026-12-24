@@ -179,8 +179,8 @@ fn options() -> Result<Options, String> {
         match arg.as_str() {
             "--format" => {
                 let name = args.next().unwrap_or_default();
-                options.format = Target::from_name(&name)
-                    .ok_or_else(|| format!("unknown format '{}'", name))?;
+                options.format =
+                    Target::from_name(&name).ok_or_else(|| format!("unknown format '{}'", name))?;
             }
             "--cores" => match args.next().unwrap_or_default().parse::<usize>() {
                 Ok(cores) if (1..=1024).contains(&cores) => options.cores = cores,

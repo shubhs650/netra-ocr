@@ -104,11 +104,11 @@ impl Tables {
                 rows.push(vec![i]);
             }
         }
-        // Heads are on top.
+        // Heads are on top, and there is something below them.
         let looks = sheet.row_looks(&pieces, &rows);
         let heads = (0..rows.len())
-            .take_while(|&i| self.heads.says(&sheet.head(i, &rows, &pieces, &looks, columns)))
-            .count();
+            .position(|i| !self.heads.says(&sheet.head(i, &rows, &pieces, &looks, columns)))
+            .unwrap_or(0);
         let mut cells = Vec::new();
         for (r, row) in rows.iter().enumerate() {
             cells.extend(row_cells(r, row, r < heads, &bands, &pieces, columns));
@@ -281,7 +281,18 @@ impl<'a, 'b> Sheet<'a, 'b> {
         let least_step = step(order.len() / 10);
         let weight = median(weights.clone()).max(1e-3);
         Sheet {
-            page, bands, height, left, right, words, spaces, steps, usual_step, least_step, weights, weight,
+            page,
+            bands,
+            height,
+            left,
+            right,
+            words,
+            spaces,
+            steps,
+            usual_step,
+            least_step,
+            weights,
+            weight,
         }
     }
 
@@ -321,7 +332,8 @@ impl<'a, 'b> Sheet<'a, 'b> {
         // Whether the other bands have a gap that is as wide as this one and shares a place with it.
         for other in gaps {
             let shared = other.x1.min(gap.x1) - other.x0.max(gap.x0);
-            if other.band != gap.band && shared > 0.1 * height && other.x1 - other.x0 > 0.7 * height {
+            if other.band != gap.band && shared > 0.1 * height && other.x1 - other.x0 > 0.7 * height
+            {
                 has[other.band][0] = true;
             }
         }
@@ -377,9 +389,8 @@ impl<'a, 'b> Sheet<'a, 'b> {
         // their letters.
         let mut groups: Vec<(f64, f64)> = Vec::new();
         for (x1, x0) in open {
-            let shares = |group: &&mut (f64, f64)| {
-                group.1.min(x1) - group.0.max(x0) > -0.1 * self.height
-            };
+            let shares =
+                |group: &&mut (f64, f64)| group.1.min(x1) - group.0.max(x0) > -0.1 * self.height;
             match groups.iter_mut().rev().find(shares) {
                 Some(group) => *group = (group.0.max(x0), group.1.min(x1)),
                 None => groups.push((x0, x1)),

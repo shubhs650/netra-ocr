@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "train"))
 from netra.forest import Forest  # noqa: E402
 from netra.format import read_tensors  # noqa: E402
 from netra.structure import Sheet, find_units  # noqa: E402
-from netra.tables import find_grid  # noqa: E402
+from netra.tables import find_grid, split_title  # noqa: E402
 from netra.truth import KINDS  # noqa: E402
 
 FILE = ROOT / "tests/fixtures/structure.z"
@@ -64,14 +64,18 @@ def answers(look, forests) -> str:
         line["words"] = [word[:2] + [float(np.float32(v)) for v in word[2:]] for word in line["words"]]
     out = []
     for kind, unit in find_units(Sheet(look), forests):
-        out.append(f"part {KINDS[kind]} " + " ".join(map(str, unit)))
         grid = find_grid(look, unit, forests) if KINDS[kind] == "table" else None
+        if grid:
+            title, unit = split_title(look, unit, grid)
+            if title:
+                out.append("part caption " + " ".join(map(str, title)))
+        out.append(f"part {KINDS[kind]} " + " ".join(map(str, unit)))
         if grid:
             out.append(f"grid {grid.rows} {grid.columns}")
             for c in grid.cells:
                 words = " ".join(f"{w.line}.{w.at}" for w in c.words)
                 out.append(f"cell {c.row} {c.column} {c.columns} {int(c.is_head)} {words}")
-    return "\n".join(out) + "\n"
+    return "".join(row + "\n" for row in out)
 
 
 def main():

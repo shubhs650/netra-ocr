@@ -95,7 +95,11 @@ fn paragraph(out: &mut String, block: &Block) {
             // The number stays as it is on the page, and doesn't become one that Word counts.
             let left = (level + 1) * STEP + STEP / 2;
             out.push_str(&format!("<w:tabs><w:tab w:val=\"left\" w:pos=\"{}\"/></w:tabs>", left));
-            out.push_str(&format!("<w:ind w:left=\"{}\" w:hanging=\"{}\"/>", left, STEP + STEP / 2));
+            out.push_str(&format!(
+                "<w:ind w:left=\"{}\" w:hanging=\"{}\"/>",
+                left,
+                STEP + STEP / 2
+            ));
         } else {
             out.push_str(&format!(
                 "<w:numPr><w:ilvl w:val=\"{}\"/><w:numId w:val=\"1\"/></w:numPr>",
@@ -150,7 +154,9 @@ fn table(out: &mut String, table: &Table, width: usize) {
     for (number, row) in covers.iter().enumerate() {
         out.push_str("<w:tr>");
         let mut cells = row.iter().flatten();
-        if cells.clone().next().is_some() && cells.all(|&i| table.cells[i].is_head && table.cells[i].row == number) {
+        if cells.clone().next().is_some()
+            && cells.all(|&i| table.cells[i].is_head && table.cells[i].row == number)
+        {
             out.push_str("<w:trPr><w:tblHeader/></w:trPr>");
         }
         let mut column = 0;
@@ -236,7 +242,8 @@ fn styles() -> String {
 
 /// One kind of list, with a bullet for each level.
 fn bullets() -> String {
-    let mut out = format!("{}<w:numbering xmlns:w=\"{}\"><w:abstractNum w:abstractNumId=\"0\">", XML, MAIN);
+    let mut out =
+        format!("{}<w:numbering xmlns:w=\"{}\"><w:abstractNum w:abstractNumId=\"0\">", XML, MAIN);
     out.push_str("<w:multiLevelType w:val=\"hybridMultilevel\"/>");
     for level in 0..=DEEPEST {
         out.push_str(&format!(

@@ -11,7 +11,6 @@
 
 import argparse
 import collections
-import json
 import pickle
 import random
 import subprocess

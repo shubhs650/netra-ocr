@@ -189,7 +189,8 @@ impl Reader for Hasher {
             let bounds = [0, y as i32, page.width as i32, y as i32 + 1];
             let is_grey = page.row(y).iter().all(|&pixel| pixel == 128);
             let word = if is_grey { String::from("only grey") } else { format!("{:08x}", hash) };
-            let words = vec![Word { text: word.clone(), confidence: 0.5, bounds, ..Word::default() }];
+            let words =
+                vec![Word { text: word.clone(), confidence: 0.5, bounds, ..Word::default() }];
             text.lines.push(Line {
                 text: word,
                 confidence: 0.5,
@@ -326,7 +327,8 @@ fn main() {
             let mut input = &good[..];
             let mut output = Limited { left, error };
             let reader = Hasher { is_lazy: false };
-            let result = serve(&mut input, &mut output, &Output::Text(Format::Text, None), 3, &reader);
+            let result =
+                serve(&mut input, &mut output, &Output::Text(Format::Text, None), 3, &reader);
             let is_right = match result {
                 Err(Stop::NobodyReads) => !is_reader,
                 Err(Stop::Broken(reason)) => {

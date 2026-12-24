@@ -11,9 +11,12 @@
 `src/tables.rs` is the fast version, and gives the same cells.
 """
 
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 
 import numpy as np
+
+from .structure import is_caption
 
 
 @dataclass
@@ -375,9 +378,22 @@ def find_grid(look, inside, forests) -> Grid | None:
         goes_on = forests["rows"].scores(row_features(bands, pieces, columns, rules))[:, 0] > 0
     rows = rows_by(goes_on)
     heads = forests["heads"].scores(head_features(bands, pieces, rows, columns, rules))[:, 0] > 0
-    # Heads are on top.
+    # Heads are on top, and there is something below them.
     count = next((i for i, is_ in enumerate(heads) if not is_), 0)
     return grid_of(bands, pieces, rows, [i < count for i in range(len(rows))], columns)
+
+
+def split_title(look, inside, grid: Grid) -> tuple[list[int], list[int]]:
+    """Takes the rows with a table's title out of its grid, if they are at its top. Gives the numbers
+    of the title's lines and of all others."""
+    start = look["lines"][grid.cells[0].words[0].line]["text"].split(" ")
+    is_title = is_caption(start[0]) and len(start) > 1 and re.search("[0-9]", start[1])
+    narrow = [c.row for c in grid.cells if c.columns < grid.columns]
+    count = min(narrow, default=0) if is_title else 0
+    title = {w.line for c in grid.cells if c.row < count for w in c.words}
+    grid.cells = [replace(c, row=c.row - count) for c in grid.cells if c.row >= count]
+    grid.rows -= count
+    return [i for i in inside if i in title], [i for i in inside if i not in title]
 
 
 def neighbors_in(cells: dict[tuple[int, int], tuple[str, int, int]]):

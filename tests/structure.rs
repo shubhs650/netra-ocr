@@ -33,7 +33,8 @@ fn pages(text: &str) -> Vec<PageText> {
             let digit = |c: char| c.to_digit(16).expect("a digit") as u8;
             let levels: Vec<u8> = rest[3].chars().map(digit).collect();
             let down = levels.len() / across.max(1);
-            page.tiles = Tiles { left: number(rest[0]), top: number(rest[1]), across, down, levels };
+            page.tiles =
+                Tiles { left: number(rest[0]), top: number(rest[1]), across, down, levels };
         } else if row.starts_with("rule ") {
             let [from, to, at] = [number(rest[1]), number(rest[2]), number(rest[3])];
             page.rules.push(Rule { is_level: rest[0] == "1", from, to, at });

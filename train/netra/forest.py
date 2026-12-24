@@ -9,11 +9,23 @@ of a class is the sum of its trees' values.
 
 from dataclasses import dataclass
 
+import numba
 import numpy as np
 
 LEAF = 255
 UNIT = 1024  # one, in the leaves' values
 FLOOR = -8 * UNIT  # the least that `relative` gives
+
+
+@numba.njit(parallel=True, cache=True)
+def _add_up(nodes, starts, bins, out):
+    for i in numba.prange(len(out)):
+        for t in range(len(starts)):
+            at = starts[t]
+            while nodes[at, 0] != LEAF:
+                at += 1 if bins[i, nodes[at, 0]] <= nodes[at, 1] else int(nodes[at, 2])
+            value = int(nodes[at, 1]) | int(nodes[at, 2]) << 8
+            out[i, t % out.shape[1]] += value - 65536 if value > 32767 else value
 
 
 @dataclass
@@ -62,21 +74,9 @@ class Forest:
     def scores(self, x: np.ndarray) -> np.ndarray:
         x = np.asarray(x, np.float32)
         out = np.zeros((len(x), self.classes), np.int64)
-        rows = np.arange(len(x))
         bins = np.stack([np.searchsorted(limits, x[:, f], "left") for f, limits in enumerate(self.limits)], 1)
-        for t, tree in enumerate(self.trees):
-            tree = tree.astype(np.int64)
-            at = np.zeros(len(x), np.int64)
-            while True:
-                node = tree[at]
-                asks = node[:, 0] != LEAF
-                if not asks.any():
-                    break
-                feature = np.where(asks, node[:, 0], 0)
-                step = np.where(bins[rows, feature] <= node[:, 1], 1, node[:, 2])
-                at = np.where(asks, at + step, at)
-            value = tree[at, 1] | tree[at, 2] << 8
-            out[:, t % self.classes] += np.where(value > 32767, value - 65536, value)
+        starts = np.cumsum([0, *map(len, self.trees[:-1])])
+        _add_up(np.concatenate(self.trees), starts, bins, out)
         return out
 
     def tensors(self, name: str) -> dict[str, np.ndarray]:

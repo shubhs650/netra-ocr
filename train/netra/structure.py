@@ -264,8 +264,7 @@ def features(sheet: Sheet) -> np.ndarray:
         f["rule above"], f["rule below"], f["rules beside"] = rule_distances(sheet, i)
         f["bullet"] = words[0][0] in BULLETS
         f["number"] = kinds[i]
-        first = re.split(r"[^a-z]", words[0].lower())[0]
-        f["caption"] = first in CAPTIONS
+        f["caption"] = is_caption(sheet.words[i][0])
         plain = " ".join(re.findall(r"[a-z]+", text.lower()))
         f["title"] = plain in TITLES
         f["end"] = MARKS.find(text[-1]) + 1
@@ -295,7 +294,7 @@ def features(sheet: Sheet) -> np.ndarray:
         f["run lines"] = min(starts.count(first), 60)
         f["run bullet"] = sheet.words[first][0][0] in BULLETS
         f["run number"] = kinds[first]
-        f["run caption"] = re.split(r"[^a-z]", sheet.words[first][0].lower())[0] in CAPTIONS
+        f["run caption"] = is_caption(sheet.words[first][0])
         f["run indent"] = np.clip((x0[i] - x0[first]) / height, -40, 40)
         out[i] = [f[name] for name in NAMES]
     return out
@@ -323,6 +322,11 @@ PAIR_SHARED = [NAMES.index(n) for n in (
     "height", "weight", "bold words", "slant", "wide", "indent", "slack", "characters", "bullet", "number", "caption", "end", "small start",
     "capital start", "in row", "title", "run line", "last of block", "first of block", "leader", "off center", "gap up", "gap down",
 )]  # fmt: skip
+
+
+def is_caption(word: str) -> bool:
+    """Whether a line that starts with this word starts like a caption."""
+    return re.split(r"[^a-z]", word.lower())[0] in CAPTIONS
 
 
 def pair_features(sheet: Sheet, own: np.ndarray, guesses: np.ndarray) -> np.ndarray:

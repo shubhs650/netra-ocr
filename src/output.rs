@@ -326,14 +326,19 @@ fn look(out: &mut String, finished: &Finished) {
     }
     let tiles = &page.tiles;
     out.push_str(&format!("],\"tiles\":[{:.1},{:.1},{},\"", tiles.left, tiles.top, tiles.across));
-    out.extend(tiles.levels.iter().map(|&level| b"0123456789abcdef"[level.min(15) as usize] as char));
+    out.extend(
+        tiles.levels.iter().map(|&level| b"0123456789abcdef"[level.min(15) as usize] as char),
+    );
     out.push_str("\"],\"lines\":[");
     for (i, line) in page.lines.iter().enumerate() {
         out.push_str(if i == 0 { "{\"text\":" } else { ",{\"text\":" });
         quote(out, &line.text);
         let place = [line.place.x0, line.place.x1, line.place.y, line.place.height];
         out.push_str(&format!(",\"place\":{:.2?},\"box\":{:?}", place, line.bounds));
-        out.push_str(&format!(",\"block\":{},\"kind\":{},\"words\":[", line.block, line.kind as u8));
+        out.push_str(&format!(
+            ",\"block\":{},\"kind\":{},\"words\":[",
+            line.block, line.kind as u8
+        ));
         for (j, word) in line.words.iter().enumerate() {
             let comma = if j == 0 { "" } else { "," };
             let (extent, style) = (word.extent, word.style);

@@ -217,7 +217,7 @@ head or a foot. On a scan, it is what the proofread book doesn't have.
 ## Headings, paragraphs, lists and tables
 
 `src/structure.rs` says what each line is, and which lines belong together. It uses decision trees,
-which add up integers, so any build gives the same result. They take well under a millisecond a page.
+which add up integers, so any build gives the same result. They take about 2 ms a page.
 
 | Step | What it does |
 | --- | --- |
