@@ -177,6 +177,74 @@ to 126 G/s, about 11% more at best, which doesn't make up for the lost bit.
 The engine's other code is as fast in a proved build as in an unproved one: `bench/kernels.rs` gave
 the same speeds within 2%.
 
+## 2026-12-24: 8-bit weights in the engine (machine A)
+
+A made A4 page of 42 full lines, on one thread. `tools/prove.sh bench` builds `build/page-proved`,
+which has the proved int8 kernel. Best of 3 runs for each step, with the first weights as `f32` and
+as `train/quantize.py` turns them into 8 bits:
+
+| Step | `f32` | 8 bits |
+| --- | --- | --- |
+| Find lines | 22.7 ms | 20.6 ms |
+| Read lines | 96.5 ms | 64.0 ms |
+| All others | 19.2 ms | 19.2 ms |
+| Whole page | 138.6 ms | 105.8 ms |
+
+`build/netra-proved --cores N --stats` on the 15 pages of "Attention Is All You Need", sent 4 times,
+best of 3:
+
+| Workers | Pages/s in 8 bits | Against perfect scaling |
+| --- | --- | --- |
+| 1 | 11.3 | |
+| 2 | 22.2 | 98% |
+| 4 | 39.5 | 88% |
+
+Accuracy, through the engine. The made pages are 48 clean and 48 damaged ones, with fonts that
+training never saw, and the numbers are the share of wrong characters. "Earlier" and "current" are
+the first weights before and after the change that `docs/MODELS.md` describes:
+
+| Pages | Earlier, `f32` | Earlier, 8 bits | Current, `f32` | Current, 8 bits |
+| --- | --- | --- | --- | --- |
+| Clean | 1.472% | 1.527% | 1.257% | 1.238% |
+| Damaged | 4.757% | 4.763% | 3.291% | 3.313% |
+
+Of the 5,680 words in the PDF's own text of the paper's first 12 pages, the current weights got 95.05%
+as `f32` and 95.25% in 8 bits. The last three pages are charts with text in two directions. There the
+engine reads one direction, and the two kinds of weights chose differently on two pages. Over all 15
+pages this makes 91.7% as `f32` and 89.7% in 8 bits.
+
+The two weights files went from 2.23 MB to 0.67 MB.
+
+Rates of single layers in the proved build, in G/s. The kernel alone reaches 91 to 114:
+
+| Layer | `f32` | 8 bits |
+| --- | --- | --- |
+| Reader, 192 to 192, 1x1 | 45 | 76 |
+| Reader, conv | 42 | 63 |
+| Finder, 64 to 64, 1x1 | 42 | 54 |
+| Finder, 32 to 32, 1x1 | 39 | 44 |
+| Finder, 16 to 32, 1x1 | 34 | 32, so it stays in `f32` |
+
+What changed the speed of the parts around the kernel. The first line is a reader line of 32x1120
+and the last is the finder's first layer at 1184x832:
+
+| Change | Before | After |
+| --- | --- | --- |
+| Four floats' numbers packed into one vector with shifts, not in a loop | 1.59 ms | 1.55 ms |
+| First layer: no division in its kernel, and the activation chosen once for 6 pixels | 2.56 ms | 2.10 ms |
+
+In an unproved build, whose kernel multiplies in 16 bits, a reader line takes 2.04 ms against 2.36 in
+`f32`, but the finder takes 28.4 ms against 26.8. The whole page takes 126 ms against 141.
+
+What didn't help:
+
+- `--whole-program` and `--no-debug-assertions` gave no measurable gain.
+- Bytes as inputs of the 16-bit kernel, widened as it runs: 2.66 ms for a reader line against 2.04.
+- Adding a constant to turn sums into floats, not `as f32`: 1 to 3% faster, but it limits the sums to
+  2^22, so it was left out.
+- AVX-512 for `f32`, tried with `rustc`: 97 ms a page against 137. An unproved Rattle build can't use
+  it, so this isn't in the code.
+
 ## 2026-12-24: decoding with the language model, and cutting out lines (machine A)
 
 Before is commit edee667. Both used the weights of commit b4ed9c4 on made pages of 200 dpi, on one

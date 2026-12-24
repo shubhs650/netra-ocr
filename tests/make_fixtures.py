@@ -14,6 +14,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "train"))
 from netra.graph import Graph, Net  # noqa: E402
+from netra.pipeline import load  # noqa: E402
+from netra.quant import quantize, ranges  # noqa: E402
 
 CASES = {}
 
@@ -179,6 +181,29 @@ def small_reader(g):
     g.conv(x, 50)
 
 
+@case(9, 31)
+def small_weights_pointwise(g):
+    x = g.conv(0, 64, 3, act="relu")
+    g.conv(x, 40, act="relu")
+
+
+@case(9, 31)
+def small_weights_odd_channels(g):
+    x = g.conv(0, 13, 3, act="relu")
+    g.conv(x, 21)
+
+
+@case(12, 17)
+def small_weights_3x3(g):
+    x = g.conv(0, 24, 3, act="relu")
+    g.conv(x, 33, 3, stride=(1, 2), act="hardswish")
+
+
+@case(32, 128)
+def small_weights_reader(g):
+    small_reader(g)
+
+
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -192,6 +217,11 @@ def main():
             net(torch.randn(4, 1, h, w) * 0.5 + 0.2)
         net.eval()
         image = torch.randn(h, w) * 0.5 + 0.2
+        if name.startswith("small_weights"):
+            # The layers that can be are turned into 8-bit ones, from ranges that this image exceeds.
+            net.export().write(out / f"{name}.ntr")
+            net, _ = load(out / f"{name}.ntr")
+            quantize(net, ranges(net, [torch.randn(h, w) * 0.4 + 0.2 for _ in range(3)]))
         with torch.no_grad():
             result = net(image[None, None])[0].permute(1, 2, 0)
         file = net.export({"name": name})

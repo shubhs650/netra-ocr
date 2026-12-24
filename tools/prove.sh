@@ -2,6 +2,8 @@
 # usage: tools/prove.sh [kernel [THREADS]]   prove the int8 kernel, then test and time it
 #        tools/prove.sh dev                  only recheck its proofs after an edit, in seconds
 #        tools/prove.sh engine               prove the engine memory safe, as build/netra-proved
+#        tools/prove.sh bench                the same for bench/network.rs and bench/page.rs,
+#                                            as build/network-proved and build/page-proved
 #
 # The first run in a session also checks Rattle's own logic and library, which takes 6 to 10 minutes
 # on 4 cores. All of it takes 12 GB of memory and 11 GB of disk with the compiler, and needs the
@@ -33,5 +35,8 @@ case ${1:-kernel} in
   kernel) run build //int8/check && build/bazel-bin/int8/check/check "${2:-1}" ;;
   dev) run run //int8:int8.dev ;;
   engine) run build //:engine && cp -f build/bazel-bin/engine build/netra-proved ;;
-  *) sed -n '2,4s/^# //p' "$0"; exit 2 ;;
+  bench)
+    run build //:bench_network //:bench_page
+    for name in network page; do cp -f "build/bazel-bin/bench_$name" "build/$name-proved"; done ;;
+  *) sed -n '2,6s/^# //p' "$0"; exit 2 ;;
 esac

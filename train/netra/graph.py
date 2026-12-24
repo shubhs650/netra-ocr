@@ -16,6 +16,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .format import ModelFile, Node
+from .quant import QuantConv
 
 
 def _pair(x):
@@ -162,6 +163,12 @@ class Net(nn.Module):
             if str(i) not in self.convs:
                 continue
             conv = self.convs[str(i)]
+            if isinstance(conv, QuantConv):
+                file.tensors[f"{i}.weight"] = conv.weight.permute(0, 2, 3, 1).cpu().numpy().astype("i1")
+                file.tensors[f"{i}.bias"] = conv.bias.cpu().numpy()
+                file.tensors[f"{i}.scales"] = torch.cat([conv.steps, conv.scales]).cpu().numpy()
+                file.weights[i] = (f"{i}.weight", f"{i}.bias", f"{i}.scales")
+                continue
             weight = conv.weight.double()
             if str(i) in self.norms:
                 norm = self.norms[str(i)]

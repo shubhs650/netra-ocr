@@ -11,12 +11,12 @@
 //! the data stays in the second-level cache from layer to layer.
 
 use crate::act::Act;
-use crate::conv::{Conv, Scratch};
+use crate::conv::{Conv, Scales, Scratch};
 use crate::dwconv::Depthwise;
 use crate::shape::Window;
 use crate::stem::Stem;
 use crate::tensor::{Plane, Tensor, V, blocks, spread};
-use crate::weights::{Error, File, NONE, Node};
+use crate::weights::{Error, File, Format, NONE, Node};
 use crate::{elementwise, resample};
 use std::ops::Range;
 use std::time::Instant;
@@ -440,7 +440,27 @@ fn weights<'a>(file: &'a File, index: u32, dims: &[usize]) -> Result<&'a [f32], 
     let index = index as usize;
     check(index < file.tensors.len(), "net: a layer names a tensor that isn't there")?;
     check(file.tensors[index].dims.as_slice() == dims, "net: a tensor has the wrong shape")?;
+    check(file.tensors[index].format == Format::Float, "net: a tensor has the wrong format")?;
     Ok(file.values(index))
+}
+
+/// A conv layer with 8-bit weights, or `None` if its weights are floats.
+fn quantized(file: &File, node: &Node, window: Window, cin: usize) -> Result<Option<Conv>, Error> {
+    let index = node.weight as usize;
+    if index >= file.tensors.len() || file.tensors[index].format == Format::Float {
+        return Ok(None);
+    }
+    let cout = node.cout as usize;
+    let dims = [cout, window.kh, window.kw, cin];
+    check(file.tensors[index].dims.as_slice() == &dims[..], "net: a tensor has the wrong shape")?;
+    let scales = self::weights(file, node.scales, &[cin + cout])?;
+    let (steps, scales) = scales.split_at(cin);
+    let bias = self::weights(file, node.bias, &[cout])?;
+    let scales = Scales { steps, scales };
+    match Conv::quantized(window, cin, cout, file.bytes(index), scales, bias) {
+        Some(conv) => Ok(Some(conv)),
+        None => Err(Error("net: 8-bit weights that are too large, or too many")),
+    }
 }
 
 fn step(file: &File, node: &Node, i: usize, before: &[Step]) -> Result<Step, Error> {
@@ -462,6 +482,9 @@ fn step(file: &File, node: &Node, i: usize, before: &[Step]) -> Result<Step, Err
     let cin = if is_stem { 1 } else { channels(node.in0)? };
     let window = window(node)?;
     let layer = match node.op {
+        op::CONV if !is_stem && let Some(conv) = quantized(file, node, window, cin)? => {
+            Layer::Conv(conv)
+        }
         op::CONV => {
             let dims = [cout, window.kh, window.kw, cin];
             let (weight, bias) =

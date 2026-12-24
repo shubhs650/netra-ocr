@@ -23,6 +23,8 @@ pub mod net;
 pub mod order;
 pub mod output;
 pub mod page;
+pub mod pairs;
+pub mod quant;
 pub mod queue;
 pub mod read;
 pub mod reference;

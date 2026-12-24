@@ -44,8 +44,9 @@ class Node:
 @dataclass
 class ModelFile:
     nodes: list[Node] = field(default_factory=list)
-    # For each node with weights, the names of its weight and its bias.
-    weights: dict[int, tuple[str, str]] = field(default_factory=dict)
+    # For each node with weights, the names of its weight and its bias, and for an 8-bit weight also
+    # the name of its scales.
+    weights: dict[int, tuple[str, ...]] = field(default_factory=dict)
     tensors: dict[str, np.ndarray] = field(default_factory=dict)
     texts: dict[str, str] = field(default_factory=dict)
 
@@ -60,7 +61,8 @@ class ModelFile:
         data_at = _align(64 + len(nodes) + 64 * len(self.tensors) + len(texts))
         records, data = b"", b""
         for name, tensor in self.tensors.items():
-            tensor = np.ascontiguousarray(tensor, dtype="<f4")
+            is_small = tensor.dtype == np.int8
+            tensor = np.ascontiguousarray(tensor, dtype="i1" if is_small else "<f4")
             if not np.isfinite(tensor).all():
                 raise ValueError(f"{name} has a value that isn't finite")
             if tensor.ndim > 4 or len(name.encode()) > 24:
@@ -70,7 +72,7 @@ class ModelFile:
             offset = data_at + len(data)
             raw = tensor.tobytes()
             records += struct.pack(
-                "<24sII4IQQ", name.encode(), 0, tensor.ndim, *dims, offset, len(raw)
+                "<24sII4IQQ", name.encode(), int(is_small), tensor.ndim, *dims, offset, len(raw)
             )
             data += raw
 
@@ -92,7 +94,7 @@ class ModelFile:
         return header + body
 
     def _node(self, i: int, node: Node, index: dict[str, int]) -> bytes:
-        weight, bias = self.weights.get(i, (None, None))
+        weight, bias, scales = (*self.weights.get(i, (None, None)), None)[:3]
         return struct.pack(
             "<16I",
             OPS[node.op],
@@ -105,7 +107,7 @@ class ModelFile:
             *node.pad,
             NONE if weight is None else index[weight],
             NONE if bias is None else index[bias],
-            0,
+            0 if scales is None else index[scales],
         )
 
     def write(self, path) -> None:

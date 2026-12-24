@@ -116,13 +116,9 @@ impl Packed {
                 2 => kernel2(at, full, tail, weights, bias, &mut sums),
                 _ => kernel1(at, full, tail, weights, bias, &mut sums),
             }
-            for (o, sum) in low[i..i + m].iter_mut().zip(&sums) {
-                *o = act.apply(sum[0]);
-            }
+            act.fill(&mut low[i..i + m], |r| sums[r][0]);
             if let Some(high) = &mut high {
-                for (o, sum) in high[i..i + m].iter_mut().zip(&sums) {
-                    *o = act.apply(sum[1]);
-                }
+                act.fill(&mut high[i..i + m], |r| sums[r][1]);
             }
             i += m;
         }
