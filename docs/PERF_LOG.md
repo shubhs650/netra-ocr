@@ -965,6 +965,24 @@ Tried on the pieces for tuning, first as they are and then at half the size:
 1.27 is what the height of longer text already uses. The one loss is images of nothing but a dot or an
 asterisk: a dozen more of the 76 for tuning are read as something else, or as nothing.
 
+## 2026-12-24: averaged weights (machine A)
+
+All three networks are now the average of two training runs (docs/MODELS.md). `build/netra-proved` and
+`-wide` from 05ed4e9 with these weights, on one core, all pages drawn as images, best of 5, against
+v0.1 a minute earlier or later:
+
+| Pages | CPU | v0.1 | now | Pages/s now |
+| --- | --- | --- | --- | --- |
+| "Attention Is All You Need", 15 pages | AVX2 | 1,404 ms | 1,601 ms | 9.4 |
+| | AVX-512 VNNI | 939 ms | 1,106 ms | 13.6 |
+| A PLOS article (`pone.0165630`), 33 pages | AVX2 | 4,253 ms | 4,210 ms | 7.8 |
+| | AVX-512 VNNI | 2,771 ms | 2,791 ms | 11.8 |
+
+The first reader is sure of 71% of the clean made lines, where v0.1's was of 69%. That pays for a part of
+the third reading.
+
+The weights of the vote (`WEIGHT`, `BONUS`, `DOUBTFUL`) were fitted again on one half of the lines kept
+for tuning, and checked on the other. No other choice was better by more than 1% on both, so they stay.
 Two more ideas for these images brought nothing, so they aren't in the engine:
 
 - **A lead for the upright reading.** Of the 1,217 pieces, 3 are read wrong because a digit reads better
