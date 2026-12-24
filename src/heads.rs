@@ -5,7 +5,7 @@
 //! plain version, and `train/fit_heads.py` finds the points.
 
 use crate::order::Box;
-use crate::page::{Kind, PageText};
+use crate::page::{Kind, Line, PageText};
 
 /// A smaller image is only a part of a page. In rows, and in heights of its lines.
 const FEWEST_ROWS: usize = 5;
@@ -98,18 +98,19 @@ pub fn find_kinds(boxes: &[Box], texts: &[&str], top: f64, bottom: f64) -> Vec<K
     kinds
 }
 
-/// Does this for a page whose lines are upright.
-pub fn mark_heads(page: &mut PageText) {
-    let boxes: Vec<Box> = page
-        .lines
-        .iter()
-        .map(|line| {
-            let [x0, y0, x1, y1] = line.bounds.map(|v| v as f64);
-            Box { x0, x1, y: (y0 + y1) / 2.0, height: (y1 - y0).max(1.0) }
-        })
-        .collect();
+/// The boxes of a page's lines, if they are upright.
+pub fn upright_boxes(page: &PageText) -> Vec<Box> {
+    let upright = |line: &Line| {
+        let [x0, y0, x1, y1] = line.bounds.map(|v| v as f64);
+        Box { x0, x1, y: (y0 + y1) / 2.0, height: (y1 - y0).max(1.0) }
+    };
+    page.lines.iter().map(upright).collect()
+}
+
+/// Does this for a page whose lines have these boxes.
+pub fn mark_heads(page: &mut PageText, boxes: &[Box]) {
     let texts: Vec<&str> = page.lines.iter().map(|line| line.text.as_str()).collect();
-    let kinds = find_kinds(&boxes, &texts, 0.0, page.height as f64);
+    let kinds = find_kinds(boxes, &texts, 0.0, page.height as f64);
     for (line, kind) in page.lines.iter_mut().zip(kinds) {
         line.kind = kind;
     }

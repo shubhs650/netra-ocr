@@ -12,7 +12,7 @@ const LARGEST_SPACE: f64 = 2.5;
 const REACH: f64 = 0.35;
 const DEEPEST: usize = 6;
 /// Of numbers and marks beside a column, in heights.
-const LONGEST_LABEL: f64 = 3.0;
+pub const LONGEST_LABEL: f64 = 3.0;
 /// Of its column's width that a row of running text covers.
 const FILL: f64 = 0.7;
 /// Above and below a line, that can show a gutter in it.

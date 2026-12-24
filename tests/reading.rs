@@ -10,10 +10,11 @@ use netra::crc::Crc;
 use netra::ctc::{Char, Decoder};
 use netra::cut::{Cutter, Frame, Place, finder_scale};
 use netra::heads::find_kinds;
+use netra::hyphens::{body_lines, gain, mark_joints};
 use netra::language::Language;
 use netra::lines::Lines;
 use netra::order::{Block, Box, Extent, order, split_lines};
-use netra::page::{GreyPage, Kind};
+use netra::page::{GreyPage, Kind, Line};
 use netra::skew::{SLOPE_UNITS, Skew, find_turn};
 use netra::tensor::{Plane, Tensor};
 use std::fmt::Write;
@@ -38,6 +39,7 @@ fn main() {
     maps(&mut out);
     layouts(&mut out);
     head_rows(&mut out);
+    joints(&mut out, &language);
     scores(&mut out, &language);
 
     let (mut failures, mut count) = (0, 0);
@@ -403,6 +405,65 @@ fn layouts(out: &mut String) {
 }
 
 const CHARSET: &str = " abcdefghij°µ";
+
+/// Lines, whose ends split words or not: the block, the left and the right end, the row and the
+/// text.
+const SPLIT: [(usize, f64, f64, f64, &str); 20] = [
+    (0, 0.0, 500.0, 0.0, "they repre-"),
+    (0, 0.0, 500.0, 1.0, "sentatives of long-"),
+    (0, 0.0, 500.0, 2.0, "term plans, pre-"),
+    (0, 0.0, 500.0, 3.0, "and post-war, and COVID-"),
+    (0, 0.0, 500.0, 4.0, "19 in 2026-"),
+    (0, 0.0, 500.0, 5.0, "based (R)-"),
+    (0, 0.0, 500.0, 6.0, "[2-amino] https://a.b/c-"),
+    (0, 0.0, 500.0, 7.0, "d-e and Smith-"),
+    (0, 0.0, 500.0, 8.0, "Jones -"),
+    (0, 0.0, 500.0, 9.0, "THE REPRE-"),
+    (0, 0.0, 500.0, 10.0, "SENTATIVES' words are ma-"),
+    (0, 0.0, 500.0, 11.0, "de-"),
+    (0, 0.0, 500.0, 12.0, "up"),
+    (1, 0.0, 200.0, 14.0, "left cor-"),
+    (1, 250.0, 500.0, 14.0, "right bor-"),
+    (1, 0.0, 200.0, 15.0, "ner"),
+    (1, 250.0, 500.0, 15.0, "der of a col-"),
+    (2, 600.0, 900.0, 0.0, "umn, which ends in Eu-"),
+    (3, 600.0, 900.0, 2.0, "Rope or 10-"),
+    (3, 600.0, 900.0, 3.0, "20 and x-"),
+];
+const HALVES: [(&str, &str); 4] =
+    [("ecii", "jg "), ("a gja", "beje "), ("cba iig dfj", "iµ."), ("f", "h")];
+const LEADERS: [&str; 6] =
+    ["1 Words .... 7", "Words ....", ". . . .", "Words ... 7", "a . . . .", "b.·•. c .."];
+
+fn joints(out: &mut String, language: &Language) {
+    let mut lines = Vec::new();
+    let mut boxes = Vec::new();
+    for (i, (block, x0, x1, row, text)) in SPLIT.into_iter().enumerate() {
+        let kind = if i == 5 { Kind::Header } else { Kind::Body };
+        lines.push(Line { text: String::from(text), block, kind, ..Line::default() });
+        boxes.push(Box { x0, x1, y: 40.0 * row, height: 30.0 });
+    }
+    for language in [Some(language), None] {
+        let mut lines = lines.clone();
+        mark_joints(&mut lines, &boxes, language);
+        let show = |line: &Line| match line.joint {
+            Some(joint) => format!("{}{}", joint.line, if joint.keeps_hyphen { '-' } else { '+' }),
+            None => String::from("."),
+        };
+        let _ = writeln!(out, "{}", lines.iter().map(show).collect::<Vec<String>>().join(" "));
+        for (block, text) in body_lines(&lines) {
+            let _ = writeln!(out, "body {} {}", block, text);
+        }
+    }
+    for (first, second) in HALVES {
+        let _ = writeln!(out, "gain {}", gain(first, second, language));
+    }
+    for text in LEADERS {
+        let line = Line { text: String::from(text), ..Line::default() };
+        let (has_row, is_open) = line.leader();
+        let _ = writeln!(out, "leader {} {}", has_row as u8, is_open as u8);
+    }
+}
 
 fn scores(out: &mut String, language: &Language) {
     let charset: Vec<char> = CHARSET.chars().collect();

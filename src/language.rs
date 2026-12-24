@@ -113,13 +113,19 @@ impl Language {
     pub fn classes(&self, charset: &[char]) -> Classes {
         let mut classes = Classes { symbols: vec![(0, 0)], space: 0 };
         for (i, &char) in charset.iter().enumerate() {
-            let found = self.known.iter().find(|known| known.0 == char as u32);
-            classes.symbols.push(found.map_or((0, MOST_COST), |known| (known.1, known.2)));
+            classes.symbols.push(self.symbol(char));
             if char == ' ' {
                 classes.space = i + 1;
             }
         }
         classes
+    }
+
+    /// The symbol that stands for a character, and the cost of picking it among those that share
+    /// the symbol.
+    pub fn symbol(&self, char: char) -> (u8, u8) {
+        let found = self.known.iter().find(|known| known.0 == char as u32);
+        found.map_or((0, MOST_COST), |known| (known.1, known.2))
     }
 
     fn child(&self, node: u32, symbol: u8) -> u32 {
@@ -145,7 +151,7 @@ impl Language {
 
     /// The state at a line's start, which counts as one after spaces.
     pub fn start(&self) -> State {
-        let space = self.known.iter().find(|known| known.0 == ' ' as u32).map_or(0, |k| k.1);
+        let space = self.symbol(' ').0;
         let mut state = [NONE; MOST_ORDER - 1];
         for _ in 1..self.order {
             state = self.after(&state, space);

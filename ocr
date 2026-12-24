@@ -4,8 +4,10 @@
 #
 # Reads a PDF and writes its text to standard output.
 #
-#   --format F        text, or body for text without running heads, footers and page numbers,
-#                     or json or hocr for the place of each line and word too
+#   --format F        text: all text on the pages
+#                     body: without running heads, footers and page numbers, and with words in one
+#                     piece that a line's end splits
+#                     json, hocr: with the place of each line and word
 #   --cores N         how many cores to use, if not all
 #   --dpi N           dots per inch at which pages are drawn, 200 if not given
 #   --pages LIST      which pages, such as 1-3,7 or 5- for all from the fifth on

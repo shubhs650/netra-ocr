@@ -3,16 +3,17 @@
 //! Reads a page: from grey pixels to text in reading order. docs/PIPELINE.md explains the steps.
 
 use crate::choose::Chooser;
-use crate::clean::{halve, Image, Ink};
+use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
-use crate::cut::{finder_scale, Cutter, Frame, Place, LINE_HEIGHT};
-use crate::heads::find_kinds;
+use crate::cut::{Cutter, Frame, LINE_HEIGHT, Place, finder_scale};
+use crate::heads::{find_kinds, mark_heads, upright_boxes};
+use crate::hyphens::mark_joints;
 use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
 use crate::net::{Net, Workspace};
-use crate::order::{order, split_lines, Box, Extent};
-use crate::page::{join, Bounds, GreyPage, Line, PageText, Word};
-use crate::skew::{find_turn, Skew, Turn, SLOPE_UNITS};
+use crate::order::{Box, Extent, LONGEST_LABEL, order, split_lines};
+use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
+use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
 use crate::tensor::Plane;
 use crate::weights::{Error, File};
 use std::ops::Range;
@@ -55,11 +56,7 @@ pub struct Models {
 }
 
 fn check(holds: bool, message: &'static str) -> Result<(), Error> {
-    if holds {
-        Ok(())
-    } else {
-        Err(Error(message))
-    }
+    if holds { Ok(()) } else { Err(Error(message)) }
 }
 
 /// A reader whose steps have a score for the blank and for each of the characters.
@@ -399,15 +396,48 @@ fn read_whole(
     let shown: Vec<&str> = texts.iter().map(|text| text.as_str()).collect();
     let kinds = find_kinds(&parts, &shown, ends[0], ends[1]);
     let limits = [text.width as i32, text.height as i32];
+    let mut boxes: Vec<Box> = Vec::new();
     for (number, block) in order(&parts).iter().enumerate() {
-        for &k in block.iter().flatten() {
-            let (i, words) = (kept[pieces[k].line], pieces[k].from..pieces[k].to);
-            let mut line = line(&readings[i], words, &places[i], number, times, limits);
-            line.kind = kinds[k];
-            text.lines.push(line);
+        for row in block {
+            for (at, &k) in row.iter().enumerate() {
+                let (i, words) = (kept[pieces[k].line], pieces[k].from..pieces[k].to);
+                let mut line = line(&readings[i], words, &places[i], number, times, limits);
+                line.kind = kinds[k];
+                // An entry of a contents table is one line, from its number to the page's.
+                let is_label = at > 0 && {
+                    let label = &parts[row[at - 1]];
+                    label.x1 - label.x0 < LONGEST_LABEL * label.height
+                };
+                match text.lines.last_mut() {
+                    Some(left)
+                        if at > 0
+                            && left.kind == line.kind
+                            && (left.leader().1 || is_label && line.leader().0) =>
+                    {
+                        left.append(line);
+                        if let Some(whole) = boxes.last_mut() {
+                            whole.x1 = parts[k].x1;
+                        }
+                    }
+                    _ => {
+                        text.lines.push(line);
+                        boxes.push(parts[k]);
+                    }
+                }
+            }
         }
     }
+    mark_joints(&mut text.lines, &boxes, models.language.as_ref());
     watch.lap(&mut work.nanos, 8);
+}
+
+/// Finds out what `read_page` finds out besides the text, for lines that come from elsewhere and
+/// are upright. Without models, a word that a line's end splits always loses its hyphen.
+pub fn complete(models: Option<&Models>, page: &mut PageText) {
+    let boxes = upright_boxes(page);
+    mark_heads(page, &boxes);
+    let language = models.and_then(|models| models.language.as_ref());
+    mark_joints(&mut page.lines, &boxes, language);
 }
 
 /// The page's lines after one of the turns, of which only the probes are read.
@@ -577,11 +607,7 @@ fn page_ends(frame: &Frame, [w, h]: [f64; 2], is_flipped: bool) -> [f64; 2] {
     let corners = [down(0.0, 0.0), down(w, 0.0), down(0.0, h), down(w, h)];
     let low = corners.iter().fold(f64::INFINITY, |a, &b| a.min(b));
     let high = corners.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
-    if is_flipped {
-        [-high, -low]
-    } else {
-        [low, high]
-    }
+    if is_flipped { [-high, -low] } else { [low, high] }
 }
 
 fn text_of(reading: &Reading, word: &Span) -> String {
