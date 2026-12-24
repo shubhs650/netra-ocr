@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# usage: ocr FILE.pdf [--format text|body|json|hocr|pdf] [--output FILE] [--cores N] [--dpi N]
-#                     [--pages 1-3,7] [--ocr-all] [--password TEXT] [--models FOLDER] [--stats]
+# usage: ocr FILE.pdf [--format text|body|markdown|html|word|json|hocr|pdf] [--output FILE]
+#                     [--cores N] [--dpi N] [--pages 1-3,7] [--ocr-all] [--password TEXT]
+#                     [--models FOLDER] [--stats]
 #
 # Reads a PDF and writes its text to standard output, or to a file.
 #
 #   --format F        text: all text on the pages
 #                     body: without running heads, footers and page numbers, and with words in one
 #                     piece that a line's end splits
-#                     json, hocr: with the place of each line and word
+#                     markdown, html, word: a document with headings, paragraphs, lists and tables
+#                     json: all of that, and the place of each line and word
+#                     hocr: the place of each line and word
 #                     pdf: the same PDF, in which you can now search, and select and copy text
 #   --output FILE     where to write. The file only appears once it is complete
 #   --cores N         how many cores to use, if not all
@@ -23,7 +26,7 @@
 # the command, 3 if single pages failed.
 set -euo pipefail
 root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-usage() { sed -n '2,3s/^# *//p' "$0" >&2; exit 2; }
+usage() { sed -n '2,4s/^# *//p' "$0" >&2; exit 2; }
 wrong() { echo "ocr: $1" >&2; exit 2; }
 
 file=""; cores=$(nproc); models="$root/models"; engine=(); source=(); format=text; output=""
@@ -41,8 +44,8 @@ while [ $# -gt 0 ]; do
         wrong "--cores needs a number from 1 to 1024, not '$value'"
       cores=$value ;;
     --format)
-      [[ $value =~ ^(text|body|json|hocr|pdf)$ ]] ||
-        wrong "--format needs text, body, json, hocr or pdf, not '$value'"
+      [[ $value =~ ^(text|body|markdown|md|html|word|docx|json|hocr|pdf|look)$ ]] ||
+        wrong "--format needs text, body, markdown, html, word, json, hocr or pdf, not '$value'"
       format=$value ;;
     --output) output=$value ;;
     --models) models=$value ;;
@@ -67,8 +70,12 @@ engine+=(--format "$format")
 if [ "$format" = pdf ]; then
   engine+=(--original "$file")
   [ "${replaces:-}" != yes ] || engine+=(--replace-text)
-  [ -n "$output" ] || [ ! -t 1 ] || wrong "a PDF can't be shown here, so add --output FILE"
 fi
+# What a heading or a table is shows in the page's picture, also if its text is known.
+case $format in markdown | md | html | word | docx | json | look) source+=(--with-pixels) ;; esac
+case $format in pdf | word | docx)
+  [ -n "$output" ] || [ ! -t 1 ] || wrong "$format can't be shown here, so add --output FILE" ;;
+esac
 if [ -n "$output" ]; then
   # The output may be to replace the file that is being read.
   part="$output.$$.part"
