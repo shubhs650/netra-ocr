@@ -19,6 +19,8 @@ const WINDOW: usize = 16;
 pub const SLOPE_UNITS: f64 = 512.0;
 /// In units, about 10 degrees.
 const STEEPEST: i32 = 90;
+/// A quarter turn that scores this many times as much as the other one is right.
+const CLEAR: u64 = 3;
 
 /// Memory for finding the slope.
 #[derive(Default)]
@@ -28,14 +30,22 @@ pub struct Skew {
     sums: Vec<u16>,
 }
 
+/// Quarter turns to the left, and a slope.
+pub type Turn = (usize, i32);
+
 /// Quarter turns to the left (0 or 1) that make the lines level, and the slope that they then
-/// have, in units. It can't tell a page from the same page upside down.
-pub fn find_turn(page: &Image, work: &mut Skew) -> (usize, i32) {
+/// have, in units. If the other turn is not much worse, that comes second. This can't tell a page
+/// from the same page upside down.
+pub fn find_turn(page: &Image, work: &mut Skew) -> (Turn, Option<Turn>) {
     let count = work.changes_across(page);
     let level = work.best_slope(page.h, count);
     let count = work.changes_down(page);
     let turned = work.best_slope(page.w, count);
-    if turned.0 > level.0 { (1, -turned.1) } else { (0, level.1) }
+    let turned_is_best = turned.0 > level.0;
+    let (least, most) = (level.0.min(turned.0), level.0.max(turned.0));
+    let (level, turned) = ((0, level.1), (1, -turned.1));
+    let (best, other) = if turned_is_best { (turned, level) } else { (level, turned) };
+    (best, if CLEAR * least > most { Some(other) } else { None })
 }
 
 impl Skew {

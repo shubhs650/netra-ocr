@@ -7,6 +7,7 @@ use netra::clean::Ink;
 use netra::crc::Crc;
 use netra::ctc::Decoder;
 use netra::cut::{Cutter, Frame, Place};
+use netra::language::Language;
 use netra::lines::Lines;
 use netra::order::{Block, Box, order};
 use netra::page::GreyPage;
@@ -20,11 +21,19 @@ fn main() {
         println!("FAILED can't read {}", path);
         std::process::exit(1);
     };
+    let folder = path.trim_end_matches("reading.txt");
+    let language = match Language::read(&format!("{}models/language.nlm", folder)) {
+        Ok(language) => language,
+        Err(error) => {
+            println!("FAILED {}", error.0);
+            std::process::exit(1);
+        }
+    };
     let mut out = String::new();
     pages(&mut out);
     maps(&mut out);
     layouts(&mut out);
-    scores(&mut out);
+    scores(&mut out, &language);
 
     let (mut failures, mut count) = (0, 0);
     let mut wanted = expected.lines();
@@ -144,8 +153,12 @@ fn pages(out: &mut String) {
         for level in &ink.levels {
             let _ = write!(out, " {:08x}", crc.of(&level.data[..level.w * level.h]));
         }
-        let (turns, slope) = find_turn(&ink.levels[1], &mut skew);
-        let _ = writeln!(out, "\ncontrast {} turns {} slope {}", ink.contrast(), turns, slope);
+        let (best, other) = find_turn(&ink.levels[1], &mut skew);
+        let _ = write!(out, "\ncontrast {} turns {} slope {}", ink.contrast(), best.0, best.1);
+        if let Some(other) = other {
+            let _ = write!(out, " or {} slope {}", other.0, other.1);
+        }
+        out.push('\n');
         for (turns, slope) in [(0, 0.0), (1, 0.0), (2, 0.03), (3, -0.05)] {
             for (name, is_whole) in [("finder", true), ("cropped", false)] {
                 let frame =
@@ -287,8 +300,9 @@ fn layouts(out: &mut String) {
 
 const CHARSET: &str = " abcdefghij°µ";
 
-fn scores(out: &mut String) {
+fn scores(out: &mut String, language: &Language) {
     let charset: Vec<char> = CHARSET.chars().collect();
+    let known = language.classes(&charset);
     let classes = charset.len() as i64 + 1;
     let mut decoder = Decoder::default();
     for (n, (steps, per_column)) in [(40, 1), (64, 2), (1, 1), (90, 1)].into_iter().enumerate() {
@@ -312,17 +326,24 @@ fn scores(out: &mut String) {
             *pixel = if mix(x / 3, n) % 4 == 0 { 1.0 } else { 0.0 };
         }
         decoder.decode(&scores, &charset);
-        decoder.split_words(&crop);
         let _ = write!(out, "scores {} ", n);
-        for (i, c) in decoder.chars.iter().enumerate() {
-            let gap = if i == 0 { "" } else { " " };
-            let _ = write!(out, "{}{},{},{}", gap, c.char as u32, c.x0, c.x1);
-        }
-        out.push('\n');
-        for word in &decoder.words {
-            let text: String = decoder.chars[word.from..word.to].iter().map(|c| c.char).collect();
-            let thousandths = (word.confidence * 1000.0).round();
-            let _ = writeln!(out, "word {} {} {} {}", text, word.x0, word.x1, thousandths);
-        }
+        show_chars(out, &mut decoder, &crop);
+        decoder.improve(&scores, &charset, &known, language);
+        out.push_str("improved ");
+        show_chars(out, &mut decoder, &crop);
+    }
+}
+
+fn show_chars(out: &mut String, decoder: &mut Decoder, crop: &Plane) {
+    decoder.split_words(crop);
+    for (i, c) in decoder.chars.iter().enumerate() {
+        let gap = if i == 0 { "" } else { " " };
+        let _ = write!(out, "{}{},{},{}", gap, c.char as u32, c.x0, c.x1);
+    }
+    out.push('\n');
+    for word in &decoder.words {
+        let text: String = decoder.chars[word.from..word.to].iter().map(|c| c.char).collect();
+        let thousandths = (word.confidence * 1000.0).round();
+        let _ = writeln!(out, "word {} {} {} {}", text, word.x0, word.x1, thousandths);
     }
 }

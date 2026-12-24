@@ -15,7 +15,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "train"))
 
+from make_language import Counts, choose_nodes, choose_symbols, weigh_backoffs  # noqa: E402
+from make_language import write as write_language  # noqa: E402
 from netra import pipeline as p  # noqa: E402
+from netra.language import Language  # noqa: E402
 from netra.page import Frame, Line, Page  # noqa: E402
 
 
@@ -77,8 +80,8 @@ def pages():
         grey = made_page(w, h, slope, is_turned, shade, noise, flip)
         page = Page(grey, dpi)
         yield f"page {n} grey {crc(grey)} ink {' '.join(crc(level) for level in page.levels)}"
-        turns, found = p.find_turn(page)
-        yield f"contrast {page.contrast()} turns {turns} slope {found}"
+        found = " or ".join(f"{turns} slope {slope}" for turns, slope in p.find_turns(page))
+        yield f"contrast {page.contrast()} turns {found}"
         for turns, slope in ((0, 0.0), (1, 0.0), (2, 0.03), (3, -0.05)):
             image, frame = page.finder_input(turns, slope)
             sizes = f"{image.shape[0]} {image.shape[1]} {crc(image)}"
@@ -166,7 +169,15 @@ def layouts():
 CHARSET = " abcdefghij°µ"
 
 
+MODELS = Path(__file__).parent / "fixtures" / "models"
+
+
+def show_chars(chars):
+    return " ".join(f"{ord(c.char)},{c.x0:.0f},{c.x1:.0f}" for c in chars)
+
+
 def scores():
+    language = Language(MODELS / "language.nlm")
     for n, (steps, per_column) in enumerate(((40, 1), (64, 2), (1, 1), (90, 1))):
         classes = len(CHARSET) + 1
         t, c = np.mgrid[0 : steps * per_column, 0:classes]
@@ -175,7 +186,11 @@ def scores():
         values = (mix(t, c + n) % 64).astype(np.float32) / 16 + 5 * (c == favorite)
         crop = (mix(np.arange(4 * steps) // 3, n) % 4 == 0).astype(np.float32) * np.ones((32, 1), "f4")
         chars = p.decode(values.astype(np.float32), CHARSET, 4.0 / per_column)
-        yield f"scores {n} " + " ".join(f"{ord(c.char)},{c.x0:.0f},{c.x1:.0f}" for c in chars)
+        yield f"scores {n} {show_chars(chars)}"
+        for word in p.split_words(chars, crop):
+            yield f"word {word.text} {word.x0:.0f} {word.x1:.0f} {round(word.confidence * 1000)}"
+        chars = p.improve(chars, values.astype(np.float32), CHARSET, 4.0 / per_column, language)
+        yield f"improved {show_chars(chars)}"
         for word in p.split_words(chars, crop):
             yield f"word {word.text} {word.x0:.0f} {word.x1:.0f} {round(word.confidence * 1000)}"
 
@@ -199,7 +214,7 @@ def write_models(folder):
     reader = Net(g, batch_norm=False)
     # Scales each output so that it varies on a page of noise as a trained model's does.
     noise = torch.rand(1, 1, 160, 160)
-    core, height, score = (-1.0, 4.0), (0.0, 0.3), (0.0, 4.0)
+    core, height, score = (-1.0, 4.0), (0.0, 0.3), (0.0, 8.0)
     wanted = ((finder, noise, [core, core, height]), (reader, noise[:, :, :32], [score] * 14))
     with torch.no_grad():
         for net, image, outputs in wanted:
@@ -209,13 +224,26 @@ def write_models(folder):
                 scale = spread / float(found[c].std())
                 last.weight[c] *= scale
                 last.bias[c] = mean - scale * (float(found[c].mean()) - float(last.bias[c]))
-    folder.mkdir(exist_ok=True)
     finder.eval().export({"model": "finder"}).write(folder / "finder.ntr")
     reader.eval().export({"model": "reader", "charset": CHARSET}).write(folder / "reader.ntr")
 
 
+def write_made_up_language(path):
+    """A language model of lines of 40 made-up words."""
+    letters = CHARSET.strip()
+    length = [int(n) for n in 1 + mix(np.arange(40), 7) % 6]
+    words = ["".join(letters[int(mix(k, n) % 12)] for k in range(length[n])) for n in range(40)]
+    lines = [" ".join(words[int(mix(n, k) % 40)] for k in range(12)) for n in range(500)]
+    text = "\n".join(lines)
+    symbols = choose_symbols(text)
+    kept = choose_nodes(Counts(text, symbols, 6), 600, max(symbols.values()) + 1)
+    write_language(path, symbols, kept, weigh_backoffs(kept))
+
+
 if __name__ == "__main__":
-    write_models(Path(__file__).parent / "fixtures" / "models")
+    MODELS.mkdir(exist_ok=True)
+    write_models(MODELS)
+    write_made_up_language(MODELS / "language.nlm")
     lines = [line for part in (pages, maps, layouts, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")

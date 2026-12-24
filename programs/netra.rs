@@ -59,7 +59,7 @@ fn main() {
     };
     let start = Instant::now();
     let folder = &options.models;
-    let models = Models::load(&format!("{}/finder.ntr", folder), &format!("{}/reader.ntr", folder))
+    let models = Models::load(folder)
         .map_err(|error| format!("the models in {} don't load: {}", folder, error.0));
     let reader = PageReader { models };
     let (mut input, mut output) = (std::io::stdin().lock(), std::io::stdout());

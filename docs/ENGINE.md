@@ -17,6 +17,7 @@ has the design and its reasons.
 | `read.rs` | Reads a page, by the steps in [PIPELINE.md](PIPELINE.md) |
 | `clean.rs`, `skew.rs`, `cut.rs` | From grey to ink, the page's turn and slope, and sampling from it |
 | `lines.rs`, `ctc.rs`, `order.rs` | Line boxes, decoding, and reading order |
+| `language.rs`, `beam.rs` | The [language model](LANGUAGE.md), and reading a doubtful line with it |
 | `queue.rs`, `crew.rs`, `serve.rs` | A bounded queue, what the workers do next, and the workers |
 | `output.rs` | Plain text, JSON and hOCR |
 | `crc.rs`, `shape.rs` | Checksum, and how a window slides over an image |

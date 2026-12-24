@@ -64,8 +64,12 @@ right slope, the sums of 16 strips next to each other jump at the top and the bo
 text. So a slope's score is the sum of the squares of those jumps. Slopes up to 10 degrees are tried,
 in steps of 1/512, for the page as it is and after a quarter turn, and the best score wins.
 
-Whether the page is upside down shows only when it is read. If the first six lines read with little
-confidence, they are read again upside down, and the more confident reading decides for the page.
+If the other quarter turn scores a third as much or more, it comes second.
+
+Whether the page is upside down shows only when it is read. If six lines of middling length read
+with a mean confidence below 0.9, they are read again upside down, and the more confident reading
+decides for the page. If that isn't sure either, the second quarter turn is tried in the same way,
+and the one with more confident characters wins.
 
 ## From maps to lines
 
@@ -75,6 +79,14 @@ confidence, they are read again upside down, and the more confident reading deci
 3. A region that is too thick for its line is cut again with a higher threshold.
 4. Pieces of one line join if they are at most 0.4 heights apart and in line with each other.
 5. Short lines take the slope that most long lines have.
+
+## From scores to text
+
+1. The best class of each step, without repeats and blanks, is the text (greedy CTC).
+2. If a character's confidence is below 0.7, the line is read again with the help of the
+   [language model](LANGUAGE.md).
+3. A line whose mean confidence was below 0.6 in the first step is left out. Most of these are
+   specks, pictures, or print that shines through from the other side.
 
 ## Reading order
 
