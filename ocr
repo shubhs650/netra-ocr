@@ -26,29 +26,35 @@ done
 [ -n "$file" ] || usage
 [[ $cores =~ ^[1-9][0-9]*$ ]] || { echo "ocr: --cores needs a number" >&2; exit 2; }
 
-python="${NETRA_PYTHON:-python3}"
-"$python" -c 'import pypdfium2' 2>/dev/null || {
-  echo "ocr: $python lacks pypdfium2. Install it with: $python -m pip install pypdfium2" >&2
-  exit 2
-}
 is_fresh() { # a release has no sources
   [ -x "$1" ] && { [ ! -d "$root/src" ] ||
     [ -z "$(find "$root/src" "$root/programs" "$root/int8" -newer "$1" -print -quit)" ]; }
 }
+
+# Reads the pages from standard input with the best engine there is.
+#
 # The proved engine is faster, but `tools/prove.sh engine` takes minutes to build it. It makes one
 # more for CPUs with AVX-512 VNNI, which crashes on others.
-program="$root/build/netra-proved-wide"
-"$root/tools/has-wide.sh" && is_fresh "$program" || program="$root/build/netra-proved"
-is_fresh "$program" || program="$root/build/netra"
-if ! is_fresh "$program"; then
-  echo "ocr: building the engine first" >&2
-  "$root/tools/setup.sh" >&2
-  mkdir -p "$root/build"
-  # Another run may be building too, or using the old one.
-  "$root/tools/rattle-build.sh" "$program.$$" programs/netra.rs -O3 2>/dev/null
-  mv "$program.$$" "$program"
-fi
-# Rendering a page takes about a quarter of the time of reading it.
-jobs=$(((cores + 3) / 4))
-"$python" "$root/page-source/page_source.py" "${source[@]}" --jobs "$jobs" -- "$file" |
-  "$program" --models "$models" --cores "$cores" "${engine[@]}"
+engine() {
+  local program="$root/build/netra-proved-wide"
+  "$root/tools/has-wide.sh" && is_fresh "$program" || program="$root/build/netra-proved"
+  is_fresh "$program" || program="$root/build/netra"
+  if ! is_fresh "$program"; then
+    echo "ocr: building the engine first" >&2
+    "$root/tools/setup.sh" </dev/null >&2
+    mkdir -p "$root/build"
+    # Another run may be building too, or using the old one.
+    "$root/tools/rattle-build.sh" "$program.$$" programs/netra.rs -O3 </dev/null 2>/dev/null >&2
+    mv "$program.$$" "$program"
+  fi
+  exec "$program" --models "$models" --cores "$cores" "${engine[@]}"
+}
+
+# Both start at once. The page source draws with one process, and adds others only while the engine
+# has to wait for pages.
+statuses=(0 0)
+"${NETRA_PYTHON:-python3}" "$root/page-source/page_source.py" "${source[@]}" --jobs "$cores" \
+  -- "$file" | engine || statuses=("${PIPESTATUS[@]}")
+# If the page source fails, the engine does too, but knows less about it.
+[ "${statuses[0]}" = 0 ] && exit "${statuses[1]}"
+exit "${statuses[0]}"

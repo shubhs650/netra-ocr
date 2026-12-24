@@ -72,5 +72,6 @@ import json, xml.dom.minidom
 json.load(open("build/tests/sample.json", encoding="utf-8"))
 xml.dom.minidom.parse("build/tests/sample.hocr")'
   echo "the JSON and hOCR samples are well-formed"
+  python3 tests/page_source.py
 fi
 echo "all tests passed"
