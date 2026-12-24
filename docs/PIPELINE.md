@@ -240,6 +240,7 @@ which add up integers, so any build gives the same result. They take about 2 ms 
 | Kinds | The first trees score nine kinds for each line. The second trees see these scores for the line and its neighbors, too |
 | Units | Another group of trees says for each two lines that follow each other whether they are in one paragraph, item, heading or table. A unit is of the kind that has the highest sum of scores |
 | Tables | Trees say for each gap between two words whether a column ends in it, and the fewest cuts that part all of these gaps are the columns. Others say whether a line of text starts a new row, and how many rows at the top are heads |
+| Wide cells | Where the table has lines, `src/spans.rs` follows them: an upright line that is missing in one row joins two columns there, a level line under some columns belongs to the title above them, and one that leaves out a column lets that cell go on in the next row |
 | Document | Joins paragraphs that go on after a page's end, and gives headings their levels by their numbers and sizes |
 
 `train/train_structure.py` trains the trees on PDFs that say themselves what their parts are: papers
@@ -248,7 +249,7 @@ that `train/make_documents.py` prints with the papers' text. All of it takes abo
 
 ```bash
 python train/fetch_fonts.py && python train/fetch_text.py && python train/fetch_pdfs.py
-python train/make_documents.py ../netra-data 1500     # needs Node.js with Playwright and Chromium
+python train/make_documents.py ../netra-data 2000     # needs Node.js with Playwright and Chromium
 for step in look label fit test; do python train/train_structure.py $step ../netra-data; done
 python tests/make_structure.py                        # the new trees need a new test file
 ```

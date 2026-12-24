@@ -40,7 +40,8 @@ SETTINGS = {
     "deterministic": True, "force_row_wise": True,
 }  # fmt: skip
 LINES = SETTINGS | {"objective": "multiclass", "num_class": len(KINDS), "learning_rate": 0.15, "num_leaves": 31, "min_data_in_leaf": 80}
-PAIRS = SETTINGS | {"objective": "binary", "learning_rate": 0.15, "num_leaves": 31, "min_data_in_leaf": 80}
+LARGE = LINES | {"num_leaves": 63}
+PAIRS = SETTINGS | {"objective": "binary", "learning_rate": 0.15, "num_leaves": 63, "min_data_in_leaf": 80}
 CELLS = SETTINGS | {"objective": "binary", "learning_rate": 0.12, "num_leaves": 16, "min_data_in_leaf": 40, "feature_fraction": 0.6}
 
 
@@ -221,7 +222,7 @@ def fit(data: Path, jobs: int):
     report("first", scores, ys, pages)
     first_guesses = [relative(s) for s in scores]
     xs = [with_neighbors(p["own"], p["sheet"].links, g) for p, g in zip(pages, first_guesses)]
-    scores, second = crossed(LINES, 40, xs, ys, parts, len(KINDS), jobs)
+    scores, second = crossed(LARGE, 40, xs, ys, parts, len(KINDS), jobs)
     report("second", scores, ys, pages)
     guesses = [relative(s) for s in scores]
     xs = [pair_features(p["sheet"], p["own"], g) for p, g in zip(pages, guesses)]
@@ -248,9 +249,10 @@ def true_rows(bands, table) -> list[int]:
     return rows
 
 
-def true_cells(bands, table) -> dict:
-    """The text of each cell. Words that aren't in the file go with the ones beside them."""
-    texts = collections.defaultdict(str)
+def true_cells(bands, table) -> tuple[dict, set]:
+    """The text of each cell, and the words in them. Words that aren't in the file, because the engine
+    has misread them, go with the ones beside them."""
+    texts, known = collections.defaultdict(str), set()
     for band in bands:
         words = band.words
         spots = [table.words.get((w.line, w.at)) for w in words]
@@ -261,11 +263,19 @@ def true_cells(bands, table) -> dict:
         for word, spot in zip(words, spots):
             if spot:
                 texts[spot] += word.text
-    return {(spot.row, spot.column): (text, spot.rows, spot.columns) for spot, text in texts.items()}
+                known.add((word.line, word.at))
+    return {(spot.row, spot.column): (text, spot.rows, spot.columns) for spot, text in texts.items()}, known
 
 
-def found_cells(grid) -> dict:
-    return {(c.row, c.column): ("".join(w.text for w in c.words), 1, c.columns) for c in grid.cells}
+def found_cells(grid, known) -> dict:
+    """The same for a table that was found. Nobody knows where the other words belong."""
+    texts = {(c.row, c.column): ("".join(w.text for w in c.words if (w.line, w.at) in known), c.rows, c.columns) for c in grid.cells}
+    return {place: cell for place, cell in texts.items() if cell[0]}
+
+
+def compared(grid, bands, table) -> tuple[dict, dict]:
+    true, known = true_cells(bands, table)
+    return found_cells(grid, known), true
 
 
 def score_tables(pairs) -> str:
@@ -322,10 +332,10 @@ def fit_tables(items, model, jobs):
     known = np.concatenate(heads) >= 0
     print("heads %.4f" % ((np.concatenate(head_scores)[:, 0] > 0) == np.concatenate(heads))[known].mean())
     grids = [
-        tables.grid_of(b, p, own := tables.rows_by(s[:, 0] > 0), [False] * len(own), len(cuts) + 1)
-        for b, (cuts, p), s in zip(bands, pieces, scores)
+        tables.grid_of(b, p, own := tables.rows_by(s[:, 0] > 0), [False] * len(own), cuts, rule)
+        for b, (cuts, p), s, rule in zip(bands, pieces, scores, rules)
     ]  # fmt: skip
-    print(len(items), "tables:", score_tables([(found_cells(g), true_cells(b, i["table"])) for g, b, i in zip(grids, bands, items)]))
+    print(len(items), "tables:", score_tables([compared(g, b, i["table"]) for g, b, i in zip(grids, bands, items)]))
     for name, forest in (("gaps", gap_trees), ("rows", row_trees), ("heads", head_trees)):
         model.tensors |= forest.tensors(name)
 
@@ -377,7 +387,7 @@ def test(data: Path, jobs: int):
         grid = tables.find_grid(item["look"], item["table"].lines, forests)
         if grid:
             bands = tables.bands_of(item["look"], item["table"].lines)
-            pairs.append((found_cells(grid), true_cells(bands, item["table"])))
+            pairs.append(compared(grid, bands, item["table"]))
     print(len(pairs), "tables:", score_tables(pairs))
 
 

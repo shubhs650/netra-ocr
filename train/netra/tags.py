@@ -96,13 +96,10 @@ def _elements(page):
             if child:
                 visit(child, me, depth + 1)
             else:
+                # GetMarkedContentIdAtIndex also gives the marks of other pages, which count from 0 again.
                 content = raw.FPDF_StructElement_GetChildMarkedContentID(handle, i)
                 if content >= 0:
                     owner.setdefault(content, me)
-        for i in range(max(0, raw.FPDF_StructElement_GetMarkedContentIdCount(handle))):
-            content = raw.FPDF_StructElement_GetMarkedContentIdAtIndex(handle, i)
-            if content >= 0:
-                owner.setdefault(content, me)
 
     for i in range(raw.FPDF_StructTree_CountChildren(tree)):
         visit(raw.FPDF_StructTree_GetChildAtIndex(tree, i), -1, 0)

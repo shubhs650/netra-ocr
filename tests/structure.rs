@@ -74,9 +74,10 @@ fn write(out: &mut Vec<String>, part: &Part) {
             words.extend((from..to).map(|at| format!("{}.{}", line, at)));
         }
         out.push(format!(
-            "cell {} {} {} {} {}",
+            "cell {} {} {} {} {} {}",
             cell.row,
             cell.column,
+            cell.rows,
             cell.columns,
             cell.is_head as u8,
             words.join(" ")
@@ -89,7 +90,7 @@ fn main() {
     let structure = Structure::read(&args[1]).unwrap_or_else(|error| panic!("{}", error.0));
     let bytes = unzlib(&std::fs::read(&args[2]).expect("the fixture"), 1 << 28);
     let text = String::from_utf8(bytes).expect("text");
-    let (pages_text, answers) = text.split_once("answers\n").expect("answers");
+    let (pages_text, answers) = text.split_once("\nanswers\n").expect("answers");
     let pages = pages(pages_text);
     let mut found = Vec::new();
     for page in &pages {

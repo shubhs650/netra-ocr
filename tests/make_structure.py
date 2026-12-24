@@ -74,7 +74,7 @@ def answers(look, forests) -> str:
             out.append(f"grid {grid.rows} {grid.columns}")
             for c in grid.cells:
                 words = " ".join(f"{w.line}.{w.at}" for w in c.words)
-                out.append(f"cell {c.row} {c.column} {c.columns} {int(c.is_head)} {words}")
+                out.append(f"cell {c.row} {c.column} {c.rows} {c.columns} {int(c.is_head)} {words}")
     return "".join(row + "\n" for row in out)
 
 

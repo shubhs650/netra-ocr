@@ -58,7 +58,7 @@ Each page also has `blocks`, in reading order, which say what its lines are:
 | `lines` | Its lines, by their places in `lines`, from 0 |
 | `marker` | An item's bullet or number, which isn't in its `text` |
 | `rows`, `columns` | The size of a table |
-| `row`, `column` | A cell's place, from 0. A cell over several columns also has `columns`. `head` is there for cells of the rows that name the columns |
+| `row`, `column` | A cell's place, from 0. A cell over several rows or columns also has `rows` or `columns`. `head` is there for cells of the rows that name the columns |
 
 ## Markdown, HTML and Word
 
@@ -68,7 +68,7 @@ text, the letters come from there and only the structure from the page's picture
 everything comes from the picture.
 
 - Bold and italic words stay bold and italic. Headings have six levels, by their numbers and sizes.
-- Cells of a table may span columns. If they span rows, the text is in the first or the middle one.
+- Cells of a table may span rows and columns. Spans over rows are found only where the table has lines.
 - Formulas come as plain characters. Pictures and charts are left out.
 - A paragraph or a table is sometimes split in two, or a heading taken for text, so look over what
   matters.
