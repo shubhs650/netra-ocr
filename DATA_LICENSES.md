@@ -6,6 +6,7 @@ Non-commercial data, benchmark test pages, and anything from Indra or OCRia are 
 | Source | Used for | Licence | Checked on |
 | --- | --- | --- | --- |
 | Random numbers from `tests/make_fixtures.py` | Layer tests | Ours, Apache 2.0 | 2026-12-24 |
+| Small pictures drawn by `tests/make_jpegs.py` | Tests of the JPEG decoder | Ours, Apache 2.0 | 2026-12-24 |
 | Google Fonts, 2,090 font files of 937 families, listed in `train/data_sources/fonts.tsv` | Text in made pages and lines | SIL OFL 1.1, Apache 2.0 or Ubuntu Font Licence 1.0; the list names it for each file | 2026-12-24 |
 | Latin Modern and TeX Gyre fonts from CTAN, 38 files, in the same list | The same | GUST Font Licence | 2026-12-24 |
 | Project Gutenberg, 150 books listed in `train/data_sources/books.tsv` | Words of made pages and lines | Public domain in the USA; its header, footer and name are removed | 2026-12-24 |
