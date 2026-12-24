@@ -25,3 +25,5 @@ One line of reasoning each, newest last.
 | 2026-12-24 | The slope comes from how ink changes along rows, not from the ink itself | Table rules have no such changes. In a trial with 100 made-up pages, wrong quarter turns fell from 2 in 40 to none |
 | 2026-12-24 | The slope's score is added up over windows of 256 px | Summed over the whole width, lines of one column matched the next column's at a wrong slope, and the worst error was 1.2 degrees and not 0.35 |
 | 2026-12-24 | Upside-down pages are found by the reader's confidence | It costs nothing on upright pages, and needs no model of its own |
+| 2026-12-24 | A worker without a page reads lines of another worker's page | A single page takes about half the time on 4 cores, and pages still come first, so throughput doesn't suffer |
+| 2026-12-24 | A page's ink and lines stay in one place behind a read-write lock, which workers share | Helping needs no copy, no `unsafe` and no new memory for each page |
