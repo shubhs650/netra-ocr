@@ -51,8 +51,9 @@ class PageMaker:
 
     # Lines and blocks. Each block starts at y and returns where the next can start.
 
-    def put(self, x, base, text, style: Style, gaps=None, tone=255, light=False):
-        """Prints a line and notes its boxes."""
+    def put(self, x, base, text, style: Style, gaps=None, tone=255, light=False, whole=False):
+        """Prints a line and notes its boxes: one for all of it if `whole`, or else a new one
+        after each wide gap."""
         words = text.split(" ")
         if gaps is None:
             space = style.font.at(style.size, style.engine).getlength(" ") * style.space + style.tracking
@@ -60,7 +61,7 @@ class PageMaker:
         part, start, end = [], x, x
         for i, word in enumerate(words):
             if i:
-                if gaps[i - 1] >= WIDE_GAP * style.height:
+                if gaps[i - 1] >= WIDE_GAP * style.height and not whole:
                     self.note(part, start, end, base, style)
                     part, start = [], end + gaps[i - 1]
                 x = end + gaps[i - 1]
@@ -143,15 +144,14 @@ class PageMaker:
             if self.width(mark + " ", style) > inset:
                 inset = self.width(mark + "  ", style)
             gap = inset - self.width(mark, style)
-            if gap < WIDE_GAP * style.height:
-                first = text.split()[0]
+            # A bullet alone is too narrow to be found, so it always goes with its text.
+            if gap < WIDE_GAP * style.height or kind == 1:
                 rows, space = self.wrap(text, style, width - inset)
                 if not rows:
                     continue
-                self.put(x, y + style.top, " ".join([mark, *(w for w, _ in rows[0])]), style, [gap] + [space] * (len(rows[0]) - 1))
+                self.put(x, y + style.top, " ".join([mark, *(w for w, _ in rows[0])]), style, [gap] + [space] * (len(rows[0]) - 1), whole=True)
                 y += pitch
                 rest = " ".join(w for row in rows[1:] for w, _ in row)
-                del first
                 if rest:
                     y = self.paragraph(x + inset, y, width - inset, bottom, style, pitch, "left", rest)
             else:
@@ -341,7 +341,7 @@ class PageMaker:
         self.photos, self.holes, ignore = [], [], []
         kind = kind or r.choices(list(self.MIXES), [m[0] for m in self.MIXES.values()])[0]
         points = r.uniform(8.5, 12.5) if r.random() < 0.8 else r.uniform(5.5, 8.5) if r.random() < 0.7 else r.uniform(12.5, 18)
-        kinds = {"Serif": 60, "Sans Serif": 28, "Monospace": 9, "Display": 3}
+        kinds = {"Serif": 60, "Sans Serif": 28, "Monospace": 9, "Display": 3 * (kind != "plain")}
         body = random_style(self.fonts, r, points * PT, {"Serif": 92, "Monospace": 8} if kind == "book" else kinds)
         body.space = min(body.space, 1.5)
         body.tracking = max(0.0, min(body.tracking, 0.05 * body.size))
