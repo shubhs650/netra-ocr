@@ -35,13 +35,27 @@ for name in "${!builds[@]}"; do
 done
 if [ $failed = yes ]; then cat build/tests/*.log; exit 1; fi
 
+# All of them run at the same time, and then their outputs are shown in order.
+declare -A runs
+for t in "${tests[@]}"; do
+  "build/tests/$t" $(arguments "$t") >"build/tests/$t.out" 2>&1 &
+  runs["$t"]=$!
+  if [ $have_rustc = yes ]; then
+    "build/tests/$t-rustc" $(arguments "$t") >"build/tests/$t-rustc.out" 2>&1 &
+    runs["$t-rustc"]=$!
+  fi
+done
 for t in "${tests[@]}"; do
   echo "== $t"
-  "build/tests/$t" $(arguments "$t") | tee "build/tests/$t.out"
+  status=0
+  wait "${runs[$t]}" || status=$?
+  cat "build/tests/$t.out"
+  [ $status = 0 ] || { echo "FAILED: $t"; exit 1; }
   if [ $have_rustc = yes ]; then
-    "build/tests/$t-rustc" $(arguments "$t") >"build/tests/$t-rustc.out"
+    wait "${runs[$t-rustc]}" || status=$?
     diff "build/tests/$t.out" "build/tests/$t-rustc.out" >&2 ||
       { echo "FAILED: rattle and rustc disagree on $t"; exit 1; }
+    [ $status = 0 ] || { echo "FAILED: $t with rustc"; exit 1; }
     echo "rattle and rustc agree"
   else
     echo "SKIPPED the comparison with rustc, which isn't installed"

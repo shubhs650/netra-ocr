@@ -27,8 +27,7 @@ fn main() {
 }
 
 fn bench(folder: &str, image: &str, dpi: usize, runs: usize) -> Result<(), &'static str> {
-    let finder = format!("{}/finder.ntr", folder);
-    let models = Models::load(&finder, &format!("{}/reader.ntr", folder)).map_err(|e| e.0)?;
+    let models = Models::load(folder).map_err(|e| e.0)?;
     let page = read_pgm(image, dpi)?;
     let mut work = PageWork::new();
     let text = read_page(&models, &page, &mut work);
