@@ -47,7 +47,7 @@ def _slope_score(strips: np.ndarray, slope: int) -> int:
 
 
 SHORTEST, LONGEST = 4, 100  # rows of letters
-FEWEST = 30  # stretches of rows that tell the text's size
+FEWEST = 2  # stretches of rows that tell the text's size; a single word can have as few
 FULL_HEIGHT = 1.27  # of a line's box, in heights of what most strips see of it
 LEAST_HEIGHT = 1.9  # the same, in heights of what they see of small letters and small text
 
@@ -75,7 +75,7 @@ def _text_height(strips: np.ndarray, contrast: int) -> tuple[float, float]:
     if n < FEWEST:
         return 0.0, 0.0
     # Letters like "d" and "p" and capitals are the longer ones. The longest are pictures.
-    usual, small = lengths[7 * n // 10 : 8 * n // 10], lengths[2 * n // 10 : 3 * n // 10]
+    usual, small = (lengths[i * n // 10 : max((i + 1) * n // 10, i * n // 10 + 1)] for i in (7, 2))
     return (
         FULL_HEIGHT * float(usual.sum()) / float(len(usual)),
         LEAST_HEIGHT * float(small.sum()) / float(len(small)),
@@ -95,6 +95,7 @@ def _best_slope(image: np.ndarray) -> tuple[int, int, np.ndarray]:
 
 
 CLEAR = 3  # a quarter turn that scores this many times as much as the other one is right
+SMALL = 120_000  # but not on a page of fewer pixels at half its size, an eighth of a usual one
 
 
 def find_turns(page: Page) -> list[Turn]:
@@ -113,6 +114,9 @@ def find_turns(page: Page) -> list[Turn]:
     if turned_score > score:
         turns.reverse()
     is_clear = CLEAR * min(score, turned_score) <= max(score, turned_score)
+    # A narrow column of numbers looks turned, too.
+    if image.size < SMALL and turned_score > score:
+        is_clear = False
     return turns[:1] if is_clear else turns
 
 
@@ -824,6 +828,8 @@ class TextLine:
 PROBES = 6  # lines that tell whether the page is turned right
 PROBE_LENGTH = 15.0  # in heights, if there is a choice
 SURE = 0.9  # upright text reads with at least this mean confidence
+FLIPPED = 1.0  # a page is upside down if the probes read better so, by more than this sum
+PLAIN = 5.0  # if the sums differ by less, more lines have to tell
 LEAST_CERTAIN = 0.6  # lines with less than this are mostly specks, pictures or the page behind
 
 
@@ -964,16 +970,25 @@ class Models:
         def far(i):
             return abs((fits[i].x1 - fits[i].x0) / fits[i].height - PROBE_LENGTH)
 
-        probes = sorted(range(len(fits)), key=lambda i: (far(i), i))[:PROBES]
-        readings = {i: self.read_line(page, places[i]) for i in probes}
-        certainty, mean = sum_up(list(readings.values()))
-        is_flipped = False
-        if probes and mean < SURE:
-            turned = {i: self.read_line(page, turn_over(places[i])) for i in probes}
+        sequence = sorted(range(len(fits)), key=lambda i: (far(i), i))
+        readings, turned, is_flipped = {}, {}, False
+        while True:
+            some = sequence[len(readings) :][:PROBES]
+            readings |= {i: self.read_line(page, places[i]) for i in some}
+            certainty, mean = sum_up(list(readings.values()))
+            if not readings or not turned and mean >= SURE:
+                break
+            turned |= {i: self.read_line(page, turn_over(places[i])) for i in some}
             other_certainty, other_mean = sum_up(list(turned.values()))
-            if other_mean > mean:
-                certainty, mean, readings, is_flipped = other_certainty, other_mean, turned, True
+            # Pictures can give many lines that are no text either way.
+            if abs(other_certainty - certainty) < PLAIN and len(readings) < len(fits):
+                continue
+            if other_mean > mean and other_certainty > certainty + FLIPPED:
+                mean, readings, is_flipped = other_mean, turned, True
                 places = [turn_over(place) for place in places]
+            break
+        # The other turn may have read fewer lines.
+        certainty, _ = sum_up([readings[i] for i in sequence[:PROBES]])
         return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE)
 
     def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:

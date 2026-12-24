@@ -54,6 +54,8 @@ PAGES = [  # width, height, slope, is_turned, shade, noise, flip, dpi
     (131, 67, 0, False, 10, 5, False, 200),
     (1, 1, 0, False, 0, 1, False, 200),
     (33, 500, 0, False, 0, 5, False, 72),
+    (150, 125, 0, False, 0, 5, False, 200),
+    (125, 700, 0, False, 0, 5, False, 200),
 ]
 PLACES = [  # shares of the page's size, then the direction, and sizes in pixels
     (0.5, 0.5, 1.0, 0.0, 400.0, 25.0, 0.0),
