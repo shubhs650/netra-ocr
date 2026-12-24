@@ -18,11 +18,12 @@ from pathlib import Path
 HOME = Path(os.environ.get("NETRA_BENCH_HOME", Path.home() / "netra-bench"))
 RESULTS = HOME / "results"
 SETS = ("omnidoc", "omnidoc-margin", "bhl", "olmocr")
+PARTS = ("multi_column", "long_tiny_text", "old_scans", "headers_footers")  # of olmOCR-bench
 sys.path += [str(HOME / "src/bhl-ocr-eval/scoring"), str(HOME / "src/OmniDocBench")]
 
 
-def outputs(name: str, engine: str) -> dict[str, dict]:
-    lines = (RESULTS / name / f"{engine}.jsonl").read_text(encoding="utf-8").splitlines()
+def outputs(name: str, engine: str, results: Path = RESULTS) -> dict[str, dict]:
+    lines = (results / name / f"{engine}.jsonl").read_text(encoding="utf-8").splitlines()
     return {page["id"]: page for page in map(json.loads, lines)}
 
 
@@ -41,12 +42,12 @@ def average(units: list[float]) -> float:
     return sum(units) / max(len(units), 1)
 
 
-def omnidoc(engine: str, name: str = "omnidoc") -> dict:
-    """OmniDocBench's edit distance for text blocks: spaces and punctuation don't count."""
+def omnidoc_pages(found: dict[str, dict], name: str) -> tuple[dict, dict]:
+    """The edits and characters of each page's blocks: of all, and of those that aren't empty."""
     from rapidfuzz.distance import Levenshtein
     from utils.data_preprocess import clean_string, textblock2unicode
 
-    found, truth = outputs(name, engine), json.loads((HOME / f"data/{name}/truth.json").read_text())
+    truth = json.loads((HOME / f"data/{name}/truth.json").read_text())
     pages, read_only = defaultdict(list), defaultdict(list)
     for block, page in found.items():
         answer = page.get("text", "").strip()
@@ -57,6 +58,13 @@ def omnidoc(engine: str, name: str = "omnidoc") -> dict:
         pages[block.split("#")[0]].append(edits)
         if answer:
             read_only[block.split("#")[0]].append(edits)
+    return pages, read_only
+
+
+def omnidoc(engine: str, name: str = "omnidoc") -> dict:
+    """OmniDocBench's edit distance for text blocks: spaces and punctuation don't count."""
+    found = outputs(name, engine)
+    pages, read_only = omnidoc_pages(found, name)
     return {
         "blocks": len(found),
         "empty": sum(not page.get("text", "").strip() for page in found.values()),
@@ -67,13 +75,13 @@ def omnidoc(engine: str, name: str = "omnidoc") -> dict:
     }
 
 
-def bhl(engine: str) -> dict:
-    """The BHL leaderboard's character error rate: case, ligatures and long s don't count."""
+def bhl_pages(found: dict[str, dict]) -> dict[str, tuple[str, tuple[int, int]]]:
+    """Each page's language, and its edits and characters."""
     import gt_docling
     import gt_score
 
-    found, truth = outputs("bhl", engine), json.loads((HOME / "data/bhl/truth.json").read_text())
-    rows = []
+    truth = json.loads((HOME / "data/bhl/truth.json").read_text())
+    rows = {}
     for page, answer in found.items():
         right = truth[page]
         row = {
@@ -85,9 +93,15 @@ def bhl(engine: str) -> dict:
             "volume": right["volume"],
             "PageID": page,
         }
-        score = gt_score.score_gt_row(row, answer.get("markdown", "").strip(), model=engine, err=False)
+        score = gt_score.score_gt_row(row, answer.get("markdown", "").strip(), model="", err=False)
         counts = [score[f"cer_body_read_{kind}"] or 0 for kind in "sdih"]
-        rows.append((right["language"], (sum(counts[:3]), counts[0] + counts[1] + counts[3])))
+        rows[page] = (right["language"], (sum(counts[:3]), counts[0] + counts[1] + counts[3]))
+    return rows
+
+
+def bhl(engine: str) -> dict:
+    """The BHL leaderboard's character error rate: case, ligatures and long s don't count."""
+    rows = list(bhl_pages(outputs("bhl", engine)).values())
     result = {"pages": len(rows), "character_error": with_range([edits for _, edits in rows], share)}
     for language in ("en", "fr", "de", "la"):
         of = [edits for found_in, edits in rows if found_in == language]
@@ -95,20 +109,25 @@ def bhl(engine: str) -> dict:
     return result
 
 
-def olmocr(engine: str) -> dict:
-    """olmOCR-bench: the share of its yes-or-no tests that pass."""
+def olmocr_pages(found: dict[str, dict], part: str) -> dict[str, tuple[int, int]]:
+    """How many of each page's tests pass, and how many it has."""
     from olmocr.bench.tests import load_single_test
 
+    pages = defaultdict(list)
+    for line in (HOME / f"data/olmocr/{part}.jsonl").read_text().splitlines():
+        test = load_single_test(line)
+        if test.pdf in found:
+            passed, _ = test.run(found[test.pdf].get("markdown", ""))
+            pages[test.pdf].append(passed)
+    return {page: (sum(tests), len(tests)) for page, tests in pages.items()}
+
+
+def olmocr(engine: str) -> dict:
+    """olmOCR-bench: the share of its yes-or-no tests that pass."""
     found = outputs("olmocr", engine)
     result = {"pages": len(found)}
-    for part in ("multi_column", "long_tiny_text", "old_scans", "headers_footers"):
-        pages = defaultdict(list)
-        for line in (HOME / f"data/olmocr/{part}.jsonl").read_text().splitlines():
-            test = load_single_test(line)
-            if test.pdf in found:
-                passed, _ = test.run(found[test.pdf].get("markdown", ""))
-                pages[test.pdf].append(passed)
-        units = [(sum(tests), len(tests)) for tests in pages.values()]
+    for part in PARTS:
+        units = list(olmocr_pages(found, part).values())
         result[part] = with_range(units, share) if units else None
     return result
 

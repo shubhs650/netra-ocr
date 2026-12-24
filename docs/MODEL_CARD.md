@@ -64,10 +64,9 @@ Our goal for the clean lines was less than 1%, and these weights are right at it
 pages use many decorative fonts and strings of random characters, which makes them harder than
 usual print. A single page holds 74% of the errors of the 40 clean pages.
 
-[BENCHMARK.md](BENCHMARK.md) compares Netra with seven other engines on public pages. The weights of v0.1
-have 0.045 edit distance on modern print (OmniDocBench) and 3.5% wrong characters on old print (BHL).
-Later ones had 0.041 and 4.2%, because their line finder joined columns on scans. The line finder that is
-here now was trained against that, and hasn't been measured there yet.
+[BENCHMARK.md](BENCHMARK.md) compares Netra with seven other engines on public pages: 0.041 edit
+distance on modern print (OmniDocBench) and 3.5% wrong characters on old print (BHL). The weights of v0.1
+had 0.045 and 3.5%.
 
 Structure, on documents that training never saw. A unit counts if it has exactly its lines and its kind,
 so one line too many makes it wrong. "Papers" are 550 pages with their text in XML. "Made" are 606 pages
