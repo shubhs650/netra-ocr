@@ -5,7 +5,8 @@
 
 It prints the pages that fetch_pdfs.py got, cuts out their lines as the engine does, and damages
 most of them as made lines are. The result is DATA/lines/pdf, in the shards that make_lines.py
-describes, and DATA/lines/pdf-test from documents that training never sees.
+describes, and DATA/lines/pdf-test from documents that training never sees. With --short, they are
+pdf-short and pdf-short-test, which only have lines of up to 5 characters, such as the cells of tables.
 
 The text of a PDF can be wrong: its fonts may name the wrong characters. So a reader that was
 trained before reads each clean line first, and lines or fonts that it reads as something else
@@ -34,6 +35,7 @@ MOST_PAGES = 8
 MOST_READ = 320  # of its lines are checked
 MOST_WRONG = 0.25  # of a line's characters, or else its text may not be what is printed
 MOST_WRONG_FONT = 0.12
+SHORT = 5  # characters
 _state = {}
 
 
@@ -54,7 +56,7 @@ def cut(maker, page, line, level):
         grey = damage(np.ascontiguousarray(ink), maker.rng, level)
         if likeness(ink, grey, box) < UNREADABLE:
             return None
-    crop = maker.crop(grey, box, 1.0 if level >= 0 else 0.0)
+    crop = maker.crop(grey, box, 1.0 if level >= 0 else 0.0, line.text)
     if not fewest_columns(line.text) <= crop.shape[1] // 4 <= 512:
         return None
     return np.round(crop * 255).astype(np.uint8)
@@ -71,7 +73,7 @@ def document(job):
     from netra.render import LineMaker
     from netra.score import best_path, distance
 
-    name, reader, seed, clean = job
+    name, reader, seed, clean, is_short = job
     if not _state:
         cv2.setNumThreads(1)
         torch.set_num_threads(1)
@@ -100,10 +102,14 @@ def document(job):
         except (pypdfium2.PdfiumError, ValueError):
             continue
         rng.shuffle(lines)
+        if is_short:
+            # The others say which fonts have the right text.
+            few = [line for line in lines if len(line.text) <= SHORT]
+            lines = few[:40] + [line for line in lines if len(line.text) > SHORT][:20]
         short = 0
         for line in lines[:80]:
             short += len(line.text) < 4
-            if len(line.text) < 4 and short > 12:
+            if len(line.text) < 4 and short > 12 and not is_short:
                 continue
             crop = cut(maker, page, line, -1)
             if crop is None or crop.max() < 100:
@@ -118,18 +124,23 @@ def document(job):
     # A font with few letters is often one of signs, which its PDF calls letters.
     bad = {f for f in letters if errors[f] > (5 if letters[f] > 40 else 0) and errors[f] > MOST_WRONG_FONT * letters[f]}
     good = [f for f in found if f[1].font not in bad and f[3] <= max(1, MOST_WRONG * len(f[1].text))]
+    if is_short:
+        # A reader may be wrong about them, so only their fonts count.
+        good = [f for f in found if len(f[1].text) <= SHORT and f[1].font not in bad and letters[f[1].font] > 40]
     rng.shuffle(good)
     out, seen = [], set()
     for page, line, read, _ in good:
         if len(out) >= MOST_LINES:
             break
-        if line.text in seen:  # the head of each page
+        if line.text in seen and not is_short:  # the head of each page
             continue
         seen.add(line.text)
         level = 0.0 if clean or rng.random() < 0.35 else rng.random() ** 1.3
         crop = cut(maker, page, line, level)
         if crop is not None:
             out.append((crop, line.text, read))
+            if is_short and sum(line.text == text for _, text, _ in out) > 4:
+                out.pop()
     return name, out, f"{len(numbers)} pages, {len(found)} lines, {len(good)} good, {len(bad)} fonts left out"
 
 
@@ -138,20 +149,22 @@ def main():
     p.add_argument("--reader", default="models/reader.ntr")
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--split", default="train")
+    p.add_argument("--source", help="only documents from there, such as zenodo")
     p.add_argument("--name", default=None, help="the folder in DATA/lines")
     p.add_argument("--round", type=int, default=0, help="another one gives other pages and other damage")
     p.add_argument("--clean", action="store_true", help="no damage")
+    p.add_argument("--short", action="store_true", help="only lines of a few characters")
     p.add_argument("--documents", type=int, default=None)
     p.add_argument("--show", action="store_true", help="print the lines that read differently")
     a = p.parse_args()
-    out = DATA / "lines" / (a.name or {"train": "pdf", "test": "pdf-test"}[a.split])
+    out = DATA / "lines" / (a.name or "pdf" + "-short" * a.short + {"train": "", "test": "-test"}[a.split])
     out.mkdir(parents=True, exist_ok=True)
     with open(LIST) as f:
-        names = [r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split]
+        names = [r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split and a.source in (None, r["source"])]
     names = [n for n in names if (PDFS / f"{n}.pdf").exists()]
     rng = random.Random(a.round)
     rng.shuffle(names)
-    jobs = [(n, a.reader, a.round, a.clean) for n in names[: a.documents]]
+    jobs = [(n, a.reader, a.round, a.clean, a.short) for n in names[: a.documents]]
     start, waiting, shard, total = time.time(), [], 0, 0
 
     def flush(count):

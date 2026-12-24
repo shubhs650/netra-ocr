@@ -62,7 +62,7 @@ It finds each line that was read in the book's text, and counts the errors.
 
 A PDF that was typeset on a computer says which letter stands where. So `train/netra/pdftext.py` can
 tell the exact text and box of nearly every printed line, with any layout that people publish.
-`train/fetch_pdfs.py` gets 1,294 documents, all under licences that allow any use, and all
+`train/fetch_pdfs.py` gets 1,744 documents, from papers and laws to slides and posters, all under licences that allow any use, and all
 first published in 2026, which is after the public benchmarks were made.
 
 - **Lines:** `train/make_pdf_lines.py` prints pages at 130 to 300 dpi, cuts the lines out as the
@@ -72,7 +72,13 @@ first published in 2026, which is after the public benchmarks were made.
   Pictures, turned text and formulas don't count in training. Neither do words in drawings that the
   PDF only has as curves: the earlier models look for those.
 
-A tenth of the documents are only for tests, as `pdf-test` and `pdf-val`. They are no benchmark.
+- **Alone:** people often have only a title, a cell of a table or a page number as an image. With
+  `--short`, `make_lines.py` and `make_pdf_lines.py` make lines of a few characters, cut with the
+  larger mistakes that the finder makes there. With `--blocks`, `make_pages.py` and `make_pdf_pages.py`
+  give the finder small parts of pages, by the engine's own steps.
+
+A tenth of the documents are only for tests, as `pdf-test`, `pdf-short-test` and `pdf-val`. They are no
+benchmark. `train/read_blocks.py` reads single blocks of them, and counts errors by their length.
 
 ## Fonts and books for tests
 

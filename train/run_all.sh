@@ -37,6 +37,11 @@ python train/make_lines.py --name val-clean --split test --level 0 --shards 1 --
 python train/make_lines.py --name val-mixed --split test --shards 1 --workers 1
 python train/make_pages.py --name val --split test --pages 60 --workers "$makers"
 python train/make_pages.py --name train --pages "$pages" --workers "$makers"
+# Small images with a title, a cell or a number, and lines with only a few characters.
+python train/make_pages.py --name made --pages 3000 --blocks 20 --workers "$makers"
+python train/make_pages.py --name made-val --split test --pages 100 --blocks 12 --workers "$makers"
+python train/make_lines.py --name short --short 1 --shards 24 --workers "$makers"
+python train/make_lines.py --name short-test --split test --short 1 --shards 1 --workers 1
 
 # Real lines and pages. The models in models/ check their text, so they come from an earlier run.
 if [ ! -f "$data/real.done" ]; then
@@ -46,8 +51,13 @@ if [ ! -f "$data/real.done" ]; then
     python train/make_pdf_lines.py --reader "$data/guide/reader.ntr" --workers "$cores" --round "$round"
   done
   python train/make_pdf_lines.py --reader "$data/guide/reader.ntr" --workers "$cores" --split test
+  for split in train test; do
+    python train/make_pdf_lines.py --reader "$data/guide/reader.ntr" --workers "$cores" --split $split --short
+  done
   python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf --each 8
+  python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf --each 3 --blocks 20
   python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf-val --split test --each 1
+  python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf-val --split test --each 1 --blocks 12
   touch "$data/real.done"
 fi
 
@@ -61,12 +71,13 @@ until [ "$(ls "$data"/lines/train/*.npz 2>/dev/null | wc -l)" -ge 24 ]; do
   sleep 5
 done
 
-python train/train_finder.py --run "$size-finder" --data train,pdf --check val pdf-val "${finder[@]}"
-python train/train_reader.py --run "$size-reader" --arch "${ARCH:-tall}" --real 2 --modern 3 \
-  --check val-clean val-mixed real-test pdf-test "${reader[@]}"
+python train/train_finder.py --run "$size-finder" --data train,pdf --blocks made,pdf \
+  --check val pdf-val --check-blocks made-val pdf-val "${finder[@]}"
+python train/train_reader.py --run "$size-reader" --arch "${ARCH:-tall}" --real 2 --modern 3 --short 2 \
+  --check val-clean val-mixed real-test pdf-test short-test pdf-short-test "${reader[@]}"
 # The larger one, which reads doubtful lines again.
-python train/train_reader.py --run "$size-careful" --arch large --real 2 --modern 2 \
-  --check val-clean val-mixed real-test pdf-test "${reader[@]}"
+python train/train_reader.py --run "$size-careful" --arch large --real 2 --modern 2 --short 2 \
+  --check val-clean val-mixed real-test pdf-test short-test pdf-short-test "${reader[@]}"
 
 # The engine runs most layers with 8-bit weights. The runs' own folders keep the floats.
 python train/quantize.py --finder "$data/runs/$size-finder/finder.ntr" \

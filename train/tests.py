@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of the training code that need no downloads:  python train/tests.py"""
 
+import random
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -86,6 +88,30 @@ def test_pdf_lines():
     assert 38 < x0 < 42 and 124 < x1 < 132 and 124 < top < 127 and 143 < bottom < 146
     ink = np.flatnonzero(page.grey[115:155, 30:130].min(1) < 128) + 115
     assert abs(ink[0] - top) < 2 and abs(ink[-1] - bottom) < 2
+
+
+def test_blocks():
+    """A page number alone: its small image, written and read again, has the core on the number."""
+    import cv2
+
+    from netra import blocks
+    from netra.pagegen import MadePage
+
+    grey = np.full((900, 700), 255, np.uint8)
+    cv2.putText(grey, "27", (330, 500), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 0, 2, cv2.LINE_AA)
+    rows, columns = np.flatnonzero(grey.min(1) < 128), np.flatnonzero(grey.min(0) < 128)
+    line = Line((columns[0] + columns[-1]) / 2, (rows[0] + rows[-1]) / 2, 1, 0, columns[-1] - columns[0], 1.4 * (rows[-1] - rows[0]))
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder, "0.npz")
+        blocks.save(path, MadePage(grey, [line], ["27"]), random.Random(0), 5)
+        made = list(blocks.read(path))
+    assert len(made) == 5
+    for image, core, size, counts in made:
+        assert max(image.shape) <= 240 and image.shape[0] % 16 == image.shape[1] % 16 == 0
+        ink = np.argwhere(image > 128)
+        cells = np.argwhere(core.max(0) > 127)
+        assert np.abs(ink.mean(0) - (4 * cells + 2).mean(0)).max() < 4 and counts.all()
+        assert np.ptp(size[core.max(0) > 127]) < 0.01
 
 
 if __name__ == "__main__":

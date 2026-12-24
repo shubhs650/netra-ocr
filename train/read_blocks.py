@@ -33,9 +33,10 @@ def is_printed(grey, box):
     return area.size and int(area.max()) - int(area.min()) > 60
 
 
-def blocks(page):
+def blocks(page, least):
     """The page's lines, with those together that stand right below each other in one size. Blocks
-    with anything between their lines whose text isn't sure, such as a formula, are left out."""
+    with anything between their lines whose text isn't sure, such as a formula, are left out, and so
+    are those with fewer than `least` characters."""
     lines, others = page.layout()
     sure = {id(line) for line in lines if all(c in CLASS for c in line.text) and is_printed(page.grey, line.box)}
     others = others + [line.box for line in lines if id(line) not in sure]
@@ -52,7 +53,7 @@ def blocks(page):
         else:
             out.append([b])
     others += [line.box for block in out if len(block) == 1 for line in block]
-    return [block for block in out if sum(len(line.text) for line in block) > 8 and is_whole(block, others)]
+    return [block for block in out if sum(len(line.text) for line in block) >= least and is_whole(block, others)]
 
 
 def is_whole(block, others) -> bool:
@@ -70,7 +71,7 @@ def document(job):
     from netra.pdftext import Page
     from netra.pipeline import Models
 
-    name, folder, turn = job
+    name, folder, turn, least = job
     if not _state:
         cv2.setNumThreads(1)
         torch.set_num_threads(1)
@@ -79,7 +80,7 @@ def document(job):
     doc = pypdfium2.PdfDocument(PDFS / f"{name}.pdf")
     number = rng.randrange(min(len(doc), 12))
     page = Page(doc, number, rng.choice((150, 200, 200, 250)))
-    found, out = blocks(page), []
+    found, out = blocks(page, least), []
     for block in rng.sample(found, min(BLOCKS, len(found))):
         boxes = np.array([line.box for line in block])
         room = rng.randint(2, 6)
@@ -97,20 +98,26 @@ def main():
     p.add_argument("--models", default="models", help="the folder of the finder, the readers and the language model")
     p.add_argument("--pages", type=int, default=100)
     p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--source", help="only documents from there, such as zenodo")
+    p.add_argument("--least", type=int, default=9, help="characters of a block")
     p.add_argument("--show", type=int, default=0, help="how many of the worst blocks to print")
     p.add_argument("--images", help="a folder for the images of those")
     a = p.parse_args()
     with open(LIST) as f:
-        names = sorted(r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == "test")
+        names = sorted(r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == "test" and a.source in (None, r["source"]))
     names = [n for n in names if (PDFS / f"{n}.pdf").exists()]
     random.Random(1).shuffle(names)
     start = time.time()
     with ProcessPoolExecutor(a.workers) as pool:
-        found = [b for some in pool.map(document, [(names[i % len(names)], a.models, i // len(names)) for i in range(a.pages)]) for b in some]
+        found = [b for some in pool.map(document, [(names[i % len(names)], a.models, i // len(names), a.least) for i in range(a.pages)]) for b in some]
     errors, letters = sum(b[0] for b in found), sum(len(b[1]) for b in found)
     shares = [min(1, b[0] / len(b[1])) for b in found]
     print(f"{len(found)} blocks: {100 * errors / letters:.2f}% of the characters wrong, share {100 * np.mean(shares):.2f}%, "
           f"{sum(s > 0.1 for s in shares)} blocks over 10% wrong, {time.time() - start:.0f} s")
+    for low, high in ((1, 4), (5, 8), (9, 20), (21, 60), (61, 100_000)):
+        some = [share for b, share in zip(found, shares) if low <= len(b[1]) <= high]
+        if some:
+            print(f"  {len(some):4} of {low} to {high} characters: share {100 * np.mean(some):.2f}%")
     for i, (_, truth, read, where, grey) in enumerate(sorted(found, key=lambda b: -b[0] / len(b[1]))[: a.show]):
         print(f"{i}: {where}\n  {truth[:150]}\n  {read[:150]}")
         if a.images:

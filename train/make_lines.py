@@ -47,11 +47,12 @@ def shard(job):
 
     cv2.setNumThreads(1)
 
-    path, split, seed, level = job
+    path, split, seed, level, short = job
     if split not in _maker:
         _maker[split] = LineMaker(split, 0)
     maker = _maker[split]
     maker.rng.seed(seed)
+    maker.short = short
     write(path, [maker.make(level) for _ in range(SHARD)])
     return path
 
@@ -64,10 +65,11 @@ def main():
     p.add_argument("--name", default="train")
     p.add_argument("--split", default="train")
     p.add_argument("--level", type=float, default=None)
+    p.add_argument("--short", type=float, default=0.0, help="the share of lines with only a number or the like")
     a = p.parse_args()
     out = DATA / "lines" / a.name
     out.mkdir(parents=True, exist_ok=True)
-    jobs = [(out / f"{i:05d}.npz", a.split, f"{a.name} {i}", a.level) for i in range(a.first, a.first + a.shards)]
+    jobs = [(out / f"{i:05d}.npz", a.split, f"{a.name} {i}", a.level, a.short) for i in range(a.first, a.first + a.shards)]
     jobs = [j for j in jobs if not j[0].exists()]
     start = time.time()
     with ProcessPoolExecutor(a.workers) as pool:

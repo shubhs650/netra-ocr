@@ -2,7 +2,8 @@
 """Downloads modern PDFs that carry their own exact text: DATA/pdfs/NAME.pdf.
 
     python train/fetch_pdfs.py            the documents that train/data_sources/pdfs_2026.tsv lists
-    python train/fetch_pdfs.py --update   looks for documents again, about 10 minutes
+    python train/fetch_pdfs.py --update [SOURCE ...]
+                                          looks for documents again, about 10 minutes for all
 
 `make_pdf_lines.py` turns their pages into lines. Every document was first published in 2026, after
 the public OCR benchmarks were made, so none of them can be a page that we are measured on. All of
@@ -13,6 +14,7 @@ them allow any use, some if their authors are named, which the list does by its 
 - govinfo, register: documents of the government of the USA, in the public domain
 - nasa: reports that NASA marks as the government's own work, for public use
 - govuk: publications of the government of the UK, under the Open Government Licence 3.0
+- zenodo: slides, posters and lessons under CC BY 4.0, which have more kinds of design than the rest
 """
 
 import argparse
@@ -35,6 +37,7 @@ LIST = SOURCES / "pdfs_2026.tsv"
 PDFS = DATA / "pdfs"
 YEAR = 2026
 MOST_BYTES = 25_000_000
+SLOW = {"arxiv": 3, "zenodo": 1.5}  # seconds between two downloads, one at a time
 FIELDS = ("name", "source", "split", "licence", "page", "url")
 
 
@@ -176,6 +179,36 @@ def govuk(count):
         return pick([r for r in pool.map(look, sorted(pages, key=order)[: count * 6]) if r], count)
 
 
+def zenodo(count, each=2):
+    """At most `each` works of an author, a third of each kind."""
+    rows = []
+    for kind in ("presentation", "poster", "lesson"):
+        found = {}
+        for month in range(1, 13):
+            query = f"metadata.publication_date:[{YEAR}-{month:02}-01 TO {YEAR}-{month:02}-31] AND metadata.languages.id:eng"
+            query += " AND metadata.rights.id:cc-by-4.0 AND files.types:pdf"
+            url = f"https://zenodo.org/api/records?type={kind}&size=25&q=" + urllib.parse.quote(query)
+            for r in [r for page in (1, 3) for r in json.loads(get(f"{url}&page={page}"))["hits"]["hits"]]:
+                files = [f for f in r["files"] if f["key"].lower().endswith(".pdf")]
+                is_free = r["metadata"].get("license", {}).get("id") == "cc-by-4.0"
+                if len(files) == 1 and files[0]["size"] < 15_000_000 and is_free and r["created"].startswith(str(YEAR)):
+                    one = row(f"zenodo-{r['id']}", "zenodo", "CC BY 4.0", f"https://doi.org/{r['doi']}", files[0]["links"]["self"])
+                    found[one["name"]] = (r["metadata"]["creators"][0]["name"], one)
+            time.sleep(5)  # 30 searches a minute are allowed
+        authors, some = Counter(), []
+        for name in sorted(found, key=order):
+            author, one = found[name]
+            authors[author] += 1
+            if authors[author] <= each:
+                some.append(one)
+        rows += some[: count // 3]
+    return rows
+
+
+SOURCES_OF = {"govuk": (govuk, 170), "nasa": (nasa, 110), "register": (register, 80), "govinfo": (govinfo, 140),
+              "pmc": (pmc, 520), "arxiv": (arxiv, 280), "zenodo": (zenodo, 450)}
+
+
 def download(one) -> str:
     path = PDFS / f"{one['name']}.pdf"
     if path.exists():
@@ -184,8 +217,8 @@ def download(one) -> str:
         data = get(one["url"], tries=2)
     except OSError as e:
         return f"failed {getattr(e, 'code', '')}"
-    if one["source"] == "arxiv":
-        time.sleep(3)
+    if one["source"] in SLOW:
+        time.sleep(SLOW[one["source"]])
     if not data.startswith(b"%PDF") or len(data) > MOST_BYTES:
         return "not used"
     part = path.with_suffix(".part")
@@ -196,14 +229,19 @@ def download(one) -> str:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--update", action="store_true")
+    p.add_argument("--update", nargs="*", choices=list(SOURCES_OF), help="the sources to look through, or all")
     a = p.parse_args()
     PDFS.mkdir(parents=True, exist_ok=True)
-    if a.update:
+    if a.update is not None:
+        names = a.update or list(SOURCES_OF)
         rows = []
-        for find, count in ((govuk, 170), (nasa, 110), (register, 80), (govinfo, 140), (pmc, 520), (arxiv, 280)):
+        if LIST.exists():
+            with open(LIST) as f:
+                rows = [r for r in csv.DictReader(f, delimiter="\t") if r["source"] not in names]
+        for name in names:
+            find, count = SOURCES_OF[name]
             some = find(count)
-            print(find.__name__, len(some), flush=True)
+            print(name, len(some), flush=True)
             rows += some
         with open(LIST, "w", newline="") as f:
             out = csv.DictWriter(f, FIELDS, delimiter="\t", lineterminator="\n")
@@ -211,16 +249,16 @@ def main():
             out.writerows(sorted(rows, key=lambda r: r["name"]))
     with open(LIST) as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
-    # One at a time from arXiv, and a few at a time from the others.
-    slow = [r for r in rows if r["source"] == "arxiv"]
-    others = sorted((r for r in rows if r["source"] != "arxiv"), key=lambda r: order(r["name"]))
+    # One at a time from arXiv and from Zenodo, and a few at a time from the others.
+    others = sorted((r for r in rows if r["source"] not in SLOW), key=lambda r: order(r["name"]))
     counts = Counter()
-    with ThreadPoolExecutor(5) as pool:
-        first = pool.submit(lambda: [download(r) for r in slow])
+    with ThreadPoolExecutor(5) as pool, ThreadPoolExecutor(len(SLOW)) as slow_pool:
+        slow = {name: [r for r in rows if r["source"] == name] for name in SLOW}
+        jobs = {name: slow_pool.submit(lambda some: [download(r) for r in some], some) for name, some in slow.items()}
         for one, result in zip(others, pool.map(download, others)):
             counts[one["source"], result] += 1
-        for one, result in zip(slow, first.result()):
-            counts[one["source"], result] += 1
+        for name, job in jobs.items():
+            counts.update((name, result) for result in job.result())
     for (source, result), n in sorted(counts.items()):
         print(f"{source}: {n} {result}")
 

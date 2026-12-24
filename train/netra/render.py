@@ -187,6 +187,7 @@ class LineMaker:
         self.fonts = Fonts(split)
         self.text = Text(split, self.rng)
         self.categories = categories
+        self.short = 0.0  # the share of lines with only a number or the like
 
     def size(self) -> float:
         """Of the em, at 200 dpi. Most text has 7 to 13 pt."""
@@ -246,16 +247,19 @@ class LineMaker:
                 if r.random() < 0.7:
                     d.line((x, 0, x, bottom + 60), fill=255, width=thick)
 
-    def crop(self, grey, box, jitter=1.0) -> np.ndarray:
-        """Cuts the line as the engine does, with the mistakes that the finder will make."""
+    def crop(self, grey, box, jitter=1.0, text="") -> np.ndarray:
+        """Cuts the line as the engine does, with the mistakes that the finder will make. It makes
+        larger ones, and often boxes that are too high, if the line's text is short."""
         r = self.rng
         x0, x1, top, bottom = box
         high = bottom - top
         step = high * 1.25 / 32
         x0 -= r.uniform(-4, 8) * step * jitter
         x1 += r.uniform(-4, 8) * step * jitter
-        cy = (top + bottom) / 2 + r.gauss(0, 0.035) * high * jitter
-        high *= 1 + max(-0.16, min(0.2, r.gauss(0.01, 0.055))) * jitter
+        more = max(0.0, 2.25 - 0.25 * len(text)) if text else 0.0  # 2 for one letter, and 0 from 9 on
+        cy = (top + bottom) / 2 + r.gauss(0, 0.035 * (1 + more / 2)) * high * jitter
+        off = r.gauss(0.01 + 0.06 * more, 0.055 * (1 + more))
+        high *= 1 + max(-0.16 - 0.05 * more, min(0.2 + 0.35 * more, off)) * jitter
         # The slope that is left once the page is straight, but no more than a long line can take.
         slope = math.radians(r.gauss(0, 0.25)) * jitter
         slope = max(-0.1 * high / (x1 - x0), min(0.1 * high / (x1 - x0), slope))
@@ -277,7 +281,7 @@ class LineMaker:
         """One line before it is cut out: the scan, its box and its text."""
         r = self.rng
         while True:
-            text = self.text.line(self.length())
+            text = self.text.short() if self.short and r.random() < self.short else self.text.line(self.length())
             style = self.style = random_style(self.fonts, r, self.size(), self.categories)
             capitals = None
             if r.random() < 0.06:
@@ -304,7 +308,7 @@ class LineMaker:
                 grey, box, text = self.raw(level)
             except OSError:  # FreeType gives up on a few glyphs with a "raster overflow"
                 continue
-            crop = self.crop(grey, box, jitter)
+            crop = self.crop(grey, box, jitter, text)
             # Some fonts are so narrow that there is less than a column for each letter.
             if crop.shape[1] // 4 >= fewest_columns(text) and crop.shape[1] <= 2048:
                 return np.round(crop * 255).astype(np.uint8), text
