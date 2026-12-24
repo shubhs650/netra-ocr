@@ -20,6 +20,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import torch
 
 sys.path.insert(0, str(Path(__file__).parent))
 from netra import pipeline  # noqa: E402
@@ -82,7 +83,9 @@ def pairs(truth: list[dict], read: list[tuple[float, float, str]]) -> tuple[list
 
 def one(job):
     path, folder, program = job
+    # Each worker has one CPU. More threads than CPUs would wait for each other.
     cv2.setNumThreads(1)
+    torch.set_num_threads(1)
     grey = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     truth = json.loads(path.with_suffix(".json").read_text())["lines"]
     with tempfile.NamedTemporaryFile(suffix=".pgm") as file:

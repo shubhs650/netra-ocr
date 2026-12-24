@@ -148,38 +148,35 @@ impl Language {
         let space = self.known.iter().find(|known| known.0 == ' ' as u32).map_or(0, |k| k.1);
         let mut state = [NONE; MOST_ORDER - 1];
         for _ in 1..self.order {
-            state = self.after(&state, space).1;
+            state = self.after(&state, space);
         }
         state
     }
 
-    /// Minus the logarithm of the symbol's probability, in sixteenths, and the next state.
-    pub fn after(&self, state: &State, symbol: u8) -> (i32, State) {
+    /// The state after one more symbol.
+    pub fn after(&self, state: &State, symbol: u8) -> State {
         let mut next = [NONE; MOST_ORDER - 1];
         next[0] = symbol as u32;
-        let (mut cost, mut is_found) = (0, false);
-        for k in (0..self.order - 1).rev() {
-            if state[k] == NONE {
+        for k in 1..self.order - 1 {
+            next[k] = self.child(state[k - 1], symbol);
+        }
+        next
+    }
+
+    /// Minus the logarithm of the symbol's probability, in sixteenths.
+    pub fn cost(&self, state: &State, symbol: u8) -> i32 {
+        let mut cost = 0;
+        for &node in state[..self.order - 1].iter().rev() {
+            if node == NONE {
                 continue;
             }
-            let child = self.child(state[k], symbol);
-            if k + 2 < self.order {
-                next[k + 1] = child;
+            let found = self.child(node, symbol);
+            if found != NONE {
+                return cost + self.costs[found as usize] as i32;
             }
-            if !is_found {
-                is_found = child != NONE;
-                // Nodes of the last length are not in a state, so this one has a backoff.
-                let part = if is_found {
-                    self.costs[child as usize] as i32
-                } else {
-                    self.backoffs[state[k] as usize]
-                };
-                cost += part;
-            }
+            // Nodes of the last length are not in a state, so this one has a backoff.
+            cost += self.backoffs[node as usize];
         }
-        if !is_found {
-            cost += self.costs[symbol as usize] as i32;
-        }
-        (cost, next)
+        cost + self.costs[symbol as usize] as i32
     }
 }
