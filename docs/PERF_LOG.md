@@ -983,3 +983,15 @@ the third reading.
 
 The weights of the vote (`WEIGHT`, `BONUS`, `DOUBTFUL`) were fitted again on one half of the lines kept
 for tuning, and checked on the other. No other choice was better by more than 1% on both, so they stay.
+Two more ideas for these images brought nothing, so they aren't in the engine:
+
+- **A lead for the upright reading.** Of the 1,217 pieces, 3 are read wrong because a digit reads better
+  as a letter on its side. A lead of 0.3 saves all 3, but of 469 pieces that really are turned, about 5
+  more are then read wrong.
+- **Rows of letters across two strips.** In a slanted stroke, as in a 7, two strips can each see only a
+  few rows, which makes it look like very small print. With the rows of neighboring strips together,
+  the height is off by more than 1.74 times on 0.5% of such pieces instead of 2.7%. But the finder of
+  PR 55 then leaves 17 pieces empty instead of 19, and the one after it (`runs/finder-mean2`) 11
+  instead of 12, with the same errors.
+
+With `runs/finder-mean2`, the scale by the rows with text takes the errors from 7.87 to 5.93%.
