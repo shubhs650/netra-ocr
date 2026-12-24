@@ -399,3 +399,54 @@ Tried, and not kept:
 With VNNI, the reader now spends 9% of its time in the first layer and 13% in the depthwise layer
 and the convolution with `f32` weights that follow it. Its int8 layers reach about 215 G/s with all
 their steps, against 309 to 367 for their kernel alone.
+
+## 2026-12-24: long depthwise windows, and decoding (machine B)
+
+Before is commit 87d7b9f, and after is the commit that added this section. Both give the same bits:
+the text, JSON and hOCR of the paper's 15 pages are the same in all three programs, and so are the
+scores of the two models below. Programs were run in turns, and each number is the best of all runs.
+
+`f32` kernels, from `bench/run.sh kernels` with the new `bench/kernels.rs` for both, in G
+multiply-adds/s on one thread. The new readers `tall_reader` and `large_reader` in
+`train/netra/models.py` have these windows, which had no kernel of their own:
+
+| Kernel | Before | After |
+| --- | --- | --- |
+| Depthwise 1x11, 256 channels, 1x140 | 18.9 | 49.5 |
+| Depthwise 1x15, 256 channels, 1x140 | 19.7 | 50.0 |
+
+Whole models on one thread, one line of 32x1120, `build/network-proved` and `-wide`, best of 8. The
+two new readers had random weights, since their training wasn't finished. That doesn't change the
+work:
+
+| Model | Multiply-adds | AVX2 | AVX-512 VNNI |
+| --- | --- | --- | --- |
+| `tall_reader` | 91.6 M | 1.282 → 1.226 ms | 0.708 → 0.645 ms |
+| `large_reader` | 190 M | 2.590 → 2.535 ms | 1.319 → 1.248 ms |
+
+Page 2 of "Attention Is All You Need" at 200 dpi, 50 lines, `build/page-proved` and `-wide`:
+
+| Step | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| Decode | 5.98 → 3.17 ms | 6.07 → 3.23 ms |
+| Whole page | 82.9 → 80.4 ms | 50.7 → 47.5 ms |
+
+All 15 pages of the paper, with `--cores N --stats`, best of 5, in pages/s:
+
+| Workers | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| 1 | 15.8 → 16.3 | 24.4 → 25.4 |
+| 2 | 30.6 → 31.3 | 46.3 → 48.3 |
+| 4 | 55.6 → 57.3 | 82.0 → 83.1 |
+
+Where decoding's time went, in the program without proofs:
+
+| Part | Before | After |
+| --- | --- | --- |
+| Best class and confidence of each step | 3.9 ms | 1.75 ms |
+| Reading doubtful lines again with the letter model | 1.5 ms | 1.0 to 1.1 ms |
+| Splitting into words | 0.3 ms | 0.3 ms |
+
+Tried, and not kept, both in `src/language.rs`: comparing 16 characters at a time in the letter
+model's tree, and packing its scores next to each other. Neither changed the time. What is left of a
+doubtful line is mostly branches that the CPU can't predict.
