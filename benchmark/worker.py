@@ -173,10 +173,13 @@ class Ocria:
 class Netra:
     """This repository's engine, with pages sent as page-source does (docs/PIPE.md)."""
 
-    def __init__(self, program: str):
+    def __init__(self, program: str, blocks: bool):
         root = Path(__file__).resolve().parent.parent
+        # On pages, running heads, footers and page numbers are left out, as Indra and OCRia do. A
+        # block may be one of those itself.
+        form = "text" if blocks else "body"
         self.process = subprocess.Popen(
-            [root / "build" / program, "--models", root / "models", "--cores", "1", "--format", "text"],
+            [root / "build" / program, "--models", root / "models", "--cores", "1", "--format", form],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
         )
@@ -223,11 +226,11 @@ def load(name: str, home: Path):
             return Ocria()
         case "netra":
             wide = subprocess.run([Path(__file__).resolve().parent.parent / "tools/has-wide.sh"]).returncode == 0
-            return Netra("netra-proved-wide" if wide else "netra-proved")
+            return Netra("netra-proved-wide" if wide else "netra-proved", blocks)
         case "netra-avx2":
-            return Netra("netra-proved")
+            return Netra("netra-proved", blocks)
         case "netra-unproved":
-            return Netra("netra")
+            return Netra("netra", blocks)
     raise SystemExit(f"worker: unknown engine {name}")
 
 

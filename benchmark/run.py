@@ -166,8 +166,9 @@ def run(name: str, engine: str, pages: list[dict], cores: int, again: bool):
     if (folder / f"{engine}.json").exists() and not again:
         return
     folder.mkdir(parents=True, exist_ok=True)
-    # On single blocks, Tesseract has a mode for them. The others have no such setting.
-    variant = engine + "+blocks" if name.startswith("omnidoc") and engine.startswith("tesseract") else engine
+    # On single blocks, Tesseract and Netra have a mode for them. The others have no such setting.
+    has_mode = engine.startswith(("tesseract", "netra"))
+    variant = engine + "+blocks" if name.startswith("omnidoc") and has_mode else engine
     try:
         results, summary = measure(variant, pages, cores)
     except Exception as error:
