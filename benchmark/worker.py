@@ -96,19 +96,20 @@ class PaddleOcr:
         if not result.txts:
             return "", ""
         lines = []
-        for corners, text in zip(result.boxes, result.txts, strict=True):
+        for place, (corners, text) in enumerate(zip(result.boxes, result.txts, strict=True)):
             across, down = [x for x, _ in corners], [y for _, y in corners]
-            lines.append((min(across), min(down), max(across), max(down), text))
+            lines.append((min(across), min(down), max(across), max(down), place, text))
         heights = sorted(line[3] - line[1] for line in lines)
-        text = "\n".join(line[4] for line in by_columns(lines, heights[len(heights) // 2]))
+        text = "\n".join(line[-1] for line in by_columns(lines, heights[len(heights) // 2]))
         return text, text
 
 
 def by_columns(lines: list[tuple], height: float) -> list[tuple]:
-    """Lines (left, top, right, bottom, text) in reading order.
+    """Lines (left, top, right, bottom, place, text) in reading order.
 
     RapidOCR sorts lines by their top, which mixes the columns of a page. This cuts the page at an
-    empty strip from top to bottom, or else at its widest one from left to right, again and again.
+    empty strip between columns, or else at its widest one between lines, again and again. Lines
+    that no strip parts keep their order.
     """
 
     def widest(start: int, end: int) -> tuple[float, list[tuple], list[tuple]]:
@@ -120,14 +121,18 @@ def by_columns(lines: list[tuple], height: float) -> list[tuple]:
             reached = max(reached, line[end])
         return best
 
+    def is_column(part: list[tuple]) -> bool:
+        # And not the numbers of a list, or two pieces of one line.
+        width = max((line[2] for line in part), default=0) - min((line[0] for line in part), default=0)
+        return len(part) >= 3 and width >= 8 * height
+
     if len(lines) < 2:
         return lines
     gap, first, second = widest(0, 2)
-    # Not a column: the number beside a heading or formula, or a wide space in one line.
-    if gap < height / 2 or min(len(first), len(second)) < 3:
+    if gap < height / 2 or not (is_column(first) and is_column(second)):
         gap, first, second = widest(1, 3)
         if gap <= 0:
-            return sorted(lines, key=lambda line: (line[1] + line[3], line[0]))
+            return sorted(lines, key=lambda line: line[4])
     return by_columns(first, height) + by_columns(second, height)
 
 
