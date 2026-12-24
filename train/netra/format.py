@@ -117,3 +117,17 @@ class ModelFile:
 
 def _align(n: int) -> int:
     return (n + ALIGN - 1) // ALIGN * ALIGN
+
+
+def read_tensors(path) -> dict[str, np.ndarray]:
+    """The tensors of a weights file that `ModelFile` wrote."""
+    data = open(path, "rb").read()
+    if data[:8] != MAGIC or zlib.crc32(data[64:]) != struct.unpack_from("<I", data, 12)[0]:
+        raise ValueError(f"{path} is damaged")
+    nodes, count = struct.unpack_from("<II", data, 24)
+    tensors = {}
+    for i in range(count):
+        name, is_small, _, *dims, offset, size = struct.unpack_from("<24sII4IQQ", data, 64 + 64 * (nodes + i))
+        values = np.frombuffer(data[offset : offset + size], "i1" if is_small else "<f4")
+        tensors[name.rstrip(b"\0").decode()] = values.reshape([d for d in dims if d])
+    return tensors

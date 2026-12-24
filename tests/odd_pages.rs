@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Reads pages of all sizes and contents with two tiny models that see text everywhere. Nothing
-//! may panic, boxes have to lie on the page, and a second run has to give the same text.
+//! may panic, boxes have to lie on the page, and a second run has to give the same text. Then words
+//! that are known already are put into the lines of the same pages.
 
 use netra::crc::Crc;
 use netra::language::Language;
-use netra::page::{GreyPage, PageText};
-use netra::read::{Models, PageWork, read_page};
+use netra::page::{GreyPage, Line, PageText, Word};
+use netra::read::{Models, PageWork, place_words, read_page};
 
 const PAGES: usize = 400;
 const COPIES: usize = 2000;
@@ -25,7 +26,7 @@ impl Random {
 fn main() {
     let folder = std::env::args().nth(1).unwrap_or_default();
     let models = Models::load(&folder);
-    let models = match models {
+    let mut models = match models {
         Ok(models) => models,
         Err(error) => {
             println!("FAILED {}", error.0);
@@ -35,6 +36,7 @@ fn main() {
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
     let mut work = PageWork::new();
     let (mut lines, mut words, mut hash) = (0, 0, 0xcbf2_9ce4_8422_2325u64);
+    let (mut given, mut placed) = (0, 0);
     for n in 0..PAGES {
         let page = made(n, &mut random);
         let text = read_page(&models, &page, &mut work);
@@ -43,7 +45,14 @@ fn main() {
         if n % 10 == 0 {
             assert!(read_page(&models, &page, &mut PageWork::new()) == text, "two runs differ");
         }
-        for line in &text.lines {
+        models.sees_look = n % 3 == 0;
+        let known = known_words(&page, &mut random);
+        let with_known = place_words(&models, &page, &known, &mut work);
+        check(&page, &with_known);
+        given += known.lines[0].words.len();
+        placed += check_words(&page, &known, &with_known);
+        models.sees_look = false;
+        for line in text.lines.iter().chain(&with_known.lines) {
             lines += 1;
             words += line.words.len();
             for byte in line.text.bytes().chain(line.bounds.iter().flat_map(|b| b.to_le_bytes())) {
@@ -54,10 +63,48 @@ fn main() {
     broken_pages(&models, &mut work);
     damaged_languages(&folder, &mut random);
     println!("{} pages, {} lines, {} words, hash {:016x}", PAGES, lines, words, hash);
+    println!("{} of {} known words are on paper with ink and got a place", placed, given);
     if lines < PAGES {
         println!("FAILED the models found too little for this to test anything");
         std::process::exit(1);
     }
+}
+
+/// Words of all sizes anywhere on the page.
+fn known_words(page: &GreyPage, random: &mut Random) -> PageText {
+    let mut line = Line::default();
+    for n in 0..random.below(60) {
+        let mut side = |end: usize, most: usize| {
+            let start = random.below(end);
+            (start as i32, (start + random.below(most)).min(end) as i32)
+        };
+        let ((left, right), (top, bottom)) = (side(page.width, 90), side(page.height, 40));
+        let bounds = [left, top, right, bottom];
+        line.words.push(Word { text: format!("w{}", n), bounds, ..Word::default() });
+    }
+    PageText { lines: vec![line], ..PageText::default() }
+}
+
+/// No word may come twice, and only one without ink may be missing. Gives how many are there.
+fn check_words(page: &GreyPage, known: &PageText, text: &PageText) -> usize {
+    let mut found: Vec<&str> = text.lines.iter().flat_map(|line| line.text.split(' ')).collect();
+    let count = found.len();
+    found.sort_unstable();
+    found.dedup();
+    assert!(found.len() == count, "a known word is there twice");
+    let words = &known.lines[0].words;
+    let is_known = |text: &&&str| words.iter().any(|word| word.text == **text);
+    assert!(found.iter().filter(is_known).count() == count, "a word comes from nowhere");
+    for word in words {
+        let [left, top, right, bottom] = word.bounds.map(|side| side as usize);
+        let mut pixels = (top..bottom).flat_map(|y| &page.row(y)[left..right]);
+        // Black on a page that is mostly white has ink.
+        let is_clear = page.pixels.iter().filter(|&&pixel| pixel > 200).count() * 2
+            > page.pixels.len()
+            && pixels.any(|&pixel| pixel == 40);
+        assert!(!is_clear || found.contains(&word.text.as_str()), "a known word is lost");
+    }
+    count
 }
 
 /// Changes bytes of the language model, with a checksum that fits. It has to load without a panic

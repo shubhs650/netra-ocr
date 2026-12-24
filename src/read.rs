@@ -10,6 +10,8 @@ use crate::heads::{find_kinds, mark_heads, upright_boxes};
 use crate::hyphens::mark_joints;
 use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
+use crate::look::{Looker, Rule, Style, Tiles, find_rules};
+use crate::margin::without_line_numbers;
 use crate::net::{Net, Workspace};
 use crate::order::{Box, Extent, LONGEST_LABEL, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
@@ -63,6 +65,9 @@ pub struct Models {
     /// It helps with doubtful lines, if there is one.
     language: Option<Language>,
     classes: Classes,
+    /// Whether pages come with their ruled lines, and words with their style. That takes a little
+    /// longer.
+    pub sees_look: bool,
 }
 
 fn check(holds: bool, message: &'static str) -> Result<(), Error> {
@@ -113,7 +118,7 @@ impl Models {
         let reader = new_reader(reader, charset.len())?;
         let known = language.as_ref().map(|language| language.classes(&charset));
         let classes = known.unwrap_or_default();
-        Ok(Models { finder, reader, careful, charset, language, classes })
+        Ok(Models { finder, reader, careful, charset, language, classes, sees_look: false })
     }
 }
 
@@ -136,6 +141,7 @@ pub struct PageWork {
     /// For what the careful reader gives.
     second: Decoder,
     chooser: Chooser,
+    looker: Looker,
     /// Nanoseconds in each of `STAGES`, over all pages.
     pub nanos: [u64; STAGES.len()],
 }
@@ -157,6 +163,7 @@ impl PageWork {
             + self.decoder.bytes()
             + self.second.bytes()
             + self.chooser.bytes()
+            + self.looker.bytes()
     }
 }
 
@@ -266,6 +273,8 @@ impl Watch {
 struct Reading {
     chars: Vec<Char>,
     words: Vec<Span>,
+    /// Of the words, or none.
+    styles: Vec<Style>,
     /// The sum of the characters' confidences before the language model's help, and how many.
     certainty: f32,
     count: usize,
@@ -284,6 +293,17 @@ fn sum_up(readings: &[Reading]) -> (f32, f32) {
     (sum - LEAST_CERTAIN * count, sum / count.max(1.0))
 }
 
+/// Finds the lines on a page whose words are known, as from the PDF, and puts these in their
+/// places. That gives all that reading gives, but with no wrong letters, and it is faster.
+pub fn place_words(
+    models: &Models,
+    page: &GreyPage,
+    words: &PageText,
+    work: &mut PageWork,
+) -> PageText {
+    read_or_place(models, page, Some(words), work, &|_| ())
+}
+
 /// Reads a page on this thread alone.
 pub fn read_page(models: &Models, page: &GreyPage, work: &mut PageWork) -> PageText {
     read_shared_page(models, page, work, &|_| ())
@@ -299,25 +319,40 @@ pub fn read_shared_page(
     work: &mut PageWork,
     call: &impl Fn(&Share),
 ) -> PageText {
+    read_or_place(models, page, None, work, call)
+}
+
+fn read_or_place(
+    models: &Models,
+    page: &GreyPage,
+    known: Option<&PageText>,
+    work: &mut PageWork,
+    call: &impl Fn(&Share),
+) -> PageText {
     let (w, h) = (page.width, page.height);
-    let mut text = PageText { width: w, height: h, lines: Vec::new() };
-    let is_whole = w > 0
+    let mut text = PageText { width: w, height: h, ..PageText::default() };
+    if !is_whole(page) {
+        return text;
+    }
+    if w.max(h) <= LARGEST_SIDE {
+        read_whole(models, page, 1, known, work, call, &mut text);
+        return text;
+    }
+    let (small, times) = shrink(page);
+    read_whole(models, &small, times, known, work, call, &mut text);
+    text
+}
+
+/// Whether the page has pixels, and all of them are there.
+fn is_whole(page: &GreyPage) -> bool {
+    let (w, h) = (page.width, page.height);
+    w > 0
         && h > 0
         && page.stride >= w
         && (h - 1)
             .checked_mul(page.stride)
             .and_then(|n| n.checked_add(w))
-            .is_some_and(|n| n <= page.pixels.len());
-    if !is_whole {
-        return text;
-    }
-    if w.max(h) <= LARGEST_SIDE {
-        read_whole(models, page, 1, work, call, &mut text);
-        return text;
-    }
-    let (small, times) = shrink(page);
-    read_whole(models, &small, times, work, call, &mut text);
-    text
+            .is_some_and(|n| n <= page.pixels.len())
 }
 
 /// Halves the page until its sides are short enough. Also returns by how much it is smaller.
@@ -345,11 +380,13 @@ fn smaller(page: &GreyPage, times: usize, dpi: usize) -> GreyPage {
     GreyPage { width: image.w, height: image.h, stride: image.w, dpi, pixels: image.data }
 }
 
-/// Reads a page whose sides are `times` smaller than those of the page that `text` is for.
+/// Reads a page whose sides are `times` smaller than those of the page that `text` is for. Known
+/// words, whose boxes are in the pixels of that page, take the place of what could be read.
 fn read_whole(
     models: &Models,
     page: &GreyPage,
     times: usize,
+    known: Option<&PageText>,
     work: &mut PageWork,
     call: &impl Fn(&Share),
     text: &mut PageText,
@@ -373,13 +410,25 @@ fn read_whole(
         (attempt, small, times) = (second, Some(next), times * SMALLER);
     }
 
-    let Attempt { fits, places, sequence, probed, is_flipped, ends, .. } = attempt;
-    let others = sequence[probed.len()..].iter().map(|&i| places[i]).collect();
-    let others = read_lines(models, &share, others, work, call, &mut watch);
+    let Attempt { mut fits, mut places, sequence, probed, is_flipped, ends, .. } = attempt;
+    let (rules, tiles) = (attempt.rules, attempt.tiles);
     let mut readings: Vec<Reading> = Vec::new();
-    readings.resize_with(fits.len(), Reading::default);
-    for (&i, reading) in sequence.iter().zip(probed.into_iter().chain(others)) {
-        readings[i] = reading;
+    if let Some(known) = known {
+        let sheet = share.0.sheet.read().unwrap_or_else(PoisonError::into_inner);
+        let mut words = KnownWord::all(known, times);
+        words.retain(|word| word.is_seen(&sheet.ink.levels[0]));
+        let owners = owners(&words, &mut fits, &mut places, &attempt.frame, is_flipped);
+        readings.extend(places.iter().zip(owners).map(|(place, own)| {
+            let own = own.into_iter().map(|i| words[i]).collect();
+            known_reading(models, &sheet.ink, place, own, work, &mut watch)
+        }));
+    } else {
+        let others = sequence[probed.len()..].iter().map(|&i| places[i]).collect();
+        let others = read_lines(models, &share, others, work, call, &mut watch);
+        readings.resize_with(fits.len(), Reading::default);
+        for (&i, reading) in sequence.iter().zip(probed.into_iter().chain(others)) {
+            readings[i] = reading;
+        }
     }
 
     let kept: Vec<usize> = (0..fits.len()).filter(|&i| readings[i].is_text()).collect();
@@ -407,15 +456,19 @@ fn read_whole(
         })
         .collect();
     let shown: Vec<&str> = texts.iter().map(|text| text.as_str()).collect();
-    let kinds = find_kinds(&parts, &shown, ends[0], ends[1]);
+    let kinds = find_kinds(&parts, &shown, ends[1], ends[3]);
+    (text.rules, text.tiles, text.ends) = (rules, tiles, ends);
     let limits = [text.width as i32, text.height as i32];
-    let mut boxes: Vec<Box> = Vec::new();
     for (number, block) in order(&parts).iter().enumerate() {
         for row in block {
             for (at, &k) in row.iter().enumerate() {
                 let (i, words) = (kept[pieces[k].line], pieces[k].from..pieces[k].to);
-                let mut line = line(&readings[i], words, &places[i], number, times, limits);
+                let mut line = line(&readings[i], words.clone(), &places[i], number, times, limits);
                 line.kind = kinds[k];
+                line.place = parts[k];
+                for (word, &extent) in line.words.iter_mut().zip(&extents[pieces[k].line][words]) {
+                    word.extent = extent;
+                }
                 // An entry of a contents table is one line, from its number to the page's.
                 let is_label = at > 0 && {
                     let label = &parts[row[at - 1]];
@@ -428,19 +481,18 @@ fn read_whole(
                             && (left.leader().1 || is_label && line.leader().0) =>
                     {
                         left.append(line);
-                        if let Some(whole) = boxes.last_mut() {
-                            whole.x1 = parts[k].x1;
-                        }
                     }
-                    _ => {
-                        text.lines.push(line);
-                        boxes.push(parts[k]);
-                    }
+                    _ => text.lines.push(line),
                 }
             }
         }
     }
-    mark_joints(&mut text.lines, &boxes, models.language.as_ref());
+    let boxes: Vec<Box> = text.lines.iter().map(|line| line.place).collect();
+    let language = models.language.as_ref();
+    mark_joints(&mut text.lines, &boxes, language);
+    if models.sees_look {
+        text.without_numbers = without_line_numbers(text, language).map(Arc::new);
+    }
     watch.lap(&mut work.nanos, 8);
 }
 
@@ -463,8 +515,12 @@ struct Attempt {
     is_flipped: bool,
     certainty: f32,
     is_sure: bool,
-    /// The top and the bottom of the upright page, in the units of `fits`.
-    ends: [f64; 2],
+    /// The left, top, right and bottom of the upright page, in the units of `fits`.
+    ends: [f64; 4],
+    /// Where the finder's image is on the page.
+    frame: Frame,
+    rules: Vec<Rule>,
+    tiles: Tiles,
 }
 
 impl Attempt {
@@ -531,8 +587,12 @@ fn try_turn(
     let frame = work.cutter.finder_input(&sheet.ink, scale, turn.turns, slope, false, plane);
     drop(sheet);
     watch.lap(&mut work.nanos, 2);
-    let mut fits = Vec::new();
+    let (mut fits, mut rules, mut tiles) = (Vec::new(), Vec::new(), Tiles::default());
     if work.plane.h > 0 {
+        if models.sees_look {
+            rules = find_rules(&work.plane);
+            tiles = Tiles::new(&work.plane);
+        }
         let maps = models.finder.run(&work.plane, &mut work.finder);
         watch.lap(&mut work.nanos, 3);
         if let Some(maps) = maps.ok().filter(|maps| maps.h > 0 && maps.w > 0) {
@@ -577,7 +637,23 @@ fn try_turn(
     // The other turn may have read fewer lines.
     let (certainty, _) = sum_up(&probed[..PROBES.min(probed.len())]);
     let ends = page_ends(&frame, size, is_flipped);
-    Attempt { fits, places, sequence, probed, is_flipped, certainty, is_sure, ends }
+    if is_flipped {
+        rules.iter_mut().for_each(turn_rule);
+        tiles.turn();
+    }
+    Attempt {
+        fits,
+        places,
+        sequence,
+        probed,
+        is_flipped,
+        certainty,
+        is_sure,
+        ends,
+        frame,
+        rules,
+        tiles,
+    }
 }
 
 fn read_line(
@@ -633,13 +709,196 @@ fn read_line(
     }
     decoder.split_words(&work.plane);
     let (chars, words) = (decoder.chars.clone(), decoder.words.clone());
-    let reading = Reading { chars, words, certainty, count };
+    let has_styles = models.sees_look && is_text;
+    let styles = if has_styles { work.looker.styles(&work.plane, &words) } else { Vec::new() };
+    let reading = Reading { chars, words, styles, certainty, count };
     watch.lap(&mut work.nanos, 7);
+    reading
+}
+
+/// A word whose text is known, and its box in the pixels of the page.
+#[derive(Clone, Copy)]
+struct KnownWord<'a> {
+    text: &'a str,
+    /// Its center and half of its sides.
+    x: f64,
+    y: f64,
+    half_width: f64,
+    half_height: f64,
+}
+
+impl KnownWord<'_> {
+    fn all(page: &PageText, times: usize) -> Vec<KnownWord<'_>> {
+        let words = page.lines.iter().flat_map(|line| &line.words);
+        words
+            .map(|word| {
+                let [x0, y0, x1, y1] = word.bounds.map(|side| side as f64 / times as f64);
+                let (half_width, half_height) = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
+                let (x, y) = (x0 + half_width, y0 + half_height);
+                KnownWord { text: &word.text, x, y, half_width, half_height }
+            })
+            .collect()
+    }
+
+    /// Whether there is any ink in its place. PDFs may hold text that nobody sees, such as marks for
+    /// a printer.
+    fn is_seen(&self, ink: &Image) -> bool {
+        /// Of 255. Paper is 0.
+        const LEAST: u8 = 16;
+        let end = |at: f64, most: usize| (at.ceil() as usize + 1).min(most);
+        let start = |at: f64| (at.max(1.0) as usize) - 1;
+        let columns = start(self.x - self.half_width)..end(self.x + self.half_width, ink.w);
+        let rows = start(self.y - self.half_height)..end(self.y + self.half_height, ink.h);
+        rows.into_iter().any(|y| {
+            ink.row(y)
+                .get(columns.clone())
+                .is_some_and(|row| row.iter().any(|&level| level >= LEAST))
+        })
+    }
+
+    /// Where its center is along a line, from the line's center, and how far below it.
+    fn on(&self, place: &Place) -> (f64, f64) {
+        let (dx, dy) = (self.x - place.cx, self.y - place.cy);
+        let along = dx * place.ux + dy * place.uy;
+        (along, dy * place.ux - dx * place.uy - place.bend * along * along)
+    }
+
+    /// Half of its length along a line.
+    fn half_length(&self, place: &Place) -> f64 {
+        self.half_width * place.ux.abs() + self.half_height * place.uy.abs()
+    }
+}
+
+/// The words of each line. Those that no line has get lines of their own.
+fn owners(
+    words: &[KnownWord],
+    fits: &mut Vec<Fit>,
+    places: &mut Vec<Place>,
+    frame: &Frame,
+    is_flipped: bool,
+) -> Vec<Vec<usize>> {
+    /// How far from a line's center its words may be, in heights of the line, and how far beyond
+    /// its ends.
+    const NEAR: f64 = 0.6;
+    const BEYOND: f64 = 0.7;
+    let found = places.len();
+    let mut owners: Vec<Vec<usize>> = vec![Vec::new(); found];
+    for (i, word) in words.iter().enumerate() {
+        let distance = |place: &Place| {
+            let (along, down) = word.on(place);
+            let beyond = (along.abs() - place.length / 2.0).max(0.0) / place.height;
+            (down.abs() / place.height, beyond)
+        };
+        let near = (0..found).filter_map(|k| {
+            let (down, beyond) = distance(&places[k]);
+            (down < NEAR && beyond < BEYOND).then_some((down + beyond, k))
+        });
+        if let Some((_, k)) = near.min_by(|a, b| a.0.total_cmp(&b.0)) {
+            owners[k].push(i);
+            continue;
+        }
+        // Next to the word before, or a new line.
+        let last = places.len().saturating_sub(1);
+        if places.len() > found {
+            let (down, beyond) = distance(&places[last]);
+            if down < NEAR && beyond < 2.0 * BEYOND {
+                owners[last].push(i);
+                let place = &mut places[last];
+                let (along, _) = word.on(place);
+                let end = (along + word.half_length(place)).max(place.length / 2.0);
+                let more = end - place.length / 2.0;
+                place.cx += more / 2.0 * place.ux;
+                place.cy += more / 2.0 * place.uy;
+                place.length += more;
+                let scale = (frame.ux * frame.ux + frame.uy * frame.uy).sqrt();
+                if is_flipped {
+                    fits[last].x0 -= more / scale;
+                } else {
+                    fits[last].x1 += more / scale;
+                }
+                continue;
+            }
+        }
+        let size = frame.ux * frame.ux + frame.uy * frame.uy;
+        let scale = size.sqrt();
+        let (dx, dy) = (word.x - frame.ox, word.y - frame.oy);
+        let (x, y) =
+            ((dx * frame.ux + dy * frame.uy) / size, (dy * frame.ux - dx * frame.uy) / size);
+        let is_level = frame.ux.abs() >= frame.uy.abs();
+        let (across, up) = if is_level {
+            (word.half_width, word.half_height)
+        } else {
+            (word.half_height, word.half_width)
+        };
+        let half = across.max(1.0) / scale;
+        let fit = Fit {
+            x0: x - half,
+            x1: x + half,
+            y,
+            slope: 0.0,
+            bend: 0.0,
+            height: 2.0 * up.max(1.0) / scale,
+            thickness: 0.0,
+            weight: 0,
+        };
+        let mut place = fit.on_page(frame);
+        if is_flipped {
+            turn_over(&mut place);
+        }
+        fits.push(fit);
+        places.push(place);
+        owners.push(vec![i]);
+    }
+    owners
+}
+
+/// What the reader would find in a line that has these words.
+fn known_reading(
+    models: &Models,
+    ink: &Ink,
+    place: &Place,
+    mut own: Vec<KnownWord>,
+    work: &mut PageWork,
+    watch: &mut Watch,
+) -> Reading {
+    if own.is_empty() {
+        return Reading::default();
+    }
+    own.sort_by(|a, b| a.on(place).0.total_cmp(&b.on(place).0));
+    let step = place.height * crate::cut::LINE_ROOM / LINE_HEIGHT as f64;
+    let middle = place.length / step / 2.0 + crate::cut::END_ROOM as f64;
+    let mut reading = Reading::default();
+    for word in &own {
+        let (center, half) = (word.on(place).0 / step + middle, word.half_length(place) / step);
+        let (x0, x1) = ((center - half) as f32, (center + half) as f32);
+        let from = reading.chars.len();
+        reading.chars.extend(word.text.chars().map(|char| Char {
+            char,
+            class: 0,
+            confidence: 1.0,
+            x0,
+            x1,
+        }));
+        let to = reading.chars.len();
+        reading.words.push(Span { from, to, confidence: 1.0, x0, x1 });
+    }
+    reading.count = reading.chars.len();
+    reading.certainty = reading.count as f32;
+    if models.sees_look {
+        work.cutter.line(ink, place, &mut work.plane);
+        watch.lap(&mut work.nanos, 5);
+        reading.styles = work.looker.styles(&work.plane, &reading.words);
+        watch.lap(&mut work.nanos, 7);
+    }
     reading
 }
 
 fn turn_over(place: &mut Place) {
     (place.ux, place.uy, place.bend) = (-place.ux, -place.uy, -place.bend);
+}
+
+fn turn_rule(rule: &mut Rule) {
+    (rule.from, rule.to, rule.at) = (-rule.to, -rule.from, -rule.at);
 }
 
 fn upright_box(fit: &Fit, is_flipped: bool) -> Box {
@@ -659,14 +918,19 @@ fn part_of_box(fit: &Fit, is_flipped: bool, (x0, x1): Extent) -> Box {
     }
 }
 
-/// Where the page starts and ends from top to bottom, after it is turned upright.
-fn page_ends(frame: &Frame, [w, h]: [f64; 2], is_flipped: bool) -> [f64; 2] {
+/// The left, top, right and bottom of the page after it is turned upright.
+fn page_ends(frame: &Frame, [w, h]: [f64; 2], is_flipped: bool) -> [f64; 4] {
     let size = frame.ux * frame.ux + frame.uy * frame.uy;
+    let across = |x: f64, y: f64| ((x - frame.ox) * frame.ux + (y - frame.oy) * frame.uy) / size;
     let down = |x: f64, y: f64| ((y - frame.oy) * frame.ux - (x - frame.ox) * frame.uy) / size;
-    let corners = [down(0.0, 0.0), down(w, 0.0), down(0.0, h), down(w, h)];
-    let low = corners.iter().fold(f64::INFINITY, |a, &b| a.min(b));
-    let high = corners.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
-    if is_flipped { [-high, -low] } else { [low, high] }
+    let span = |place: &dyn Fn(f64, f64) -> f64| {
+        let corners = [place(0.0, 0.0), place(w, 0.0), place(0.0, h), place(w, h)];
+        let low = corners.iter().fold(f64::INFINITY, |a, &b| a.min(b));
+        let high = corners.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
+        if is_flipped { (-high, -low) } else { (low, high) }
+    };
+    let ((left, right), (top, bottom)) = (span(&across), span(&down));
+    [left, top, right, bottom]
 }
 
 fn text_of(reading: &Reading, word: &Span) -> String {
@@ -695,7 +959,8 @@ fn line(
     let direction = [place.ux as f32, place.uy as f32];
     let mut line = Line { block, direction, ..Line::default() };
     let mut sum = 0.0;
-    for span in &reading.words[words] {
+    for i in words {
+        let span = &reading.words[i];
         let text = text_of(reading, span);
         let bounds = bounds(place, span, times, limits);
         if line.words.is_empty() {
@@ -706,7 +971,9 @@ fn line(
         }
         line.text.push_str(&text);
         sum += span.confidence;
-        line.words.push(Word { text, confidence: span.confidence.min(1.0), bounds });
+        let style = reading.styles.get(i).copied().unwrap_or_default();
+        let confidence = span.confidence.min(1.0);
+        line.words.push(Word { text, confidence, bounds, style, ..Word::default() });
     }
     line.confidence = (sum / line.words.len().max(1) as f32).min(1.0);
     line

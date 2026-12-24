@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Downloads modern PDFs that carry their own exact text: DATA/pdfs/NAME.pdf.
+"""Downloads modern PDFs that carry their own exact text: DATA/pdfs/NAME.pdf. The papers from PubMed
+Central have their text with its structure in DATA/xml/NAME.xml, too, for `train_structure.py`.
 
     python train/fetch_pdfs.py            the documents that train/data_sources/pdfs_2026.tsv lists
     python train/fetch_pdfs.py --update [SOURCE ...]
@@ -35,6 +36,7 @@ from netra.paths import DATA, SOURCES  # noqa: E402
 
 LIST = SOURCES / "pdfs_2026.tsv"
 PDFS = DATA / "pdfs"
+XML = DATA / "xml"
 YEAR = 2026
 MOST_BYTES = 25_000_000
 SLOW = {"arxiv": 3, "zenodo": 1.5}  # seconds between two downloads, one at a time
@@ -210,16 +212,22 @@ SOURCES_OF = {"govuk": (govuk, 170), "nasa": (nasa, 110), "register": (register,
 
 
 def download(one) -> str:
-    path = PDFS / f"{one['name']}.pdf"
+    if one["source"] == "pmc":
+        number = one["name"].split("-")[1]
+        fetch(one, one["url"].removesuffix(".pdf") + ".xml", XML / f"{number}.xml", b"<")
+    return fetch(one, one["url"], PDFS / f"{one['name']}.pdf", b"%PDF")
+
+
+def fetch(one, url, path, start) -> str:
     if path.exists():
         return "there"
     try:
-        data = get(one["url"], tries=2)
+        data = get(url, tries=2)
     except OSError as e:
         return f"failed {getattr(e, 'code', '')}"
     if one["source"] in SLOW:
         time.sleep(SLOW[one["source"]])
-    if not data.startswith(b"%PDF") or len(data) > MOST_BYTES:
+    if not data.lstrip().startswith(start) or len(data) > MOST_BYTES:
         return "not used"
     part = path.with_suffix(".part")
     part.write_bytes(data)
@@ -232,6 +240,7 @@ def main():
     p.add_argument("--update", nargs="*", choices=list(SOURCES_OF), help="the sources to look through, or all")
     a = p.parse_args()
     PDFS.mkdir(parents=True, exist_ok=True)
+    XML.mkdir(exist_ok=True)
     if a.update is not None:
         names = a.update or list(SOURCES_OF)
         rows = []
