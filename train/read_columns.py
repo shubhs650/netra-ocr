@@ -3,13 +3,17 @@
 
     python train/read_columns.py PROGRAM [PROGRAM...] [--models models] [--pairs 150]
 
-A PROGRAM is a build of bench/page.rs. There are two kinds of pages, all from books that we train with:
+A PROGRAM is a build of bench/page.rs. There are four kinds of pages, of which the first three are from
+books that we train with:
 
 - Pages of indexes, which data_sources/index_pages.tsv lists. Their entries go up in the alphabet, so
   each time that a line's first letter comes before that of the line above, the order may be wrong. A
   page in the right order has a few of these too.
 - Two pages side by side in one image, with 0.4 to 2.5 heights of a line between them. The text should
   be that of the one page and then of the other, as the same program reads them alone.
+- The same with more space between the lines, as in typed letters, and still more after some of them.
+- Made lists in two columns. Their entries end in Roman numerals, or in stars and question marks. The
+  text should be that of the one column and then of the other.
 """
 
 import argparse
@@ -24,9 +28,12 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_scans import LIST, SCANS, fetch  # noqa: E402
+from fetch_fonts import FONTS  # noqa: E402
+from netra.fonts import Fonts  # noqa: E402
 from netra.paths import SOURCES  # noqa: E402
 from netra.score import distance  # noqa: E402
 from read_order import read  # noqa: E402
@@ -35,6 +42,10 @@ GAPS = (0.4, 0.7, 1.0, 1.5, 2.5)
 HEIGHT = 24  # of a line, in pixels
 MARGIN = 60
 FEWEST_LINES = 24  # on a page of a pair
+LISTS = 120
+NAMES = "Falco Buteo Aquila Strix Turdus Sylvia Parus Corvus Pica Sturnus Alauda Regulus Columba Otis Larus".split()
+KINDS = "vulgaris minor major alba nigra viridis rufa communis arborea maritima montana cristata flava".split()
+WORDS = "of the northern islands with notes on its nest and eggs by an old observer near river mouth".split()
 
 
 def lines_of(program: str, models: str, image: np.ndarray):
@@ -86,17 +97,105 @@ def side_by_side(parts, gap: float) -> list[np.ndarray]:
     return [np.hstack([alone[0][:, :end], alone[1][:, end:]]), *alone]
 
 
+def spread(image: np.ndarray, lines, rng: random.Random):
+    """The page with more space between its rows, and where its lines are then. None if some lines are
+    neither side by side nor below each other."""
+    lines = sorted(lines, key=lambda line: line[0][1] + line[0][3])
+    height = float(np.median([box[3] - box[1] for box, _ in lines]))
+    parts, moved, start, down = [], [], 0, 0
+    step = rng.choice((0.4, 0.8, 1.2))
+    for k, (box, text) in enumerate(lines):
+        above = lines[k - 1][0] if k else [0, -box[3], 0, 0]
+        way = (box[1] + box[3] - above[1] - above[3]) / 2 / height
+        if 0.4 < way < 0.9:
+            return None
+        if k and way >= 0.9:
+            end = max(start, (above[3] + box[1]) // 2)
+            more = round(height * step * (2.5 if rng.random() < 0.12 else 1))
+            parts += [image[start:end], np.full((more, image.shape[1]), np.percentile(image, 85), np.uint8)]
+            start, down = end, down + more
+        moved.append(([box[0], box[1] + down, box[2], box[3] + down], text))
+    return np.vstack([*parts, image[start:]]), moved
+
+
 def judge_pair(job) -> list[tuple[int, int]] | None:
-    paths, gap, programs, models = job
+    paths, gap, is_spread, programs, models = job
     images = [cv2.imread(str(path), cv2.IMREAD_GRAYSCALE) for path in paths]
     found = [lines_of(programs[0], models, image) for image in images]
     if min(map(len, found)) < FEWEST_LINES:
         return None
-    pages = side_by_side([text_part(*page) for page in zip(images, found)], gap)
+    parts = list(zip(images, found))
+    if is_spread:
+        rng = random.Random(str(paths[0]))
+        parts = [spread(*part, rng) for part in parts]
+        if None in parts:
+            return None
+    pages = side_by_side([text_part(*part) for part in parts], gap)
     results = []
     for program in programs:
         both, *alone = (" ".join(text for _, text in lines_of(program, models, page)) for page in pages)
         results.append((distance(" ".join(alone), both), sum(map(len, alone))))
+    return results
+
+
+def made_list(n: int, fonts: Fonts) -> tuple[np.ndarray, str]:
+    """A list in two columns, and its text."""
+    rng = random.Random(n)
+    font = fonts.pick(rng, {"Serif": 1})
+    size = rng.randint(24, 28)
+    drawn = ImageFont.truetype(str(FONTS / font.file), size)
+    step, wide, rows = round(size * rng.uniform(1.15, 1.6)), rng.randint(420, 620), rng.randint(18, 34)
+    between = round(size * rng.choice((1, 1.6, 2.5)))
+    image = Image.new("L", (2 * MARGIN + 2 * wide + between, 2 * MARGIN + (rows + 2) * step), rng.randint(225, 255))
+    draw = ImageDraw.Draw(image)
+    is_marked, has_dots, wraps = n % 2 == 1, rng.random() < 0.6, rng.random() < 0.6
+    title = "CATALOGUE" if is_marked else "LIST OF PLATES"
+    draw.text(((image.width - draw.textlength(title, drawn)) / 2, MARGIN), title, 30, drawn)
+    text, number = [title], rng.randint(1, 60)
+    for x in (MARGIN, MARGIN + wide + between):
+        row = 0
+        while row < rows:
+            entry = f"{rng.choice(NAMES)} {rng.choice(KINDS)}"
+            if wraps and rng.random() < 0.3 and row < rows - 1:
+                while draw.textlength(entry, drawn) < 0.7 * wide:
+                    entry += f" {rng.choice(WORDS)}"
+                draw.text((x, MARGIN + (row + 2) * step), entry, 30, drawn)
+                text.append(entry)
+                row += 1
+                entry = f"   {' '.join(rng.sample(WORDS, 3))}"
+            number += rng.randint(1, 2)
+            end = rng.choice("**???  ") if is_marked else roman(number)
+            y, width = MARGIN + (row + 2) * step, draw.textlength(entry, drawn)
+            left = x + width + size / 3 if is_marked else x + wide - draw.textlength(end, drawn)
+            draw.text((x, y), entry, 30, drawn)
+            draw.text((left, y), end, 30, drawn)
+            if has_dots and not is_marked:
+                for dot in np.arange(x + width + size, left - size, 0.6 * size):
+                    draw.text((dot, y), ".", 30, drawn)
+            text.append(f"{entry} {end}")
+            row += 1
+    return np.array(image), " ".join(text)
+
+
+def roman(number: int) -> str:
+    signs = ((100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"))
+    text = ""
+    for value, sign in signs:
+        text += sign * (number // value)
+        number %= value
+    return text
+
+
+def without_dots(text: str) -> str:
+    return " ".join(re.sub(r"[.·…_]", " ", text).split())
+
+
+def judge_list(job) -> list[tuple[int, int]]:
+    image, text, programs, models = job
+    text, results = without_dots(text), []
+    for program in programs:
+        found = without_dots(" ".join(line for _, line in lines_of(program, models, image)))
+        results.append((distance(text, found), len(text)))
     return results
 
 
@@ -123,22 +222,31 @@ def main() -> None:
         return [path for path in found if path.exists()]
 
     pages = paths(some)
-    pairs = [(pair, GAPS[k % len(GAPS)], args.programs, args.models)
-             for k, pair in enumerate(zip(pages[::2], pages[1::2]))]
+    pairs = [(pair, GAPS[k % len(GAPS)], is_spread, args.programs, args.models)
+             for is_spread in (False, True) for k, pair in enumerate(zip(pages[::2], pages[1::2]))]
+    fonts = Fonts("train")
+    lists = [(*made_list(n, fonts), args.programs, args.models) for n in range(LISTS)]
     with ProcessPoolExecutor() as pool:
         indexes = list(pool.map(judge_index, [(path, args.programs, args.models) for path in paths(rows)]))
-        judged = list(zip([gap for _, gap, *_ in pairs], pool.map(judge_pair, pairs)))
-    judged = [(gap, result) for gap, result in judged if result][: args.pairs]
+        judged = list(zip(pairs, pool.map(judge_pair, pairs)))
+        judged_lists = list(pool.map(judge_list, lists))
+    kinds = []
+    for is_spread, name in ((False, "pairs"), (True, "pairs of spread pages")):
+        some = [(job[1], result) for job, result in judged if result and job[2] == is_spread]
+        kinds.append((some[: args.pairs], f"{name}, by the gap"))
+    ends = [("numerals", "marks")[n % 2] for n in range(LISTS)]
+    kinds.append((list(zip(ends, judged_lists)), "made lists, by the ends of the entries"))
     for k, program in enumerate(args.programs):
         back, letters = map(sum, zip(*(result[k] for result in indexes)))
         print(f"{program}: {back} steps back in {letters} lines on {len(indexes)} index pages")
-        sums = defaultdict(lambda: [0, 0])
-        for gap, result in judged:
-            for key in (gap, "all"):
-                sums[key][0] += result[k][0]
-                sums[key][1] += result[k][1]
-        shares = [f"{key}: {100 * a / b:.2f}%" for key, (a, b) in sorted(sums.items(), key=lambda s: str(s[0]))]
-        print(f"    text that differs in {len(judged)} pairs, by the gap: {', '.join(shares)}")
+        for some, name in kinds:
+            sums = defaultdict(lambda: [0, 0])
+            for group, result in some:
+                for key in (group, "all"):
+                    sums[key][0] += result[k][0]
+                    sums[key][1] += result[k][1]
+            shares = [f"{key}: {100 * a / b:.2f}%" for key, (a, b) in sorted(sums.items(), key=lambda s: str(s[0]))]
+            print(f"    text that differs in {len(some)} {name}: {', '.join(shares)}")
 
 
 if __name__ == "__main__":

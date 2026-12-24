@@ -176,25 +176,32 @@ lines of small print set close together would run into each other.
 2. Bands are groups of lines with a clear horizontal cut between them. A gutter is a gap from top to
    bottom of at least a fifth of a line's height. The tallest stretch of bands with a gutter through
    all of it comes first, and then the bands above and below it by the same rule. A running head
-   doesn't count, though it often has a gap.
+   doesn't count, though it often has a gap. A space of more than 2.5 heights ends a stretch. But if
+   two of its columns are running text, it may be as wide as two usual steps from line to line: typed
+   letters have a lot of space between their lines, and still more between paragraphs.
 3. The columns of a book's index or of another list have lines side by side, too, but each is read from
    top to bottom. The text tells them from a table's (`src/lists.rs`): either the first letters of two
    columns go up in the alphabet, from the end of the one to the start of the next as well, or two
-   columns have at least 5 rows each, and half of these go from a letter to a number at the end. A
-   column of only numbers belongs to the entries on its left.
+   columns or more have at least 5 rows, and in each of these, a third of the rows go from a letter to
+   a number at the end. Roman numerals count as numbers, and so do marks such as a star or a question
+   mark. A column of only numbers belongs to the entries on its left. Up to four lines that stand alone
+   above or below don't count if they hide a gutter, as the title of a list does.
    Otherwise, a stretch is cut where bands move apart, and each part with cells side by side is a table. It is
    read row by row. Columns count as running text, and not as cells, if most of their rows reach
    about as far as the next column, from where most of its rows start. A table's wide head can hide
    gutters, so one of the columns may also have its cells side by side within itself.
 4. The rest is read column by column, each by these same rules. A narrow column of numbers or marks
-   that stand beside the next column's lines belongs to those lines. They are left out while that
+   that stand beside the next column's lines belongs to those lines, or else to those of the column
+   before. Behind a column, numbers can be long, such as LXXXVIII. They are left out while that
    column is ordered, since it can have columns itself, and then join the rows beside them.
-5. A column is cut into blocks where the space between lines or the size of the text changes.
+5. A column is cut into blocks where the space between lines or the size of the text changes, or is
+   more than 3.5 heights.
 6. An entry of a contents table becomes one line. A piece that ends in a row of four or more dots
    takes in the next one of its row, and a piece with such dots takes in a short number to its left.
 
 `train/read_order.py` compares the order with that of the text in real PDFs. `train/read_columns.py`
-measures it on old scans: on pages of indexes, and on two pages side by side.
+measures it on old scans: on pages of indexes, and on two pages side by side, also with the space
+between lines of a typed letter. And on made lists.
 
 ## Words that a line's end splits
 

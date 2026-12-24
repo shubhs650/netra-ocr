@@ -204,6 +204,12 @@ def two_columns():
     found = [i for block in blocks for row in block for i in row]
     assert found[-40:] == [*range(48, 88)], found
     yield f"side {show_order(blocks)}"
+    # Two typed letters. The space between two paragraphs is at the same height in both.
+    left = [p.Box(0.0, 380.0, 30.0 * r + 24 * (r > 8), 12.0) for r in range(16)]
+    right = [p.Box(400.0, 780.0, 30.0 * r + 24 * (r > 8), 12.0) for r in range(16)]
+    blocks = p.order([*left, *right])
+    assert [i for block in blocks for row in block for i in row] == [*range(32)]
+    yield f"letters {show_order(blocks)}"
     # Lines that run across, with only such lines around some of them.
     halves = [[(0.0, 180.0), (186.0, 380.0)], [(400.0, 590.0), (596.0, 780.0)]]
     boxes, words = [], []
@@ -235,13 +241,20 @@ def made_entry(kind, m, place):
     ]
 
 
+# Numerals and marks that can stand after an entry, and words that look like numerals.
+ENDS = ("XLIX", "xii", "MIX", "CXXVIII", "Xii", "IIII", "vii?", "mild", "*", "iix", "D †", "V.")
+
+
 def lists():
     """Two or three columns with an index, a list with numbers, a table, or something in between."""
-    for n in range(40):
+    for n in range(80):
         kind, columns, rows = n % 4, 2 + n % 3 % 2, 4 + int(mix(n, 5)) % 20
         # In some lists, the numbers stand apart.
         is_apart = n % 5 == 4
         boxes, texts = [], []
+        if n >= 40:
+            boxes.append(p.Box(200.0, 400.0, -30.0, 12.0))
+            texts.append("List of plates")
         for c in range(columns):
             for r in range(rows):
                 m = int(mix(r * 10 + c, n))
@@ -250,9 +263,12 @@ def lists():
                 x0, y = c * 300.0 + m // 7 % 2 * 12, 15.0 * r
                 boxes.append(p.Box(x0, c * 300.0 + 120 + m // 11 % 100, y, 12.0))
                 texts.append(made_entry(kind, m, 3 * (c * rows + r)))
+                end = f"{m % 200}" if n < 40 else ENDS[m % 12]
+                if n >= 40 and not is_apart:
+                    texts[-1] += f" {end}"
                 if is_apart:
                     boxes.append(p.Box(c * 300.0 + 250, c * 300.0 + 270, y, 12.0))
-                    texts.append(f"{m % 200}")
+                    texts.append(end)
         blocks = p.order(boxes, [p.look(text) for text in texts])
         assert sorted(i for block in blocks for row in block for i in row) == [*range(len(boxes))]
         yield f"list {n} {show_order(blocks)}"
