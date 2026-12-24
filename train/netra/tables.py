@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from . import spans
 from .structure import is_caption
 
 
@@ -27,6 +28,7 @@ class Word:
     x1: float
     text: str
     weight: float
+    y: float
 
 
 @dataclass
@@ -36,15 +38,24 @@ class Band:
     words: list[Word] = field(default_factory=list)
 
 
+def is_drawn(word: Word, y: float, height: float, rules) -> bool:
+    """Whether a bar that was read as text is a line of the table."""
+    near = 0.35 * height
+    return word.text == "|" and any(not is_level and word.x0 - near < at < word.x1 + near and a < y < b for is_level, (a, b, at) in rules)
+
+
 def bands_of(look, inside) -> list[Band]:
     lines = look["lines"]
     bands: list[Band] = []
     for i in sorted(inside, key=lambda i: (lines[i]["place"][2], i)):
         _, _, y, h = lines[i]["place"]
         words = [
-            Word(i, w, word[0], word[1], text, word[2])
+            Word(i, w, word[0], word[1], text, word[2], y)
             for w, (word, text) in enumerate(zip(lines[i]["words"], lines[i]["text"].split(" ")))
         ]
+        words = [word for word in words if not is_drawn(word, y, h, look["rules"])]
+        if not words:
+            continue
         last = bands[-1] if bands else None
         # On the same height, and in a free place.
         if last and y - last.y < 0.5 * min(h, last.height) and not any(
@@ -315,6 +326,7 @@ class Cell:
     columns: int
     is_head: bool
     words: list[Word]
+    rows: int = 1
 
 
 @dataclass
@@ -342,8 +354,8 @@ def rows_by(goes_on) -> list[list[int]]:
     return rows
 
 
-def grid_of(bands, pieces, rows, heads, columns: int) -> Grid:
-    cells = []
+def grid_of(bands, pieces, rows, heads, cuts, rules) -> Grid:
+    cells, columns = [], len(cuts) + 1
     for r, row in enumerate(rows):
         own: dict[int, Cell] = {}
         for band in row:
@@ -354,12 +366,16 @@ def grid_of(bands, pieces, rows, heads, columns: int) -> Grid:
                     own[piece.column].columns = max(own[piece.column].columns, piece.columns)
                 else:
                     own[piece.column] = Cell(r, piece.column, piece.columns, bool(heads[r]), words)
+        if len(own) == 1 and 0 in own and own[0].columns > 1:  # The title of a part of the table.
+            own[0].columns = columns
         last = columns
         for column in sorted(own, reverse=True):  # No two cells in one place.
             own[column].columns = min(own[column].columns, last - column)
             last = column
         cells += [own[column] for column in sorted(own)]
-    return Grid(len(rows), columns, cells)
+    grid = Grid(len(rows), columns, cells)
+    spans.stretch(grid, bands, rows, cuts, rules)
+    return grid
 
 
 def find_grid(look, inside, forests) -> Grid | None:
@@ -380,7 +396,7 @@ def find_grid(look, inside, forests) -> Grid | None:
     heads = forests["heads"].scores(head_features(bands, pieces, rows, columns, rules))[:, 0] > 0
     # Heads are on top, and there is something below them.
     count = next((i for i, is_ in enumerate(heads) if not is_), 0)
-    return grid_of(bands, pieces, rows, [i < count for i in range(len(rows))], columns)
+    return grid_of(bands, pieces, rows, [i < count for i in range(len(rows))], cuts, rules)
 
 
 def split_title(look, inside, grid: Grid) -> tuple[list[int], list[int]]:

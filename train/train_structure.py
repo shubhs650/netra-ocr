@@ -269,7 +269,7 @@ def true_cells(bands, table) -> tuple[dict, set]:
 
 def found_cells(grid, known) -> dict:
     """The same for a table that was found. Nobody knows where the other words belong."""
-    texts = {(c.row, c.column): ("".join(w.text for w in c.words if (w.line, w.at) in known), 1, c.columns) for c in grid.cells}
+    texts = {(c.row, c.column): ("".join(w.text for w in c.words if (w.line, w.at) in known), c.rows, c.columns) for c in grid.cells}
     return {place: cell for place, cell in texts.items() if cell[0]}
 
 
@@ -332,8 +332,8 @@ def fit_tables(items, model, jobs):
     known = np.concatenate(heads) >= 0
     print("heads %.4f" % ((np.concatenate(head_scores)[:, 0] > 0) == np.concatenate(heads))[known].mean())
     grids = [
-        tables.grid_of(b, p, own := tables.rows_by(s[:, 0] > 0), [False] * len(own), len(cuts) + 1)
-        for b, (cuts, p), s in zip(bands, pieces, scores)
+        tables.grid_of(b, p, own := tables.rows_by(s[:, 0] > 0), [False] * len(own), cuts, rule)
+        for b, (cuts, p), s, rule in zip(bands, pieces, scores, rules)
     ]  # fmt: skip
     print(len(items), "tables:", score_tables([compared(g, b, i["table"]) for g, b, i in zip(grids, bands, items)]))
     for name, forest in (("gaps", gap_trees), ("rows", row_trees), ("heads", head_trees)):

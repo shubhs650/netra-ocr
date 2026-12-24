@@ -15,6 +15,7 @@ laws with numbered paragraphs in each other.
 """
 
 import argparse
+import collections
 import html
 import random
 import re
@@ -92,6 +93,20 @@ def table_of(node):
                 cells.append((flat(cell), *spans, in_head or name_of(cell) == "th"))
         rows.append(cells)
     return rows
+
+
+def columns_of(rows) -> list[list[int]]:
+    """For each cell of each row the number of its first column."""
+    taken, out = set(), []
+    for r, row in enumerate(rows):
+        own, c = [], 0
+        for _, down, across, _ in row:
+            while (r, c) in taken:
+                c += 1
+            taken |= {(r + a, c + b) for a in range(down) for b in range(across)}
+            own.append(c)
+        out.append(own)
+    return out
 
 
 def blocks_of(file: Path) -> list[tuple]:
@@ -318,17 +333,24 @@ class Maker:
         r, body, in_head = self.r, "", True
         width = max(sum(c[2] for c in row) for row in rows)
         full = "full" if self.chance(0.55) or width > 5 else ""
-        numeric = self.chance(0.7)
-        for k, row in enumerate(rows):
+        # As in real tables, all cells of a column stand alike, and heads mostly like what is below.
+        columns, numbers = columns_of(rows), collections.defaultdict(list)
+        for own, row in zip(columns, rows):
+            for c, (text, _, across, head) in zip(own, row):
+                if text and across == 1 and not head:
+                    numbers[c].append(sum(x.isdigit() for x in text) * 2 > len(text))
+        numeric = {c for c, own in numbers.items() if sum(own) * 2 > len(own)} if self.chance(0.7) else set()
+        heads_too = self.chance(0.7)
+        for own, row in zip(columns, rows):
             is_head = bool(row) and all(c[3] for c in row)
             if in_head and not is_head:
                 body, in_head = f"<thead>{body}</thead>" if body else "", False
                 body += "<tbody>"
             cells = ""
-            for text, down, across, head in row:
+            for c, (text, down, across, head) in zip(own, row):
                 tag = "th" if head else "td"
-                own = ' class="num"' if numeric and sum(c.isdigit() for c in text) * 2 > len(text) else ""
-                cells += f"<{tag}{own}" + (f" rowspan={down}" if down > 1 else "") + (f" colspan={across}" if across > 1 else "") + f">{text}</{tag}>"
+                way = ' class="num"' if c in numeric and across == 1 and (heads_too or not head) else ""
+                cells += f"<{tag}{way}" + (f" rowspan={down}" if down > 1 else "") + (f" colspan={across}" if across > 1 else "") + f">{text}</{tag}>"
             body += f"<tr>{cells}</tr>"
         out = f'<table class="{full}">{body}{"" if in_head else "</tbody>"}</table>'
         caption = self.caption("table", title) if title or self.chance(0.5) else ""
