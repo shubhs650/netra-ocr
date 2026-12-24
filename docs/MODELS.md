@@ -59,7 +59,7 @@ It finds each line that was read in the book's text, and counts the errors.
 
 A PDF that was typeset on a computer says which letter stands where. So `train/netra/pdftext.py` can
 tell the exact text and box of nearly every printed line, with any layout that people publish.
-`train/fetch_pdfs.py` gets about COUNT documents, all under licences that allow any use, and all
+`train/fetch_pdfs.py` gets 1,294 documents, all under licences that allow any use, and all
 first published in 2026, which is after the public benchmarks were made.
 
 - **Lines:** `train/make_pdf_lines.py` prints pages at 130 to 300 dpi, cuts the lines out as the

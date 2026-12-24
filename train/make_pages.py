@@ -23,7 +23,8 @@ _maker = {}
 
 def finder_scale(page, rng) -> float:
     """About what `pipeline.finder_scale` finds: small print is enlarged, and large print reduced.
-    Here it comes from the true heights, and is as far off as an estimate may be."""
+    Here it comes from the true heights, and is as far off as an estimate may be. A fifth of the
+    pages are further off, as when an image has too few lines for an estimate."""
     from netra.pipeline import BEST_HEIGHT, GOOD_HEIGHTS, MOST_COARSE, MOST_FINE
 
     times = 1.0
@@ -34,6 +35,8 @@ def finder_scale(page, rng) -> float:
             times = min(BEST_HEIGHT / usual, MOST_FINE)
         elif least > GOOD_HEIGHTS[1]:
             times = max(BEST_HEIGHT / least, MOST_COARSE)
+    if rng.random() < 0.2:
+        times *= rng.uniform(0.5, 0.8) if rng.random() < 0.7 else rng.uniform(1.25, 1.7)
     return 2 / (times * rng.uniform(0.8, 1.25))
 
 

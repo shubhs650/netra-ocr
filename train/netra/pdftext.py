@@ -119,13 +119,16 @@ class Page:
         lines = []
         for run in runs:
             line = self.line(run, shapes)
-            if line:
+            if line and self.is_inside(line.box):
                 lines.append(line)
             else:
                 self.others += [a.box for a in run]
         lines, touching = self.apart(self.merged(lines, shapes))
-        self.touch = touching
         return lines, self.others + [line.box for line in touching]
+
+    def is_inside(self, box) -> bool:
+        h, w = self.grey.shape
+        return box[0] >= 0 and box[1] <= w and box[2] >= 0 and box[3] <= h
 
     @staticmethod
     def follows(a: Letter, b: Letter) -> bool:
