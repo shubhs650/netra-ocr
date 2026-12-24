@@ -38,7 +38,7 @@ units, Greek letters, and technical signs such as ° ± µ Ø.
 | Real lines of old print | 160,000 | Internet Archive scans of 900 English books printed until 1928, and of 73 books in seven other languages, with Project Gutenberg's proofread text |
 | Lines of modern print | 147,000 | 1,294 PDFs first published in 2026 under open licences, drawn and damaged by our programs. Their text comes from the PDF itself |
 | Pages for the line finder | 9,500 made, 4,929 real | Made by our generator, or from the same PDFs |
-| Documents for the structure | 2,749 | 749 of the same PDFs, where the paper's text in XML or the PDF's own tags say what is a heading, a paragraph, a list or a table, and 2,000 that `train/make_documents.py` prints with the papers' text in other layouts, such as reports, laws and pages with three columns |
+| Documents for the structure | 3,549 | 749 of the same PDFs, where the paper's text in XML or the PDF's own tags say what is a heading, a paragraph, a list or a table, and 2,800 that `train/make_documents.py` prints with the papers' text in other layouts, such as reports, laws, pages with three columns and tables with dots between labels and numbers |
 
 Every source is in [DATA_LICENSES.md](../DATA_LICENSES.md). A tenth of the books, PDFs and fonts is only for
 tests. No page of a public benchmark was used for training, nor for choosing between models or
@@ -69,36 +69,37 @@ distance on modern print (OmniDocBench) and 3.7% wrong characters on old print (
 had 0.045 and 3.5%.
 
 Structure, on documents that training never saw. A unit counts if it has exactly its lines and its kind,
-so one line too many makes it wrong. "Papers" are 550 pages with their text in XML. "Made" are 606 pages
+so one line too many makes it wrong. "Papers" are 550 pages with their text in XML. "Made" are 868 pages
 that we printed in layouts that papers don't have, such as reports, notices, letters and laws, nearly
 half of them with scan damage. Lines whose true kind isn't known are left out.
 
 | | Papers | Made |
 | --- | ---: | ---: |
-| Lines whose kind is right | 95.8% | 97.0% |
-| Whole headings found, and right among those found | 92%, 87% | 95%, 94% |
-| Whole paragraphs, likewise | 78%, 75% | 85%, 88% |
-| Whole list items, likewise | 88%, 87% | 80%, 82% |
-| Whole tables, likewise | 69%, 53% | 84%, 73% |
+| Lines whose kind is right | 96.2% | 96.6% |
+| Whole headings found, and right among those found | 92%, 86% | 93%, 92% |
+| Whole paragraphs, likewise | 78%, 76% | 85%, 80% |
+| Whole list items, likewise | 88%, 87% | 78%, 83% |
+| Whole tables, likewise | 69%, 61% | 80%, 69% |
 
-A table still comes out in two pieces at times, or with its caption or a note inside. Tables with dots
-between label and number, as in the Federal Register, mostly come out in pieces or as pictures, and lists
-of authors are sometimes taken for tables. The next results are about the cells alone, so there the table
+A third of the made pages have tables with dots between label and number, as the Federal Register prints
+them. With the trees of v0.2, these mostly came out line by line, in pieces or as pictures, and 65% of all
+tables on made pages came out whole. A table still comes out in two pieces at times, or with its caption or
+a note inside, and lists of authors are sometimes taken for tables. The next results are about the cells alone, so there the table
 reader is given the lines of each true table.
 
 | | Papers | Made |
 | --- | ---: | ---: |
-| Tables | 66 | 166 |
-| Pairs of cells beside or below each other | F 0.943 | F 0.980 |
-| Tables without any mistake in their rows, columns and wide cells | 55% | 89% |
+| Tables | 66 | 274 |
+| Pairs of cells beside or below each other | F 0.943 | F 0.976 |
+| Tables without any mistake in their rows, columns and wide cells | 56% | 85% |
 
-In tagged PDFs from governments and arXiv, 66 to 74% of the lines have the kind that the tags say, but
+In tagged PDFs from governments and arXiv, 65 to 76% of the lines have the kind that the tags say, but
 these tags are often wrong.
 
 ## Known limits
 
 - In tables without lines, a cell over several rows comes out as several cells. Of the tables in papers,
-  45% have a mistake somewhere in their rows, columns or wide cells. The most common one is that two
+  44% have a mistake somewhere in their rows, columns or wide cells. The most common one is that two
   rows of numbers become one where the text beside them has two lines.
 - Lines with only a number, a letter or a short word have more errors than whole lines: about 6% of
   their characters on our test PDFs, for each reader alone.
