@@ -7,7 +7,7 @@
 //!     pipe [FOLDER]     also writes one sample in each format into the folder
 
 use netra::output::{Format, Output};
-use netra::page::{GreyPage, Kind, Line, PageText, Word};
+use netra::page::{GreyPage, Line, PageText, Word};
 use netra::read::complete;
 use netra::serve::{Reader, Stop, Totals, serve};
 use std::sync::atomic::{AtomicUsize, Ordering};
