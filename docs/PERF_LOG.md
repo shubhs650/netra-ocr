@@ -337,3 +337,16 @@ turns:
 
 Text error on 60 made pages went from 2.03% to 1.51%, and on 100 others, two of which nobody could
 read, from 5.36% to 5.28%.
+
+## 2026-12-24: cut lines that run on into the next column (machine A)
+
+Before is commit 379f662. The step "order" on a page of the Federal Register with three columns and
+212 lines, best of 3 rounds of 15 runs: 0.50 → 0.38 ms, so no slower. The error on the 60 made pages
+and the 95 scans is the same as before.
+
+| Pages of real PDFs | Breaks in the reading order |
+| --- | --- |
+| 146 to tune with | 1,149 → 1,109 |
+| 125 others | 1,341 → 1,330 |
+
+Most of what is left is in tables and charts, or where a PDF's own order is another one.

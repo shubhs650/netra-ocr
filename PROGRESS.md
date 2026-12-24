@@ -35,6 +35,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M3 | Bit-stable output | Yes: 482 results are the same bits from Python and both compilers, and 400 odd pages give the same text from both compilers and in repeated runs |
 | M3 | Text error within 0.1 points of the PyTorch pipeline | Yes: 1.51% and 1.51% on 60 made pages, many of them badly damaged, with the same text in 3,940 of 3,964 lines (`train/read_pages.py`, 8-bit weights of commit fce212a) |
 | M3 | Errors on real scans (no gate) | 0.39% of characters on 95 pages of old books that no training uses, median page 0.17%. At most 0.9% of the text is missed, and most of that is text that isn't on the page (`train/read_scans.py --page 1`) |
+| M3 | Errors on real modern pages (no gate) | 0.84% of characters on 125 pages of journals, the Federal Register and government reports, with 0.53% missed (`train/read_pdfs.py --first 2`). Some of these errors are in the PDFs' own text, where they use fonts of signs. Most of what is missed are single dashes in cells of tables |
 | M4 | No crash on 1,000 malformed inputs | Yes: 3,000 damaged page streams, and 1,000 damaged PDFs |
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up |
@@ -53,7 +54,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - **M2:** `train/netra/graph.py` describes a model once and gives both its PyTorch module and its
   weights file. `train/netra/models.py` has draft models of the planned size to start from.
 - **M3:** with new weights, run `train/read_pages.py --name test` to compare the engine with
-  PyTorch and `train/read_scans.py` for real scans, and check `SURE`, `LEAST_CERTAIN`, `DOUBTFUL` and the language model's weight again.
+  PyTorch and `train/read_scans.py` and `train/read_pdfs.py` for real pages, and check `SURE`, `LEAST_CERTAIN`, `DOUBTFUL` and the language model's weight again.
   `bench/run.sh page MODELS IMAGE.pgm` shows a page's text or the time of each step.
 - **M4:** measure scaling on a machine with more cores, and speed on scans from a scanner.
 - **New weights:** train in `f32`, then run `train/quantize.py` to put 8-bit ones in `models/`. It
@@ -66,6 +67,8 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 
 ## Known problems
 
+- The reader drops the last letter or two before a row of dots that leads to a page number.
+- In a table whose cells have several lines, each line is read across the whole row.
 - A page with text in two directions is read in one of them. If they are about equal, a tiny change
   decides which, as on pages 14 and 15 of the paper in `docs/PERF_LOG.md`.
 - `tools/rattle-build.sh`, and so `ocr`, makes a program that no proof covers, and that takes

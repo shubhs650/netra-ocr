@@ -132,6 +132,26 @@ def maps():
         yield f"order {show_order(p.order(boxes))}"
 
 
+def joined_lines(boxes, n):
+    """The same boxes, but some run on into the next one of their row. And where their words are."""
+    joined, words = [], []
+    for k, box in enumerate(boxes):
+        some, x = [], box.x0
+        for j in range(100):
+            if x >= box.x1:
+                break
+            some.append((x, min(x + 10 + int(mix(k * 100 + j, n) % 40), box.x1)))
+            x = some[-1][1] + 3 + int(mix(k * 100 + j, n + 1) % 3)
+        last = joined[-1] if joined else box
+        if box.x0 > last.x1 and abs(box.y - last.y) < 4 and mix(k, n + 7) % 6 == 0:
+            joined[-1] = p.Box(last.x0, box.x1, last.y, last.height)
+            words[-1] += some
+        else:
+            joined.append(box)
+            words.append(some)
+    return joined, words
+
+
 def layouts():
     """Zones of columns, tables, lists and running heads, with lines missing, short or moved."""
     for n in range(150):
@@ -166,6 +186,8 @@ def layouts():
         blocks = p.order(boxes)
         assert sorted(i for block in blocks for row in block for i in row) == [*range(len(boxes))]
         yield f"layout {n} {show_order(blocks)}"
+        joined, words = joined_lines(boxes, n)
+        yield f"pieces {' '.join(f'{i},{a},{b}' for i, a, b in p.split_lines(joined, words))}"
 
 
 CHARSET = " abcdefghij°µ"
