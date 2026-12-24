@@ -37,7 +37,12 @@ pub struct Packed {
 
 impl Packed {
     /// `weight(o, i)` is what output `o` takes of input `i`.
-    pub fn new(k: usize, cout: usize, weight: impl Fn(usize, usize) -> f32, bias: &[f32]) -> Packed {
+    pub fn new(
+        k: usize,
+        cout: usize,
+        weight: impl Fn(usize, usize) -> f32,
+        bias: &[f32],
+    ) -> Packed {
         let kb = blocks(k);
         let count = cout.div_ceil(PANEL);
         let mut panels = vec![[[zero(); 2]; LANES]; count * kb];

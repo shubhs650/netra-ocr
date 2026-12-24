@@ -7,6 +7,7 @@ use crate::act::Act;
 use crate::gemm::{Packed, Runs, RunsMut};
 use crate::shape::Window;
 use crate::tensor::{LANES, Tensor, V, blocks, spread, zero};
+use std::ops::Range;
 
 /// Memory that the kernels reuse from call to call.
 #[derive(Default)]
@@ -75,10 +76,17 @@ impl Conv {
         Conv { window, packed: Packed::new(k, cout, weight, bias) }
     }
 
-    pub fn run(&self, x: &Tensor, act: Act, out: &mut Tensor, scratch: &mut Scratch) {
+    pub fn run(
+        &self,
+        x: &Tensor,
+        act: Act,
+        rows: Range<usize>,
+        out: &mut Tensor,
+        scratch: &mut Scratch,
+    ) {
         let w = &self.window;
         if w.is_one_by_one() {
-            for y in 0..out.h {
+            for y in rows {
                 let runs = Runs { data: x.row(y), stride: x.stride, first: x.margin };
                 self.packed.run(runs, x.w, act, &mut output(out, y, 0));
             }
@@ -88,7 +96,7 @@ impl Conv {
         scratch.grow_zeros(x.nb * x.stride);
         let tile = self.packed.tile_rows();
         let stride = scratch.grow_windows(self.packed.input_blocks(), tile);
-        for y in 0..out.h {
+        for y in rows {
             let mut first = 0;
             while first < out.w {
                 let n = tile.min(out.w - first);
@@ -102,7 +110,9 @@ impl Conv {
                             if w.sw == 1 {
                                 window.copy_from_slice(&from[start..start + n]);
                             } else {
-                                for (o, &v) in window.iter_mut().zip(from[start..].iter().step_by(w.sw)) {
+                                for (o, &v) in
+                                    window.iter_mut().zip(from[start..].iter().step_by(w.sw))
+                                {
                                     *o = v;
                                 }
                             }

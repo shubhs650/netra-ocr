@@ -4,7 +4,7 @@
 //! and run it, but never panic, since a panic ends the process.
 
 use netra::crc::Crc;
-use netra::net::{Net, Workspace};
+use netra::net::{Net, Order, Workspace};
 use netra::tensor::Plane;
 use netra::weights::File;
 
@@ -116,7 +116,10 @@ fn attempt(bytes: &[u8], work: &mut Workspace, counts: &mut Counts) {
     if !matches!(cost, Ok(cost) if cost < 100_000_000) {
         return;
     }
-    if net.run(&Plane::new(h, w), work).is_ok() {
-        counts.ran += 1;
+    for order in [Order::Layers, Order::Strips] {
+        work.order = order;
+        if net.run(&Plane::new(h, w), work).is_ok() {
+            counts.ran += 1;
+        }
     }
 }

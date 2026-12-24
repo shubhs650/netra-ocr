@@ -25,7 +25,12 @@ let scores = net.run(&image, &mut work)?;
 
 - There is no batch dimension. A worker runs one image at a time, at that image's own size.
 - A workspace keeps its memory, so once it has seen the largest image, runs allocate nothing.
-- The planner gives each layer's result a slot, and reuses the slot after its last reader.
+- There are two orders, which give the same bits, and `Order::Auto` picks one by the image's
+  size. Layer by layer suits a text line. The planner gives each result a slot, and reuses the
+  slot after its last reader. For a page, the strip order makes 8 rows of the first layer, then
+  what each later layer can make of them, and so on down the page. A result then keeps only the
+  rows that a later layer still needs, in a ring, so the data stays in the second-level cache.
+- A global mean needs its whole input, so a model with one can't save much by strips.
 - `net.run` returns an `Err` for an image that doesn't fit the model. It doesn't panic.
 - Set `work.is_timed` to collect the time of each layer. `bench/network.rs` prints it.
 

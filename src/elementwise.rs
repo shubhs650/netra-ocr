@@ -4,9 +4,10 @@
 
 use crate::act::Act;
 use crate::tensor::{LANES, Tensor, V, zero};
+use std::ops::Range;
 
-pub fn add(a: &Tensor, b: &Tensor, act: Act, out: &mut Tensor) {
-    for y in 0..out.h {
+pub fn add(a: &Tensor, b: &Tensor, act: Act, rows: Range<usize>, out: &mut Tensor) {
+    for y in rows {
         for block in 0..out.nb {
             let (a, b) = (a.run(y, block), b.run(y, block));
             for ((o, &a), &b) in out.run_mut(y, block).iter_mut().zip(a).zip(b) {
@@ -17,9 +18,9 @@ pub fn add(a: &Tensor, b: &Tensor, act: Act, out: &mut Tensor) {
 }
 
 /// Multiplies each pixel of `a` by the pixel of `b` in the same place, or by its only pixel.
-pub fn mul(a: &Tensor, b: &Tensor, act: Act, out: &mut Tensor) {
+pub fn mul(a: &Tensor, b: &Tensor, act: Act, rows: Range<usize>, out: &mut Tensor) {
     let is_single = b.h == 1 && b.w == 1;
-    for y in 0..out.h {
+    for y in rows {
         for block in 0..out.nb {
             let a = a.run(y, block);
             let to = out.run_mut(y, block);
@@ -38,8 +39,8 @@ pub fn mul(a: &Tensor, b: &Tensor, act: Act, out: &mut Tensor) {
 }
 
 /// Puts the channels of `b` after those of `a`.
-pub fn concat(a: &Tensor, b: &Tensor, act: Act, out: &mut Tensor) {
-    for y in 0..out.h {
+pub fn concat(a: &Tensor, b: &Tensor, act: Act, rows: Range<usize>, out: &mut Tensor) {
+    for y in rows {
         for block in 0..out.nb {
             let to = out.run_mut(y, block);
             if block < a.nb {

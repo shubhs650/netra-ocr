@@ -14,3 +14,4 @@ One line of reasoning each, newest last.
 | 2026-12-24 | A separate kernel for the first layer | Without gathering windows for the matrix kernel, it takes 3.5 ms a page and not 4.7 |
 | 2026-12-24 | Fixtures with PyTorch's results are in the repository (under 1 MB) | Tests need neither Python nor PyTorch |
 | 2026-12-24 | Weights are checked with CRC-32 | Python has it built in; it guards against damage, not against an attacker |
+| 2026-12-24 | Large images run in strips of 8 first-layer rows, not layer by layer | The draft line finder went from 35 to 27 ms and from 50 to 10.5 MB, and scales better over cores; strips of 4 or 16 rows were as fast |

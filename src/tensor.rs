@@ -54,6 +54,8 @@ pub struct Tensor {
     pub margin: usize,
     /// Vectors from one block of a row to the next.
     pub stride: usize,
+    /// Rows in memory. If they are fewer than `h`, each new row takes the place of the oldest.
+    kept: usize,
     data: Vec<V>,
 }
 
@@ -79,10 +81,16 @@ impl Tensor {
     /// Takes a new shape and keeps the memory. The pixels then hold old values, which the caller
     /// has to overwrite, but the margins are zeros.
     pub fn reshape(&mut self, h: usize, w: usize, c: usize, margin: usize) {
+        self.reshape_ring(h, w, c, margin, h);
+    }
+
+    /// The same with memory for only `kept` rows. Row `y` is then valid until row `y + kept` is
+    /// written.
+    pub fn reshape_ring(&mut self, h: usize, w: usize, c: usize, margin: usize, kept: usize) {
         let (nb, stride) = (blocks(c), spread(w + 2 * margin));
         (self.h, self.w, self.c, self.nb) = (h, w, c, nb);
-        (self.margin, self.stride) = (margin, stride);
-        let needed = h * nb * stride;
+        (self.margin, self.stride, self.kept) = (margin, stride, kept);
+        let needed = kept * nb * stride;
         if self.data.len() < needed {
             self.data.resize(needed, zero());
         }
@@ -94,29 +102,36 @@ impl Tensor {
         }
     }
 
+    /// Where row `y` starts.
+    #[inline]
+    fn start(&self, y: usize) -> usize {
+        let place = if self.kept == self.h { y } else { y % self.kept };
+        place * self.nb * self.stride
+    }
+
     /// All blocks of a row, `stride` apart. Pixel `x` of a block is at `margin + x`.
     #[inline]
     pub fn row(&self, y: usize) -> &[V] {
-        let len = self.nb * self.stride;
-        &self.data[y * len..(y + 1) * len]
+        let start = self.start(y);
+        &self.data[start..start + self.nb * self.stride]
     }
 
     #[inline]
     pub fn row_mut(&mut self, y: usize) -> &mut [V] {
-        let len = self.nb * self.stride;
-        &mut self.data[y * len..(y + 1) * len]
+        let (start, len) = (self.start(y), self.nb * self.stride);
+        &mut self.data[start..start + len]
     }
 
     /// The pixels of one block of a row, without margins.
     #[inline]
     pub fn run(&self, y: usize, block: usize) -> &[V] {
-        let start = (y * self.nb + block) * self.stride + self.margin;
+        let start = self.start(y) + block * self.stride + self.margin;
         &self.data[start..start + self.w]
     }
 
     #[inline]
     pub fn run_mut(&mut self, y: usize, block: usize) -> &mut [V] {
-        let start = (y * self.nb + block) * self.stride + self.margin;
+        let start = self.start(y) + block * self.stride + self.margin;
         &mut self.data[start..start + self.w]
     }
 

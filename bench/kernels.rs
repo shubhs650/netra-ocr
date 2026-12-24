@@ -26,7 +26,9 @@ fn main() {
         None => 1,
     };
     println!("threads: {}", threads);
-    for (k, cout, n) in [(128, 16, 6), (128, 32, 24), (64, 64, 400), (128, 128, 400), (256, 256, 128)] {
+    for (k, cout, n) in
+        [(128, 16, 6), (128, 32, 24), (64, 64, 400), (128, 128, 400), (256, 256, 128)]
+    {
         let name = format!("matrix {}x{}, {} rows", k, cout, n);
         measure(&name, threads, || matrix(k, cout, n));
     }
