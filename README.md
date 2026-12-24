@@ -34,6 +34,7 @@ netra-ocr-0.1-x86_64-linux/ocr file.pdf
 | --- | --- |
 | `--format body` | Plain text without running heads, footers and page numbers, and with words in one piece that a line's end splits |
 | `--format json` or `--format hocr` | Gives each word with its place and confidence |
+| `--format pdf --output new.pdf` | Makes the PDF searchable: the same file with invisible text in its place |
 | `--cores 4` | Uses this many cores. Without it, all of them |
 | `--pages 1-3,7` or `--pages 5-` | Reads only these pages |
 | `--ocr-all` | Reads the image of every page, even if the PDF has the page's text |

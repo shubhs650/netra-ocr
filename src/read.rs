@@ -692,7 +692,8 @@ fn line(
     times: usize,
     limits: [i32; 2],
 ) -> Line {
-    let mut line = Line { block, ..Line::default() };
+    let direction = [place.ux as f32, place.uy as f32];
+    let mut line = Line { block, direction, ..Line::default() };
     let mut sum = 0.0;
     for span in &reading.words[words] {
         let text = text_of(reading, span);

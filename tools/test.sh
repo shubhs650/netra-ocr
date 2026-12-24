@@ -12,8 +12,8 @@ if grep -rIi "netra[-_]bench" train; then
   exit 1
 fi
 tools/setup.sh
-mkdir -p build/tests
-tests=(parity malformed pipe reading odd_pages jpeg)
+mkdir -p build/tests/searchable
+tests=(parity malformed pipe reading odd_pages jpeg deflate pdf)
 declare -A builds
 arguments() {
   case $1 in
@@ -21,6 +21,8 @@ arguments() {
     reading) echo tests/fixtures/reading.txt ;;
     odd_pages) echo tests/fixtures/models ;;
     jpeg) echo tests/fixtures/jpeg ;;
+    deflate) ;;
+    pdf) echo build/tests/searchable ;;
     *) echo tests/fixtures/*.ntr ;;
   esac
 }
@@ -77,8 +79,9 @@ xml.dom.minidom.parse("build/tests/sample.hocr")'
   if python3 -c 'import pypdfium2_raw' 2>/dev/null; then
     python3 tests/scans.py
     python3 tests/text_layers.py
+    python3 tests/searchable.py build/tests/searchable
   else
-    echo "SKIPPED tests/scans.py and tests/text_layers.py, which need pypdfium2"
+    echo "SKIPPED tests/scans.py, text_layers.py and searchable.py, which need pypdfium2"
   fi
 fi
 echo "all tests passed"
