@@ -1,0 +1,290 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `numbers::round`'s code gives the formula.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.int8.crate.proofs.Floats use Fits, bits_of, fits_in_lane
+from Rattle.int8.crate.proofs.Lanes use joined_high, joined_low
+from Rattle.int8.crate.proofs.Limits use limited, limited_vector, vector_limited
+from Rattle.int8.crate.proofs.Steps use decide
+from Rattle.int8.crate.proofs.Table use get_or-table, is_table, length-table, table
+from Rattle.int8.specs use AreNumbers, ArePlaces, MOST, ZERO, float_at, number
+from Rattle.int8.specs.Rounding use body, code, finish, rows as rows_label
+from RattleAssembly.Body use
+    Argument, Implements, array, float32, passed, shared, shared_slice, unique_slice, unsigned
+from RattleAssembly.Calls use Entry, Passed, registers_at, saved
+from RattleAssembly.Proofs.Filling use IsFilled, fills, unfilled
+from RattleAssembly.Proofs.Lanes use lane-first, lane-joined, lane-lane
+from RattleAssembly.Proofs.Running use Contents, From, Job, begin, job, run, within
+from RattleAssembly.State use
+    Registers, joined, lane, r8, r9, rcx, rdi, rdx, rsi, size32, size8
+from RattleAssembly.Wide use lane_of_two
+from RattleIeee.Float use Float
+from native.Bool use ltb
+from native.List use get_or, length
+from native.Nat use mod-eq_of_lt
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Another way to write how many are filled.
+pub counted : {a b : ℕ} {before after elements : ℕ → ℕ}
+    → a ≡ b
+    → IsFilled a before after elements
+    → IsFilled b before after elements
+counted {before = before} {after = after} {elements = elements} same filled =
+    subst (λ n. IsFilled n before after elements) same filled
+
+mod _ (out : List ℕ) (x : List (List Float)) (step : List Float) (places : List ℕ)
+    (whole : length x % 8 ≡ 0)
+    (room : length out ≡ 8 * length x)
+    (are_places : ArePlaces places)
+    (fit_x : (r k : ℕ) → r < length x → k < 8 → Fits (float_at (get_or x r []) k))
+    (fit_step : (k : ℕ) → k < 8 → Fits (float_at step k)) where
+  abbrev count : ℕ
+  count = length x / 8
+
+  abbrev arguments : List Argument
+  arguments = [ unique_slice (unsigned size8) out, shared_slice (array float32 8) x,
+      shared (array float32 8) step, shared (array (unsigned size8) 64) places ]
+
+  abbrev made : ℕ → ℕ
+  made i = number (float_at (get_or x (i / 8) []) (i % 8)) (float_at step (i % 8))
+
+  abbrev all : List ℕ
+  all = table (length out) made
+
+  abbrev call : List Passed
+  call = passed arguments (all, tt)
+
+  made_small : (i : ℕ) → made i < 256
+  unfolding number
+  made_small i = omega
+
+  abbrev limited_at : ℕ → ℕ
+  limited_at i =
+      bits_of (limited (float_at (get_or x (i / 8) []) (i % 8)) (float_at step (i % 8)))
+
+  abbrev given : ℕ → ℕ
+  given i = bits_of (float_at (get_or x (i / 8) []) (i % 8))
+
+  -- Two rows, from number `first` on.
+  two_rows : (first k : ℕ) {xs steps zeros mosts : ℕ}
+      → first % 16 ≡ 0
+      → first + k < 8 * length x
+      → k < 16
+      → lane size32 k xs ≡ given (first + k) % 2 ^ 32
+      → ((k : ℕ) → k < 16 → lane size32 k steps ≡ bits_of (float_at step (k % 8)))
+      → ((k : ℕ) → k < 16 → lane size32 k zeros ≡ bits_of ZERO)
+      → ((k : ℕ) → k < 16 → lane size32 k mosts ≡ bits_of MOST)
+      → lane size32 k (limited_vector 16 xs steps zeros mosts) ≡ limited_at (first + k)
+  two_rows first k is_first is_in has_k xs_are steps_are zeros_are mosts_are =
+      let i : ℕ = first + k in
+      let fit = fit_x (i / 8) (i % 8) omega omega in
+      let place : k % 8 ≡ i % 8 = omega in
+      vector_limited _ _ fit (fit_step (i % 8) omega) 16 k has_k
+        (xs_are ∙ mod-eq_of_lt (fits_in_lane _ fit))
+        (steps_are k has_k ∙ ap (λ k. bits_of (float_at step k)) place)
+        (zeros_are k has_k) (mosts_are k has_k)
+
+  -- The lowest bytes of four rows.
+  mod _ (first : ℕ) {low high : ℕ} {spots : ℕ}
+      (lows : (k : ℕ) → k < 16 → lane size32 k low ≡ limited_at (first + k))
+      (highs : (k : ℕ) → k < 16 → lane size32 k high ≡ limited_at (first + 16 + k))
+      (spots_are : (k : ℕ) → k < 32 → lane size8 k spots ≡ 4 * k) where
+    abbrev four_rows : ℕ
+    four_rows = joined size8 64 λ k. lane_of_two size8 (lane size8 k spots % 128) low high
+
+    lowest : (v k : ℕ) → lane size8 (4 * k) v ≡ lane size32 k v % 256
+    lowest v k =
+        let same : 4 * k + 0 ≡ 4 * k = omega in
+        sym (lane-lane size8 size32 4 0 k v refl omega ∙ ap (λ n. lane size8 n v) same)
+        ∙ lane-first size8 0 _ omega
+
+    low_part : (k : ℕ) → k < 16 → lane_of_two size8 (4 * k) low high % 256 ≡ made (first + k)
+    unfolding number
+    low_part k has_k =
+        let is_low : ltb (4 * k) 64 ≡ true = grind_qf in
+        rw (is_low, lowest low k, lows k has_k) omega
+
+    high_part : (k : ℕ)
+        → 16 ≤ k
+        → k < 32
+        → lane_of_two size8 (4 * k) low high % 256 ≡ made (first + k)
+    unfolding number
+    high_part k is_high has_k =
+        let is_past : ltb (4 * k) 64 ≡ false = grind_qf in
+        let place : 4 * k - 64 ≡ 4 * (k - 16) = omega in
+        let whole : first + 16 + (k - 16) ≡ first + k = omega in
+        rw (is_past, place, lowest high (k - 16), highs (k - 16) omega, whole) omega
+
+    in_place : (k : ℕ) → k < 32 → lane size8 k four_rows ≡ made (first + k)
+    unfolding number
+    in_place k has_k =
+        let spot : lane size8 k spots % 128 ≡ 4 * k = rw (spots_are k has_k) omega in
+        let cases : (k < 16) ⊎ (16 ≤ k) = omega in
+        lane-joined size8 k 64 _ omega
+        ∙ rw spot
+          (elim cases [
+            | inl is_low ↦ low_part k is_low
+            | inr is_high ↦ high_part k omega omega
+          ])
+
+  final_is : (i : ℕ) → i < length out → made i ≡ get_or all i 0
+  final_is i is_in = sym (get_or-table 0 (length out) made i is_in)
+
+  mod _ (entry : Entry) (bounds : (entry.general rdi + length out < 2 ^ 64)
+      × (entry.general rdx + 32 * length x < 2 ^ 64)
+      × (entry.general r8 + 32 < 2 ^ 64)
+      × (entry.general r9 + 64 < 2 ^ 64)) where
+    abbrev this : Job
+    this = job code call none entry
+
+    -- It holds after `b` blocks of eight rows.
+    record Progress (b : ℕ) (s : Registers) (c : Contents) : Type 0 where
+      kept : saved s ≡ saved (registers_at entry)
+      registers :
+          (s.general rdi ≡ entry.general rdi + 64 * b)
+          × (s.general rsi ≡ entry.general rdi + length out)
+          × (s.general rdx ≡ entry.general rdx + 256 * b)
+          × (b ≤ count)
+      steps : (k : ℕ) → k < 16 → lane size32 k (s.vector 12) ≡ bits_of (float_at step (k % 8))
+      zeros : (k : ℕ) → k < 16 → lane size32 k (s.vector 13) ≡ bits_of ZERO
+      mosts : (k : ℕ) → k < 16 → lane size32 k (s.vector 14) ≡ bits_of MOST
+      spots : (k : ℕ) → k < 32 → lane size8 k (s.vector 15) ≡ 4 * k
+      has_source : (j : ℕ) → c 1 j ≡ given j
+      filled : IsFilled (64 * b) (λ j. get_or out j 0) made (c 0)
+
+    by_finish : (b : ℕ) (s : Registers) (c : Contents)
+        → b ≡ count
+        → Progress b s c
+        → From this finish s c
+    by_finish b s c is_all now =
+        let every : 64 * b ≡ length out = omega in
+        run (now.kept, tt, (λ i is_in. now.filled.below i omega ∙ final_is i is_in, tt))
+
+    by_rows : (left b : ℕ) (s : Registers) (c : Contents)
+        → count < b + left
+        → b < count
+        → Progress b s c
+        → From this rows_label s c
+    by_rows zero b s c enough more now = absurd omega
+    by_rows (suc left) b s c enough more now =
+        let registers = now.registers in
+        let rounded = λ (h : ℕ).
+          limited_vector 16 (joined size32 16 λ k. c 1 (64 * b + 16 * h + k)) (s.vector 12)
+            (s.vector 13) (s.vector 14) in
+        let two = λ (h k : ℕ) (has_h : h < 4) (has_k : k < 16).
+          let first : ℕ = 64 * b + 16 * h in
+          two_rows first k {xs = joined size32 16 λ k. c 1 (first + k)} omega omega has_k
+            (lane-joined size32 k 16 _ has_k ∙ ap (λ n. n % 2 ^ 32) (now.has_source (first + k)))
+            now.steps now.zeros now.mosts in
+        run (
+          within 1 (64 * b + 16 * 0) omega (
+          within 1 (64 * b + 16 * 1) omega (
+          within 1 (64 * b + 16 * 2) omega (
+          within 1 (64 * b + 16 * 3) omega (
+          within 0 (64 * b) omega (
+          within 0 (64 * b + 32) omega (
+          let four = λ (h first : ℕ) (has_h : h < 2) (is : first ≡ 64 * b + 32 * h)
+                (k : ℕ) (has_k : k < 32).
+            let low : (k : ℕ) → k < 16 → lane size32 k (rounded (2 * h)) ≡ limited_at (first + k) =
+              λ k has_k.
+                let place : 64 * b + 16 * (2 * h) + k ≡ first + k = omega in
+                two (2 * h) k omega has_k ∙ ap limited_at place in
+            let high : (k : ℕ)
+                → k < 16
+                → lane size32 k (rounded (2 * h + 1)) ≡ limited_at (first + 16 + k) =
+              λ k has_k.
+                let place : 64 * b + 16 * (2 * h + 1) + k ≡ first + 16 + k = omega in
+                two (2 * h + 1) k omega has_k ∙ ap limited_at place in
+            in_place first low high now.spots k has_k in
+          let full : 64 * b + 32 + 32 ≡ 64 * suc b = omega in
+          let chunks = fills (fills now.filled (four 0 (64 * b) omega omega))
+            (four 1 (64 * b + 32) omega omega) in
+          let filled = counted full chunks in
+          let after : Progress (suc b) _ _ = record {
+            kept = now.kept;
+            registers = omega;
+            steps = now.steps;
+            zeros = now.zeros;
+            mosts = now.mosts;
+            spots = now.spots;
+            has_source = now.has_source;
+            filled = filled;
+          } in
+          decide refl
+            (λ is_more.
+              let again : suc b < count = grind_qf in
+              by_rows left (suc b) _ _ omega again after)
+            (λ is_done. let all : suc b ≡ count = grind_qf in by_finish (suc b) _ _ all after)
+          )))))))
+
+  -- ---- What the code starts with
+
+  step_lane : (k : ℕ)
+      → k < 16
+      → lane size32 k
+          ((joined size32 8 λ k. bits_of (float_at step (0 + k))) % 2 ^ 256
+            + 2 ^ 256 * ((joined size32 8 λ k. bits_of (float_at step (0 + k))) % 2 ^ 256))
+        ≡ bits_of (float_at step (k % 8))
+  step_lane k has_k =
+      let one : (k : ℕ)
+          → k < 8
+          → lane size32 k (joined size32 8 λ k. bits_of (float_at step (0 + k)))
+            ≡ bits_of (float_at step k) =
+        λ k has_k.
+          let same : 0 + k ≡ k = omega in
+          lane-joined size32 k 8 _ has_k
+          ∙ rw same (mod-eq_of_lt (fits_in_lane _ (fit_step k has_k))) in
+      let cases : (k < 8) ⊎ (8 ≤ k) = omega in
+      elim cases [
+        | inl is_low ↦
+            let same : k % 8 ≡ k = omega in rw same (joined_low k is_low _ _ ∙ one k is_low)
+        | inr is_high ↦
+            let same : k % 8 ≡ k - 8 = omega in
+            let back : 8 + (k - 8) ≡ k = omega in
+            rw same
+              (ap (λ k. lane size32 k _) (sym back)
+                ∙ joined_high (k - 8) omega _ _
+                ∙ one (k - 8) omega)
+      ]
+
+  pub implements : Implements body arguments none λ _ left. AreNumbers x step left.0
+  implements = record {
+    result = tt;
+    left = (all, tt);
+    is_valid =
+        (tt, ((length-table _ made, λ i is_in. rw (← final_is i is_in) (made_small i)), tt));
+    is_allowed = λ i is_in. sym (final_is i omega);
+    is_only = λ _ others fit each.
+        let same = is_table 0 (length out) made others.0 fit.1.0.0 λ i is_in. each i omega in
+        (refl, λ i. (same i, tt));
+    computes = begin omega λ entry known.
+        let passes = known.passes in
+        let bounds : (entry.general rdi + length out < 2 ^ 64)
+            × (entry.general rdx + 32 * length x < 2 ^ 64)
+            × (entry.general r8 + 32 < 2 ^ 64)
+            × (entry.general r9 + 64 < 2 ^ 64) = omega in
+          within 2 0 omega (within 3 0 omega (
+            let start : Progress entry bounds 0 _ _ = record {
+              kept = refl;
+              registers = omega;
+              steps = step_lane;
+              zeros = λ k has_k. lane-joined size32 k 16 _ has_k;
+              mosts = λ k has_k. lane-joined size32 k 16 _ has_k;
+              spots = λ k has_k.
+                let same : 0 + k ≡ k = omega in
+                lane-joined size8 k 64 _ omega ∙ rw (same, are_places k has_k) omega;
+              has_source = λ _. refl;
+              filled = unfilled;
+            } in
+            decide refl
+              (λ is_done.
+                let none : 0 ≡ count = grind_qf in
+                by_finish entry bounds 0 _ _ none start)
+              (λ is_more. let more : 0 < count = grind_qf in
+                by_rows entry bounds (suc count) 0 _ _ omega more start)));
+  }

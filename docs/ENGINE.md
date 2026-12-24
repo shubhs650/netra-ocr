@@ -68,30 +68,36 @@ block for all pixels, then its second, and so on. Three rules follow:
 ## Layers with 8-bit weights
 
 Most layers that mix channels have 8-bit weights, and everything between them stays in `f32`.
-`quant.rs` turns a tile of inputs into bytes, multiplies, and scales the exact sums back, so no
-other layer knows about it. [WEIGHTS_FORMAT.md](WEIGHTS_FORMAT.md) has the formula. A layer runs this
-way if its weights in the file are i8, and `train/quantize.py` decides which are.
+`quant.rs` turns a tile of inputs into bytes, and a kernel multiplies them, scales the exact sums
+back and stores them as `f32`, so no other layer knows about it.
+[WEIGHTS_FORMAT.md](WEIGHTS_FORMAT.md) has the formula. A layer runs this way if its weights in the
+file are i8, and `train/quantize.py` decides which are.
 
-Two kernels give the same sums. A build with proofs has the one in `int8/`. Any other build has the
-one in `pairs.rs`, which multiplies in 16 bits and is only a little faster than `f32`. So one weights
-file serves both builds, and they give the same text.
+Two kernels give the same results. A build with proofs has the one in `int8/`. Any other build has
+the one in `pairs.rs`, which multiplies in 16 bits and is only a little faster than `f32`. So one
+weights file serves both builds, and they give the same text.
 
 ## The int8 kernels and their proof
 
 `int8/` is a crate of its own, in full Rattle. Its machine code multiplies 6 rows of unsigned 8-bit
-inputs by signed 8-bit weights, and a proof says that every sum equals the plain formula. It has two
-kernels, whose interface differs only in how many outputs they give at once:
+inputs by signed 8-bit weights, then scales the sums, adds another image and stores the result. A
+proof says that every output equals the plain formula, bit for bit, also for infinities and NaNs. It
+has two kernels, whose interface differs only in how many outputs they give at once:
 
 | Kernel | `OUTPUTS` | Runs on | G multiply-adds/s on one core |
 | --- | --- | --- | --- |
-| `int8::Panel` | 16 | Any CPU with AVX2 | 95 to 112 |
-| `int8::wide::Panel` | 32 | CPUs with AVX-512 VNNI | 309 to 367 |
+| `int8::Panel` | 16 | Any CPU with AVX2 | 91 to 114 |
+| `int8::wide::Panel` | 32 | CPUs with AVX-512 VNNI | 261 to 370 |
+
+For the second kind of CPU, `int8::numbers::Rounder` also turns the `f32` inputs into bytes, with the
+same kind of proof. For AVX2, plain Rattle in `quant.rs` does that as fast.
 
 | File | What it does |
 | --- | --- |
 | `int8/src/lib.rt`, `wide.rt` | `Panel`, which checks weights once, and the kernel's contract with its slow reference |
+| `int8/src/numbers.rt` | The same for `Rounder` |
 | `int8/specs/Lib.antt` | The formula, and what the kernels ask for. Read this to see what is proved. |
-| `int8/specs/Kernel.antt`, `Wide.antt` | The machine code |
+| `int8/specs/Kernel.antt`, `Wide.antt`, `Rounding.antt` | The machine code |
 | `int8/proofs/` | The proof. The compiler checks it, so nobody has to read it to trust it. |
 | `int8/check/` | A program that compares a kernel with the formula again, and measures its speed |
 
@@ -104,17 +110,22 @@ tools/prove.sh bench      # the same for two benchmarks, as only a proved build 
 
 ```rust
 let panel = Panel::new(weights)?;            // None if a weight is beyond 64 either way
-panel.multiply(&x[8 * pixel..], stride, &mut sums);
+panel.fill(&x[8 * pixel..], stride, &scales, &least, other, out);
 ```
 
 - Input `8 * b + i` of row `r` is at `stride * b + 8 * r + i`. This is a tensor's row with bytes in
   place of `f32`, where the kernel's rows are pixels and `stride` is 8 times the tensor's.
 - Weight `i` of output `o` is at `4 * OUTPUTS * (i / 4) + 4 * o + i % 4`. Pad the inputs with weights
   of 0 to a multiple of 8.
-- The sum of row `r` and output `o` is at `OUTPUTS * r + o`. Sums are plain sums of products in 32
-  bits, and scaling them is up to the caller.
-- With fewer than 6 rows left, move the last tile back over rows that are done, or let it read the
-  margin and ignore those sums.
+- Output `8 * b + k` of row `r` goes to lane `k` of `out[b][r]`, which is a tensor's layout. It is
+  `at_least(least[1], at_least(least[0], sum * scale + bias) + other)`, with the scales of all outputs
+  in `scales` and then their biases. The first product and sum are rounded once, together.
+- `at_least(least, x)` is `x` if `x > least`, and otherwise `least`, also if `x` is a NaN. A ReLU has 0
+  for it, and no activation has minus infinity. Any other activation runs in plain code afterwards.
+- `other` is the image to add. If there is none, give rows of -0.0, since adding 0.0 would turn a -0.0
+  into 0.0.
+- With fewer than 6 rows left, `quant.rs` moves the last tile back over rows that are done. If that
+  isn't possible, it lets the kernel write to 6 rows of its own and copies what it needs.
 - **The machine code runs only in a proved build.** Any other build runs the reference, which is
   about fifty times slower. So `src/` uses this crate only under `#[cfg(feature = "int8")]`, and
   `wide` under `#[cfg(feature = "wide")]`. Only `tools/prove.sh` turns these on.
@@ -123,6 +134,17 @@ panel.multiply(&x[8 * pixel..], stride, &mut sums);
 
 What the proofs don't cover: a panic, how long anything takes, and how good the text is. Code in
 `src/` has no contracts, so for it "proved" means that it can't read or write out of bounds.
+
+### Changing a kernel
+
+1. Try the machine code in C first, for the speed of the whole layer.
+2. Change the formula in `specs/Lib.antt`, the contract and the reference in `src/`, and then the
+   code in `specs/`.
+3. Repair the proof with `tools/prove.sh dev`. `proofs/Ending.antt` has what both kernels share: the
+   steps after the sum, for any number of outputs. `Floats.antt` and `Limits.antt` have the steps on
+   floats, `Upto.antt` and `Reference.antt` the loops of the slow reference.
+4. Plant a few mistakes in a copy of the machine code, such as a wrong register, offset or order, and
+   see that the trial refuses each. An accepted proof of too weak a contract says little.
 
 ## Rules for code here
 
@@ -154,6 +176,13 @@ Things in Rattle that differ from `rustc` and have cost us time:
   the sums need. A slice for each tap, as in `stem.rs`, avoids that.
 - `simd_swizzle!` of one vector is one or a few instructions. With two vectors it may go lane by lane.
 - `chunks_exact` divides, which counts in a function that runs for a few hundred cycles.
+- Code with 512-bit vectors slows 256-bit code that runs just before or after it, since the CPU then
+  closes one of its units. So `quant.rs` calls `Rounder` only for 128 pixels or more after a
+  depthwise layer. Measure such a change on whole layers, not on the kernel alone.
+- A vector that is copied to the stack in two halves and then loaded whole stalls. Pass a reference to
+  where it already is.
+- A closure that captures a local by reference makes the loop load it again each time. Write `move`.
+- `*out = rows.map(Number::from)` compiles better than a loop over both with `zip`.
 - `rattle build` says "is simplified only in part" when it gives up on optimizing a large
   function. Move the hot loop into its own `#[inline(never)]` function.
 

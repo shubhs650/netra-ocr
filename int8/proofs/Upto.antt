@@ -1,0 +1,29 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What holds while a reference makes its rows.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.int8.specs use GivesEight, float_at, given_at
+from RattleIeee.Float use Float
+from RattleIntegers.Integer use ℤ
+from native.List use get_or, length
+from std.List use List, []
+from std.Path use ◌≡◌
+
+mod _ (outputs : ℕ) (x : List ℕ) (stride : ℕ) (w : List ℤ) (scales least : List Float) where
+  -- The first `lanes` lanes of block `b` of a row are done.
+  abbrev pub LanesUpto : (row b : ℕ) (other : List Float) (lanes : ℕ) (eight : List Float) → Type 0
+  LanesUpto row b other lanes eight =
+      (length eight ≡ 8)
+      × (lanes ≤ 8)
+      × ((k : ℕ)
+          → k < lanes
+          → float_at eight k ≡ given_at outputs x stride w scales least row b other k)
+
+  -- The first `rows` rows of block `b` are done.
+  abbrev pub RowsUpto : (rows b : ℕ) (other out : List (List Float)) → Type 0
+  RowsUpto rows b other out =
+      (length out ≡ 6)
+      × ((r : ℕ)
+          → r < rows
+          → GivesEight outputs x stride w scales least r b (get_or other r []) (get_or out r []))

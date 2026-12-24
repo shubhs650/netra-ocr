@@ -1,0 +1,261 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What becomes of a sum, by the reference and by the instructions.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.int8.crate.proofs.Numbers use word
+from Rattle.int8.specs use at_least, finished
+from RattleAssembly.Body use IsFloat
+from RattleAssembly.Floats use
+    OnFloats, from_integer, fused, greatest, of_float, on_floats, roles132, sum, value
+from RattleAssembly.Operands use invert, is_negative, width32
+from RattleAssembly.Proofs.Floats use StandsFor, result-value
+from RattleAssembly.Proofs.Lanes use lane-joined
+from RattleAssembly.State use joined, lane, size32
+from RattleAssembly.Vector use float_lanes
+from RattleIeee.Arithmetic use add, mul, mul_add
+from RattleIeee.Bits use to_bits
+from RattleIeee.Compare use lt
+from RattleIeee.Convert use of_int
+from RattleIeee.Float use Float, Format, binary32, canonicalize, fin, inf, nan
+from RattleIntegers.Integer use magnitude, negsuc, pos, ℤ
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, of_bits-to_bits, to_bits-lt, to_bits-of_bits
+from RattleSep.Proofs.Ieee.Class use fits
+from RattleSep.Proofs.Ieee.Fits use add-fits, mul_add-fits, of_int-fits
+from RattleTriples.Tests use T
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- `at_least` doesn't show which NaN it was given.
+pub same_least : (least a b : Float)
+    → canonicalize a ≡ canonicalize b
+    → at_least least a ≡ at_least least b
+same_least (nan _ _ _) _ _ _ = refl
+same_least (inf _) (nan _ _ _) (nan _ _ _) _ = refl
+same_least (fin _ _ _) (nan _ _ _) (nan _ _ _) _ = refl
+same_least l (nan _ _ _) (inf _) same = absurd (cc only same)
+same_least l (nan _ _ _) (fin _ _ _) same = absurd (cc only same)
+same_least l (inf _) (nan _ _ _) same = absurd (cc only same)
+same_least l (fin _ _ _) (nan _ _ _) same = absurd (cc only same)
+same_least l (inf _) (inf _) same = ap (at_least l) same
+same_least l (inf _) (fin _ _ _) same = ap (at_least l) same
+same_least l (fin _ _ _) (inf _) same = ap (at_least l) same
+same_least l (fin _ _ _) (fin _ _ _) same = ap (at_least l) same
+
+pub forgets_twice : (x : Float) → canonicalize (canonicalize x) ≡ canonicalize x
+forgets_twice (nan _ _ _) = refl
+forgets_twice (inf _) = refl
+forgets_twice (fin _ _ _) = refl
+
+add_forgets : (f : Format) (x y : Float) → add f (canonicalize x) (canonicalize y) ≡ add f x y
+add_forgets f (nan _ _ _) y = refl
+add_forgets f (inf _) (nan _ _ _) = refl
+add_forgets f (inf _) (inf _) = refl
+add_forgets f (inf _) (fin _ _ _) = refl
+add_forgets f (fin _ _ _) (nan _ _ _) = refl
+add_forgets f (fin _ _ _) (inf _) = refl
+add_forgets f (fin _ _ _) (fin _ _ _) = refl
+
+term_forgets : (f : Format) (x z : Float) → add f x (canonicalize z) ≡ add f x z
+term_forgets f x z =
+    sym (add_forgets f x (canonicalize z))
+    ∙ ap (add f (canonicalize x)) (forgets_twice z)
+    ∙ add_forgets f x z
+
+of_infinite : (f : Format) (s : Bool) (y : Float)
+    → mul f (inf s) (canonicalize y) ≡ mul f (inf s) y
+of_infinite f s (nan _ _ _) = refl
+of_infinite f s (inf _) = refl
+of_infinite f s (fin _ _ _) = refl
+
+pub product_forgets : (f : Format) (x y z : Float)
+    → mul_add f x (canonicalize y) (canonicalize z) ≡ mul_add f x y z
+product_forgets f (nan _ _ _) y z = refl
+product_forgets f (inf s) y z =
+    term_forgets f (mul f (inf s) (canonicalize y)) z ∙ ap (λ x. add f x z) (of_infinite f s y)
+product_forgets f (fin _ _ _) (nan _ _ _) z = refl
+product_forgets f (fin s m e) (inf t) z = term_forgets f (mul f (fin s m e) (inf t)) z
+product_forgets f (fin _ _ _) (fin _ _ _) (nan _ _ _) = refl
+product_forgets f (fin _ _ _) (fin _ _ _) (inf _) = refl
+product_forgets f (fin _ _ _) (fin _ _ _) (fin _ _ _) = refl
+
+-- The two steps of the reference, where `scaled` and `total` may be any NaN.
+pub in_steps : (whole : ℤ) (scale bias least other last : Float) {scaled total : Float}
+    → canonicalize scaled
+      ≡ mul_add binary32 (of_int binary32 whole) (canonicalize scale) (canonicalize bias)
+    → canonicalize total
+      ≡ add binary32 (canonicalize (at_least least scaled)) (canonicalize other)
+    → at_least last total ≡ finished whole scale bias least other last
+unfolding finished
+in_steps whole scale bias least other last {scaled = scaled} {total = total} is_scaled is_total =
+    let product = mul_add binary32 (of_int binary32 whole) scale bias in
+    let same : at_least least scaled ≡ at_least least product =
+      same_least least scaled product
+        (sym (forgets_twice scaled)
+          ∙ ap canonicalize (is_scaled ∙ product_forgets binary32 _ scale bias)) in
+    let whole : canonicalize total ≡ add binary32 (at_least least product) other =
+      is_total ∙ add_forgets binary32 _ other ∙ ap (λ x. add binary32 x other) same in
+    same_least last total _ (sym (forgets_twice total) ∙ ap canonicalize whole)
+
+-- ---- The instructions, on the bits of one lane
+
+abbrev pub bits_of : Float → ℕ
+bits_of = to_bits binary32
+
+abbrev pub Fits : Float → Type 0
+Fits x = T (fits binary32 x)
+
+pub fits_in_lane : (x : Float) → Fits x → bits_of x < 2 ^ 32
+fits_in_lane x fit = to_bits-lt binary32 x fit
+
+pub is_float : (x : Float) → Fits x → IsFloat binary32 size32 x
+is_float x fit = (to_bits-lt binary32 x fit, of_bits-to_bits binary32 x fit)
+
+pub given_fits : (x : Float) → IsFloat binary32 size32 x → Fits x
+given_fits x valid = subst (λ x. Fits x) valid.1 (of_bits-fits binary32 (bits_of x))
+
+pub least_fits : (least x : Float) → Fits least → Fits x → Fits (at_least least x)
+least_fits least x fit_least fit = either (lt least x)
+  where
+    either : (b : Bool) → Fits (cond b x least)
+    either true = fit
+    either false = fit_least
+
+pub finished-fits : (whole : ℤ) (scale bias least other last : Float)
+    → Fits last
+    → Fits (finished whole scale bias least other last)
+unfolding finished
+finished-fits whole scale bias least other last fit =
+    least_fits last _ fit (add-fits binary32 _ other)
+
+-- `vmaxps` gives its second operand if the first is a NaN.
+pub greater : (n : ℕ) (least x : Float)
+    → StandsFor width32 n x
+    → Fits least
+    → on_floats greatest width32 0 n (bits_of least) ≡ bits_of (at_least least x)
+greater n least x stands fit =
+    let v = value width32 n in
+    let back : bits_of v ≡ n = to_bits-of_bits binary32 n stands.0 in
+    rw (← same_least least v x stands.1, of_bits-to_bits binary32 least fit)
+      (picked (lt least v) back)
+  where
+    picked : {v : Float} (b : Bool)
+        → bits_of v ≡ n
+        → cond b n (bits_of least) ≡ bits_of (cond b v least)
+    picked true back = sym back
+    picked false _ = refl
+
+-- A number in two's complement is read back.
+signed_back : (a : ℤ)
+    → magnitude a < 2 ^ 31
+    → cond (is_negative size32 (word a)) (negsuc (invert size32 (word a))) (pos (word a)) ≡ a
+signed_back (pos n) small = grind_qf
+signed_back (negsuc n) small = grind_qf
+
+abbrev pub each_lane : OnFloats → (lanes old a b : ℕ) → ℕ
+each_lane o lanes old a b = joined size32 lanes (float_lanes o width32 old a b)
+
+-- The vector that the instructions leave.
+abbrev pub finished_vector : (lanes sums scales biases leasts others lasts : ℕ) → ℕ
+finished_vector lanes sums scales biases leasts others lasts =
+    let floats = joined size32 lanes λ k. of_float from_integer width32 (lane size32 k sums) in
+    let scaled = each_lane (fused false false roles132) lanes floats biases scales in
+    let plain = each_lane greatest lanes scaled scaled leasts in
+    let total = each_lane sum lanes plain plain others in
+    each_lane greatest lanes total total lasts
+
+-- One lane through all the instructions: from a sum's bits to the bits of what becomes of it.
+mod _ (whole : ℤ) (scale bias least other last : Float) (small : magnitude whole < 2 ^ 31)
+    (fit_scale : Fits scale) (fit_bias : Fits bias) (fit_least : Fits least)
+    (fit_other : Fits other) (fit_last : Fits last) where
+  abbrev float : ℕ
+  float = of_float from_integer width32 (word whole)
+
+  abbrev scaled : ℕ
+  scaled = on_floats (fused false false roles132) width32 float (bits_of bias) (bits_of scale)
+
+  abbrev plain : ℕ
+  plain = on_floats greatest width32 0 scaled (bits_of least)
+
+  abbrev total : ℕ
+  total = on_floats sum width32 0 plain (bits_of other)
+
+  float_is : float ≡ bits_of (of_int binary32 whole)
+  float_is = ap (λ a. bits_of (of_int binary32 a)) (signed_back whole small)
+
+  as_float : value width32 float ≡ of_int binary32 whole
+  as_float =
+      ap (value width32) float_is ∙ of_bits-to_bits binary32 _ (of_int-fits binary32 whole)
+
+  abbrev product : Float
+  product = mul_add binary32 (of_int binary32 whole) scale bias
+
+  scaled_stands : StandsFor width32 scaled product
+  scaled_stands =
+      let same :
+        mul_add binary32 (value width32 float) (value width32 (bits_of scale))
+          (value width32 (bits_of bias))
+        ≡ product =
+        λ i. mul_add binary32 (as_float i) (of_bits-to_bits binary32 scale fit_scale i)
+            (of_bits-to_bits binary32 bias fit_bias i) in
+      let fits = mul_add-fits binary32 _ scale bias in
+      rw same (result-value width32 _ product (is_float product fits))
+
+  plain_is : plain ≡ bits_of (at_least least product)
+  plain_is = greater scaled least product scaled_stands fit_least
+
+  total_stands : StandsFor width32 total (add binary32 (at_least least product) other)
+  total_stands =
+      let before = at_least least product in
+      let same :
+        add binary32 (value width32 plain) (value width32 (bits_of other))
+        ≡ add binary32 before other =
+        λ i. add binary32
+            ((ap (value width32) plain_is
+                ∙ of_bits-to_bits binary32 before
+                    (least_fits least product fit_least (mul_add-fits binary32 _ scale bias))) i)
+            (of_bits-to_bits binary32 other fit_other i) in
+      rw same (result-value width32 _ _ (is_float _ (add-fits binary32 before other)))
+
+  pub lane_finished :
+      on_floats greatest width32 0 total (bits_of last)
+      ≡ bits_of (finished whole scale bias least other last)
+  unfolding finished
+  lane_finished = greater total last _ total_stands fit_last
+
+  float_small : float < 2 ^ 32
+  float_small = rw float_is (fits_in_lane _ (of_int-fits binary32 whole))
+
+  plain_small : plain < 2 ^ 32
+  plain_small =
+      rw plain_is
+        (fits_in_lane _ (least_fits least product fit_least (mul_add-fits binary32 _ scale bias)))
+
+  -- The same for a lane of whole vectors.
+  mod _ (lanes k : ℕ) (has_k : k < lanes) {sums scales biases leasts others lasts : ℕ}
+      (sum_is : lane size32 k sums ≡ word whole)
+      (scale_is : lane size32 k scales ≡ bits_of scale)
+      (bias_is : lane size32 k biases ≡ bits_of bias)
+      (least_is : lane size32 k leasts ≡ bits_of least)
+      (other_is : lane size32 k others ≡ bits_of other)
+      (last_is : lane size32 k lasts ≡ bits_of last) where
+    into : (f : ℕ → ℕ) {n : ℕ} → f k ≡ n → n < 2 ^ 32 → lane size32 k (joined size32 lanes f) ≡ n
+    into f is small = lane-joined size32 k lanes f has_k ∙ rw is (mod-eq_of_lt small)
+
+    pub vector_finished :
+        lane size32 k (finished_vector lanes sums scales biases leasts others lasts)
+        ≡ bits_of (finished whole scale bias least other last)
+    vector_finished =
+        let at_float = into _ (ap (of_float from_integer width32) sum_is) float_small in
+        let at_scaled =
+          into _
+            (λ i.
+              on_floats (fused false false roles132) width32 (at_float i) (bias_is i) (scale_is i))
+            scaled_stands.0 in
+        let at_plain =
+          into _ (λ i. on_floats greatest width32 0 (at_scaled i) (least_is i)) plain_small in
+        let at_total =
+          into _ (λ i. on_floats sum width32 0 (at_plain i) (other_is i)) total_stands.0 in
+        into _ ((λ i. on_floats greatest width32 0 (at_total i) (last_is i)) ∙ lane_finished)
+          (fits_in_lane _ (finished-fits whole scale bias least other last fit_last))

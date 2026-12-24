@@ -4,37 +4,79 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 mod Numbers
 mod Dot
+mod Upto
 mod Reference
 mod Table
+mod Wide
 mod Lanes
 mod Steps
+mod Floats
+mod Ending
 mod Kernel
-mod Wide
+mod Limits
+mod Rounding
+
 pub mod WideGoals
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 pub from WideGoals use
-    wide-add_products-asm-by_hand,
-    wide-add_products-loop-slot-preserved,
+    wide-fill-asm-by_hand,
+    wide-eight-loop-k-preserved,
+    wide-fill-loop-row-preserved,
     wide-one_sum-loop-i-init,
     wide-one_sum-loop-i-preserved,
     wide-one_sum-overflow_add-sum
 
 from Kernel use implements
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
-from Rattle.int8.specs use IsWithin, dot
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌
+from Rattle.int8.specs use IsWithin, MOST, at_most, dot, finished, float_at, number
 use Rattle.int8.crate.assembly as assembly
 use Rattle.int8.crate.needs as needs
 from RattleIntegers.Integer use pos
 from RattleIntegers.Proofs.Integer use integers
-from Reference use all_bytes, all_small, found, one_more, stays_small
-from native.List use get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, length-set
+from Ending use rows_fit
+from Floats use Fits, given_fits, in_steps
+from Limits use number_in_steps
+from Rounding use implements as round-implements
+from Steps use each
+from RattleIeee.Arithmetic use add, mul_add
+from RattleIeee.Bits use to_bits
+from RattleIeee.Float use binary32, canonical_nan, canonicalize
+from Reference use
+    all_bytes, all_small, found, next_lane, next_row, one_more, set_next, stays_small
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-set
+from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use refl, subst, ◌∙◌, ◌≡◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub add_products-asm-by_hand {𝓁} : assembly.add_products {𝓁}
-add_products-asm-by_hand _ sums x stride w valid asked =
-    implements sums.old x.now stride w.now asked.whole (all_bytes x.now valid.1.0.1)
-      (all_small w.now asked.small_weights) asked.in_reach asked.short
+pub fill-asm-by_hand {𝓁} : assembly.fill {𝓁}
+fill-asm-by_hand _ out0 out1 x stride w scales least other0 other1 valid asked =
+    let inputs = valid.1.1 in
+    let floats = inputs.1.1.1 in
+    let images = floats.1.1 in
+    let whole = asked.whole in
+    let given = [ other0.now, other1.now ] in
+    implements
+      (record {
+        x = x.now;
+        stride = stride;
+        w = w.now;
+        scales = scales.now;
+        least = least.now;
+        others = λ b. get_or given b [];
+        whole = whole;
+        few = omega asked.short;
+        in_reach = asked.in_reach;
+        are_bytes = all_bytes x.now inputs.0.1;
+        are_small = all_small w.now asked.small_weights;
+        fit_scale = λ i is_in. given_fits _ (floats.0.1 i is_in);
+        fit_least = λ i is_in. given_fits _ (floats.1.0.1 i is_in);
+        fit_other = λ b r k has_b has_r has_k.
+            each 2
+              (λ b. (r k : ℕ) → r < 6 → k < 8 → Fits (float_at (get_or (get_or given b []) r []) k))
+              (rows_fit _ images.0, (rows_fit _ images.1.0, tt)) b omega r k has_r has_k;
+      })
+      (λ b. get_or [ out0.old, out1.old ] b [])
 
 pub one_sum-loop-i-init {𝓁} : needs.one_sum-loop-i-init-goal {𝓁}
 unfolding dot
@@ -62,21 +104,99 @@ one_sum-loop-i-preserved known =
         (one_more 16 a.x.now a.w.now a.stride a.row a.output known.loop-i.i known.element-x.is
           known.element-w.is known.loop-i.sum known.loop-i.invariant.1))
 
-pub add_products-loop-slot-preserved {𝓁} : needs.add_products-loop-slot-preserved-goal {𝓁}
-add_products-loop-slot-preserved known =
-    let now = known.loop-slot.invariant in
-    let slot = known.loop-slot.slot in
-    let all = known.loop-slot.sums in
-    let inside : slot < length all = omega (known.loop-slot-test.is, now.1) in
-    let next = known.slot.is in
-    (refl, length-set all slot _ ∙ now.1, λ i is_done.
-      let cases : (slot ≡ i) ⊎ (i < slot) = omega in
-      elim cases [
-        | inl here ↦
-            rw (← here)
-              (get_or-set_same all slot _ (pos 0) inside ∙ known.one_sum-sums.ensures.value)
-        | inr below ↦ get_or-set-ne all slot i _ (pos 0) (λ same. omega) ∙ now.2 i below
-      ])
+pub eight-loop-k-preserved {𝓁} : needs.eight-loop-k-preserved-goal {𝓁}
+eight-loop-k-preserved known =
+    let a = known.args in
+    next_lane 16 a.x.now a.stride a.w.now a.scales.now a.least.now a.row a.block a.other.now
+      known.loop-k.eight known.loop-k.k known.o.result known.k.result known.k.is
+      known.loop-k-test.is known.o.is known.one_sum-sum.ensures.value known.element-scales.is
+      known.element-scales-2.is
+      (subst (λ all. get_elem? all known.loop-k.k ≡ some known.element-value.value)
+        known.as_array.ensures.value known.element-value.is)
+      known.finished-eight.ensures.value known.loop-k.invariant
+
+pub fill-loop-row-preserved {𝓁} : needs.fill-loop-row-preserved-goal {𝓁}
+fill-loop-row-preserved known =
+    let a = known.args in
+    let now = known.loop-row.invariant in
+    let row = known.loop-row.row in
+    let test = known.loop-row-test.is in
+    let next = next_row 16 a.x.now a.stride a.w.now a.scales.now a.least.now row _ in
+    (omega (known.row.is, test),
+      (refl, next 0 a.other0.now _ _ _ known.row.is test known.element-other0.is
+        known.eight-out0.ensures.value now.1.1),
+      (refl, next 1 a.other1.now _ _ _ known.row.is test known.element-other1.is
+        known.eight-out1.ensures.value now.2.1))
+
+-- ---- What becomes of a sum
+
+pub finished-returns {𝓁} : needs.finished-returns-goal {𝓁}
+finished-returns known =
+    let a = known.args in
+    let first = found a.least.now 0 canonical_nan known.element-least.is in
+    let last = found a.least.now 1 canonical_nan known.element-least-2.is in
+    let scaled =
+      ap canonicalize known.from_bits.ensures.value ∙ known.to_bits.ensures.value
+      ∙ known.mul_add-product.ensures.value
+      ∙ λ i.
+        mul_add binary32 (known.cast-float.ensures.value i) (known.new.ensures.value i)
+          (known.new-2.ensures.value i) in
+    let total =
+      ap canonicalize known.from_bits-2.ensures.value ∙ known.to_bits-2.ensures.value
+      ∙ known.total.is
+      ∙ λ i.
+        add binary32
+          ((known.new-scaled.ensures.value ∙ ap canonicalize known.at_least.ensures.value) i)
+          (known.new-3.ensures.value i) in
+    known.at_least-2.ensures.value
+    ∙ in_steps a.sum a.scale a.bias known.element-least.value a.other known.element-least-2.value
+        scaled total
+    ∙ λ i. finished a.sum a.scale a.bias (sym first i) a.other (sym last i)
+
+-- ---- Numbers
+
+pub numbers-number-returns {𝓁} : needs.numbers-number-returns-goal {𝓁}
+numbers-number-returns known =
+    let a = known.args in
+    let scaled =
+      ap canonicalize known.from_bits.ensures.value ∙ known.to_bits.ensures.value
+      ∙ known.mul_add-float.ensures.value
+      ∙ λ i.
+        mul_add binary32 (known.new.ensures.value i) (known.new-2.ensures.value i)
+          (known.new-zero.ensures.value i) in
+    let steps =
+      known.at_most-whole.ensures.value
+      ∙ ap (at_most MOST) known.at_least.ensures.value in
+    (λ i. known.to_bits-2.ensures.value i % 256)
+    ∙ (λ i. to_bits binary32 (steps i) % 256)
+    ∙ number_in_steps a.x a.step scaled
+
+pub numbers-round-loop-i-preserved {𝓁} : needs.numbers-round-loop-i-preserved-goal {𝓁}
+numbers-round-loop-i-preserved known =
+    let a = known.args in
+    let now = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let made = λ (j : ℕ).
+      number (float_at (get_or a.x.now (j / 8) []) (j % 8)) (float_at a.step.now (j % 8)) in
+    let row = found a.x.now (i / 8) [] known.element-x.is in
+    let input =
+      ap (λ all. float_at all (i % 8)) (row ∙ sym known.as_array.ensures.value)
+      ∙ found known.as_array.result.now (i % 8) canonical_nan known.element-value.is in
+    let step =
+      ap (λ all. float_at all (i % 8)) (sym known.as_array-2.ensures.value)
+      ∙ found known.as_array-2.result.now (i % 8) canonical_nan known.element-value-2.is in
+    let here = known.number-out.ensures.value ∙ λ t. number (sym input t) (sym step t) in
+    (refl, length-set known.loop-i.out i _ ∙ now.1,
+      set_next {P = λ j it. it ≡ made j} known.loop-i.out 0 _ i _ known.i.is
+        (omega (known.loop-i-test.is, known.len.ensures.value)) now.2 here)
+
+pub numbers-round-asm-by_hand {𝓁} : assembly.numbers-round {𝓁}
+numbers-round-asm-by_hand _ out x step places valid asked =
+    let inputs = valid.1 in
+    let whole = asked.whole in
+    round-implements out.old x.now step.now places.now whole asked.room asked.right
+      (λ r k has_r has_k. given_fits _ ((inputs.0.1 r has_r).1 k has_k))
+      (λ k has_k. given_fits _ (inputs.1.0.1 k has_k))
 
 -- ---- Weights that are checked once
 

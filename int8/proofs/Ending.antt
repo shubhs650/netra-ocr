@@ -1,0 +1,176 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What both kernels do with their sums: from vectors of sums to the rows that they leave.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.int8.crate.proofs.Dot use dot_within
+from Rattle.int8.crate.proofs.Floats use
+    Fits, bits_of, finished-fits, finished_vector, fits_in_lane, given_fits, is_float,
+    vector_finished
+from Rattle.int8.crate.proofs.Numbers use word
+from Rattle.int8.crate.proofs.Table use get_or-table, is_table, length-table, table
+from Rattle.int8.specs use Gives, IsInReach, MOST_INPUTS, dot, float_at, given_at
+from RattleAssembly.Body use IsValid, Kind, array, float32, number_at
+from RattleAssembly.Proofs.Lanes use lane-first, lane-joined
+from RattleAssembly.State use joined, lane, size32
+from RattleIeee.Float use Float, canonical_nan
+from RattleIntegers.Integer use magnitude, pos, ℤ
+from native.List use get_or, length
+from native.Nat use mod-eq_of_lt
+from std.List use List, []
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- Eight channels of six pixels.
+abbrev pub Rows : Kind
+Rows = array (array float32 8) 6
+
+pub rows_fit : (all : List (List Float))
+    → IsValid Rows all
+    → (r k : ℕ)
+    → r < 6
+    → k < 8
+    → Fits (float_at (get_or all r []) k)
+rows_fit all valid r k has_r has_k = given_fits _ ((valid.1 r has_r).1 k has_k)
+
+-- A kernel's arguments, but for the rows that it writes, and what its contract asks of them.
+-- `scales` has the scale of each output and then the biases.
+pub record Asked (outputs : ℕ) : Type 0 where
+  pub x : List ℕ
+  pub stride : ℕ
+  pub w : List ℤ
+  pub scales : List Float
+  pub least : List Float
+  -- The image that is added, by blocks.
+  pub others : ℕ → List (List Float)
+  pub whole : length w % (8 * outputs) ≡ 0
+  pub few : length w / outputs ≤ MOST_INPUTS
+  pub in_reach : IsInReach outputs stride (length w) (length x)
+  pub are_bytes : (i : ℕ) → get_or x i 0 < 256
+  pub are_small : (i : ℕ) → magnitude (get_or w i (pos 0)) ≤ 64
+  pub fit_scale : (i : ℕ) → i < 2 * outputs → Fits (float_at scales i)
+  pub fit_least : (i : ℕ) → i < 2 → Fits (float_at least i)
+  pub fit_other : (b r k : ℕ)
+      → 8 * b < outputs
+      → r < 6
+      → k < 8
+      → Fits (float_at (get_or (others b) r []) k)
+
+mod _ {outputs : ℕ} (it : Asked outputs) where
+  -- The sum of row `r` and output `o`.
+  abbrev pub sum_of : (r o : ℕ) → ℤ
+  sum_of r o = dot outputs it.x it.w it.stride r o (length it.w / outputs)
+
+  small : (r o : ℕ) → magnitude (sum_of r o) < 2 ^ 31
+  small r o =
+      omega (it.few, dot_within outputs it.x it.w it.stride r o it.are_bytes it.are_small
+        (length it.w / outputs))
+
+  -- ---- What is loaded
+
+  abbrev pub floats_at : (lanes first : ℕ) → ℕ
+  floats_at lanes first = joined size32 lanes λ k. bits_of (float_at it.scales (first + k))
+
+  abbrev pub least_of : (lanes i : ℕ) → ℕ
+  least_of lanes i = joined size32 lanes λ _. lane size32 0 (bits_of (float_at it.least i))
+
+  abbrev pub row_of : (b r : ℕ) → ℕ
+  row_of b r = joined size32 8 λ k. number_at Rows (it.others b) (8 * r + k)
+
+  float_lane : (lanes first k i : ℕ)
+      → k < lanes
+      → first + k ≡ i
+      → i < 2 * outputs
+      → lane size32 k (floats_at lanes first) ≡ bits_of (float_at it.scales i)
+  float_lane lanes first k i has_k is has_i =
+      lane-joined size32 k lanes _ has_k
+      ∙ rw is (mod-eq_of_lt (fits_in_lane _ (it.fit_scale i has_i)))
+
+  least_lane : (lanes i k : ℕ)
+      → i < 2
+      → k < lanes
+      → lane size32 k (least_of lanes i) ≡ bits_of (float_at it.least i)
+  least_lane lanes i k has_i has_k =
+      let n = bits_of (float_at it.least i) in
+      omega (lane-joined size32 k lanes (λ _. lane size32 0 n) has_k, lane-first size32 0 n omega,
+        fits_in_lane _ (it.fit_least i has_i))
+
+  pub row_lane : (b r k : ℕ)
+      → 8 * b < outputs
+      → r < 6
+      → k < 8
+      → lane size32 k (row_of b r) ≡ bits_of (float_at (get_or (it.others b) r []) k)
+  row_lane b r k has_b has_r has_k =
+      let row : (8 * r + k) / 8 ≡ r = omega in
+      let place : (8 * r + k) % 8 ≡ k = omega in
+      lane-joined size32 k 8 _ has_k
+      ∙ rw (row, place) (mod-eq_of_lt (fits_in_lane _ (it.fit_other b r k has_b has_r has_k)))
+
+  -- ---- What is stored
+
+  -- Channel `k` of row `r` in block `b` of the outputs.
+  abbrev pub made : (b r k : ℕ) → Float
+  made b r k =
+      given_at outputs it.x it.stride it.w it.scales it.least r b (get_or (it.others b) r []) k
+
+  abbrev pub rows : (b : ℕ) → List (List Float)
+  rows b = table 6 λ r. table 8 (made b r)
+
+  abbrev pub final : (b : ℕ) → ℕ → ℕ
+  final b i = bits_of (made b (i / 8) (i % 8))
+
+  -- Lane `k` of the outputs from `first` on is output `8 * b + j`.
+  pub given_lane : (lanes first k b r j : ℕ) {sums added : ℕ}
+      → first + k ≡ 8 * b + j
+      → 8 * b + j < outputs
+      → k < lanes
+      → r < 6
+      → j < 8
+      → lane size32 k sums ≡ word (sum_of r (first + k))
+      → lane size32 k added ≡ bits_of (float_at (get_or (it.others b) r []) j)
+      → lane size32 k
+          (finished_vector lanes sums (floats_at lanes first) (floats_at lanes (outputs + first))
+            (least_of lanes 0) added (least_of lanes 1))
+        ≡ final b (8 * r + j)
+  given_lane lanes first k b r j same has_o has_k has_r has_j sum_is added_is =
+      let o : ℕ = 8 * b + j in
+      let row : (8 * r + j) / 8 ≡ r = omega in
+      let place : (8 * r + j) % 8 ≡ j = omega in
+      vector_finished _ (float_at it.scales o) (float_at it.scales (outputs + o))
+          (float_at it.least 0) _ (float_at it.least 1) (small r o)
+          (it.fit_scale o omega) (it.fit_scale (outputs + o) omega) (it.fit_least 0 omega)
+          (it.fit_other b r j omega has_r has_j) (it.fit_least 1 omega) lanes k has_k
+          (sum_is ∙ ap (λ o. word (sum_of r o)) same)
+          (float_lane lanes first k o has_k same omega)
+          (float_lane lanes (outputs + first) k (outputs + o) has_k omega omega)
+          (least_lane lanes 0 k omega has_k) added_is (least_lane lanes 1 k omega has_k)
+      ∙ rw (row, place) refl
+
+  -- ---- The contract
+
+  pub row_given : (b i : ℕ) → i < 48 → final b i ≡ number_at Rows (rows b) i
+  row_given b i is_in =
+      rw (get_or-table [] 6 (λ r. table 8 (made b r)) (i / 8) omega,
+          get_or-table canonical_nan 8 (made b (i / 8)) (i % 8) omega)
+        refl
+
+  pub valid_rows : (b : ℕ) → IsValid Rows (rows b)
+  valid_rows b =
+      (length-table 6 _, λ r has_r.
+        rw (get_or-table [] 6 (λ r. table 8 (made b r)) r has_r)
+          (length-table 8 _, λ k has_k.
+            rw (get_or-table canonical_nan 8 (made b r) k has_k)
+              (is_float _ (finished-fits _ _ _ _ _ _ (it.fit_least 1 omega)))))
+
+  pub allowed : (b : ℕ)
+      → Gives outputs it.x it.stride it.w it.scales it.least b (it.others b) (rows b)
+  allowed b r has_r k has_k =
+      ap (λ all. float_at all k) (get_or-table [] 6 (λ r. table 8 (made b r)) r has_r)
+      ∙ get_or-table canonical_nan 8 (made b r) k has_k
+
+  pub only : (b : ℕ) (out : List (List Float))
+      → IsValid Rows out
+      → Gives outputs it.x it.stride it.w it.scales it.least b (it.others b) out
+      → out ≡ rows b
+  only b out valid gives =
+      is_table [] 6 (λ r. table 8 (made b r)) out valid.0 λ r has_r.
+        is_table canonical_nan 8 (made b r) (get_or out r []) (valid.1 r has_r).0 (gives r has_r)

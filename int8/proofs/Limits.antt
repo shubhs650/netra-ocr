@@ -1,0 +1,129 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The number of an input, by the reference and by the instructions.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌, ◌^◌
+from Rattle.int8.crate.proofs.Floats use
+    Fits, bits_of, each_lane, fits_in_lane, forgets_twice, greater, is_float, least_fits,
+    product_forgets, same_least
+from Rattle.int8.specs use MOST, ZERO, at_least, at_most, number
+from RattleAssembly.Floats use fused, greatest, least, on_floats, roles132, value
+from RattleAssembly.Operands use width32
+from RattleAssembly.Proofs.Floats use StandsFor, result-value
+from RattleAssembly.Proofs.Lanes use lane-joined
+from RattleAssembly.State use joined, lane, size32
+from RattleIeee.Arithmetic use mul_add
+from RattleIeee.Bits use to_bits
+from RattleIeee.Compare use lt
+from RattleIeee.Float use Float, Format, binary32, canonicalize, fin, inf, nan
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from RattleSep.Proofs.Ieee.Class use fits
+from RattleSep.Proofs.Ieee.Fits use mul_add-fits
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+first_forgets : (f : Format) (x y z : Float) → mul_add f (canonicalize x) y z ≡ mul_add f x y z
+first_forgets f (nan _ _ _) y z = refl
+first_forgets f (inf _) y z = refl
+first_forgets f (fin _ _ _) y z = refl
+
+-- The step of `number`, where `scaled` may be any NaN.
+pub number_in_steps : (x step : Float) {scaled : Float}
+    → canonicalize scaled
+      ≡ mul_add binary32 (canonicalize x) (canonicalize step) (canonicalize ZERO)
+    → to_bits binary32 (at_most MOST (at_least ZERO scaled)) % 256 ≡ number x step
+unfolding number
+number_in_steps x step {scaled = scaled} is_scaled =
+    let same : at_least ZERO scaled ≡ at_least ZERO (mul_add binary32 x step ZERO) =
+      same_least ZERO scaled _
+        (sym (forgets_twice scaled)
+          ∙ ap canonicalize
+              (is_scaled ∙ first_forgets binary32 x (canonicalize step) (canonicalize ZERO)
+                ∙ product_forgets binary32 x step ZERO)) in
+    λ i. to_bits binary32 (at_most MOST (same i)) % 256
+
+lesser : (most x : Float)
+    → Fits x
+    → Fits most
+    → on_floats least width32 0 (bits_of x) (bits_of most) ≡ bits_of (at_most most x)
+lesser most x fit_x fit =
+    rw (of_bits-to_bits binary32 x fit_x, of_bits-to_bits binary32 most fit) (picked (lt x most))
+  where
+    picked : (b : Bool) → cond b (bits_of x) (bits_of most) ≡ bits_of (cond b x most)
+    picked true = refl
+    picked false = refl
+
+-- ---- The instructions
+
+-- The vector that the instructions leave.
+abbrev pub limited_vector : (lanes xs steps zeros mosts : ℕ) → ℕ
+limited_vector lanes xs steps zeros mosts =
+    let floats = each_lane (fused false false roles132) lanes xs zeros steps in
+    each_lane least lanes (each_lane greatest lanes floats floats zeros)
+      (each_lane greatest lanes floats floats zeros) mosts
+
+abbrev pub limited : (x step : Float) → Float
+limited x step = at_most MOST (at_least ZERO (mul_add binary32 x step ZERO))
+
+mod _ (x step : Float) (fit_x : Fits x) (fit_step : Fits step) where
+  abbrev product : Float
+  product = mul_add binary32 x step ZERO
+
+  abbrev above : Float
+  above = at_least ZERO product
+
+  zero_fits : Fits ZERO
+  unfolding fits
+  zero_fits = tt
+
+  most_fits : Fits MOST
+  unfolding fits
+  most_fits = tt
+
+  abbrev scaled : ℕ
+  scaled = on_floats (fused false false roles132) width32 (bits_of x) (bits_of ZERO) (bits_of step)
+
+  scaled_stands : StandsFor width32 scaled product
+  scaled_stands =
+      let same :
+        mul_add binary32 (value width32 (bits_of x)) (value width32 (bits_of step))
+          (value width32 (bits_of ZERO))
+        ≡ product =
+        λ i. mul_add binary32 (of_bits-to_bits binary32 x fit_x i)
+            (of_bits-to_bits binary32 step fit_step i)
+            (of_bits-to_bits binary32 ZERO zero_fits i) in
+      let fits = mul_add-fits binary32 _ step ZERO in
+      rw same (result-value width32 _ product (is_float product fits))
+
+  above_fits : Fits above
+  above_fits = least_fits ZERO product zero_fits (mul_add-fits binary32 _ step ZERO)
+
+  most_least : (b : Bool) → Fits (cond b above MOST)
+  most_least true = above_fits
+  most_least false = most_fits
+
+  mod _ (lanes k : ℕ) (has_k : k < lanes) {xs steps zeros mosts : ℕ}
+      (x_is : lane size32 k xs ≡ bits_of x)
+      (step_is : lane size32 k steps ≡ bits_of step)
+      (zero_is : lane size32 k zeros ≡ bits_of ZERO)
+      (most_is : lane size32 k mosts ≡ bits_of MOST) where
+    into : (f : ℕ → ℕ) {n : ℕ} → f k ≡ n → n < 2 ^ 32 → lane size32 k (joined size32 lanes f) ≡ n
+    into f is small = lane-joined size32 k lanes f has_k ∙ rw is (mod-eq_of_lt small)
+
+    pub vector_limited :
+        lane size32 k (limited_vector lanes xs steps zeros mosts) ≡ bits_of (limited x step)
+    vector_limited =
+        let at_scaled =
+          into _
+            (λ i. on_floats (fused false false roles132) width32 (x_is i) (zero_is i) (step_is i))
+            scaled_stands.0 in
+        let at_above =
+          into _
+            ((λ i. on_floats greatest width32 0 (at_scaled i) (zero_is i))
+              ∙ greater scaled ZERO product scaled_stands zero_fits)
+            (fits_in_lane _ above_fits) in
+        into _
+          ((λ i. on_floats least width32 0 (at_above i) (most_is i))
+            ∙ lesser MOST above above_fits most_fits)
+          (fits_in_lane _ (most_least (lt above MOST)))

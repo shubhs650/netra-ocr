@@ -2,11 +2,12 @@
 
 -- What the instructions for one row do to one vector of sums.
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.int8.crate.proofs.Numbers use
     extended8, four_products, pair_of_products, two, word, word-add
 from RattleAssembly.Operands use sign_extended
-from RattleAssembly.Proofs.Lanes use joined-lt, lane-first, lane-joined, lane-lane
+from RattleAssembly.Proofs.Lanes use
+    joined-lanes, joined-lt, lane-first, lane-joined, lane-lane, lane-lt
 from RattleAssembly.State use joined, lane, size16, size32, size8
 from RattleAssembly.Vector use byte_products, on_integers, signed_products
 from RattleAssembly.Wide use byte_products as byte_products_of_four
@@ -130,3 +131,36 @@ mod _ (a : ℕ → ℕ) (u : ℕ → ℤ)
   advanced {ones = ones} f are_ones before k has_k =
       lane-joined size32 k 8 _ has_k
       ∙ rw (before k has_k, four_at ones k are_ones has_k) (sym (word-add (f k) (group_of a u k)))
+
+-- ---- Halves of 512 bits
+
+mod _ (k : ℕ) (has_k : k < 8) where
+  pub low_lane : (v : ℕ) → lane size32 k (v % 2 ^ 256) ≡ lane size32 k v
+  low_lane v =
+      let first : v / 2 ^ (32 * 0) % 2 ^ (32 * 8) ≡ v % 2 ^ 256 = omega in
+      ap (lane size32 k) (sym (joined-lanes size32 0 8 v ∙ first))
+      ∙ lane-joined size32 k 8 _ has_k
+      ∙ mod-eq_of_lt (lane-lt size32 (0 + k) v)
+      ∙ ap (λ k. lane size32 k v) (let it : 0 + k ≡ k = omega in it)
+
+  pub high_lane : (v : ℕ) → lane size32 k (v / 2 ^ 256 % 2 ^ 256) ≡ lane size32 (8 + k) v
+  high_lane v =
+      ap (lane size32 k) (sym (joined-lanes size32 8 8 v))
+      ∙ lane-joined size32 k 8 _ has_k
+      ∙ mod-eq_of_lt (lane-lt size32 (8 + k) v)
+
+  -- What `vinsert` gives.
+  pub joined_low :
+      (a b : ℕ) → lane size32 k (a % 2 ^ 256 + 2 ^ 256 * (b % 2 ^ 256)) ≡ lane size32 k a
+  joined_low a b =
+      let v = a % 2 ^ 256 + 2 ^ 256 * (b % 2 ^ 256) in
+      sym (low_lane v) ∙ ap (lane size32 k) (let it : v % 2 ^ 256 ≡ a % 2 ^ 256 = omega in it)
+      ∙ low_lane a
+
+  pub joined_high :
+      (a b : ℕ) → lane size32 (8 + k) (a % 2 ^ 256 + 2 ^ 256 * (b % 2 ^ 256)) ≡ lane size32 k b
+  joined_high a b =
+      let v = a % 2 ^ 256 + 2 ^ 256 * (b % 2 ^ 256) in
+      sym (high_lane v)
+      ∙ ap (lane size32 k) (let it : v / 2 ^ 256 % 2 ^ 256 ≡ b % 2 ^ 256 = omega in it)
+      ∙ low_lane b
