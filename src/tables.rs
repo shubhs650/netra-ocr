@@ -12,8 +12,10 @@
 
 use crate::document::{Cell, Grid};
 use crate::forest::Forest;
+use crate::look::Rule;
 use crate::order::Box;
 use crate::page::PageText;
+use crate::spans::{self, Frame};
 use crate::weights::{Error, File};
 
 const GAP: usize = 22;
@@ -113,7 +115,19 @@ impl Tables {
         for (r, row) in rows.iter().enumerate() {
             cells.extend(row_cells(r, row, r < heads, &bands, &pieces, columns));
         }
-        Some(Grid { rows: rows.len(), columns, cells })
+        let mut grid = Grid { rows: rows.len(), columns, cells };
+        let places: Vec<(f64, f64)> =
+            rows.iter().map(|row| (bands[row[0]].y, bands[row[row.len() - 1]].y)).collect();
+        let frame = Frame {
+            page,
+            left: sheet.left,
+            right: sheet.right,
+            cuts: &cuts,
+            height: sheet.height,
+            rows: &places,
+        };
+        spans::stretch(&mut grid, &frame);
+        Some(grid)
     }
 }
 
@@ -146,6 +160,12 @@ fn row_cells(
             }
         }
     }
+    // The title of a part of the table.
+    if own.iter().flatten().count() == 1 {
+        if let Some(first) = own[0].as_mut().filter(|cell| cell.columns > 1) {
+            first.columns = columns;
+        }
+    }
     // No two cells in one place.
     let mut end = columns;
     for cell in own.iter_mut().rev().flatten() {
@@ -153,6 +173,19 @@ fn row_cells(
         end = cell.column;
     }
     own.into_iter().flatten().collect()
+}
+
+/// Whether a bar that was read as text is a line of the table.
+fn is_drawn(page: &PageText, word: &Word, y: f64, height: f64) -> bool {
+    let near = 0.35 * height;
+    let is_here = |rule: &Rule| {
+        !rule.is_level
+            && word.x0 - near < rule.at
+            && rule.at < word.x1 + near
+            && rule.from < y
+            && y < rule.to
+    };
+    word.text == "|" && page.rules.iter().any(is_here)
 }
 
 fn bands<'a>(page: &'a PageText, inside: &[usize]) -> Vec<Band<'a>> {
@@ -174,6 +207,7 @@ fn bands<'a>(page: &'a PageText, inside: &[usize]) -> Vec<Band<'a>> {
                 text: &word.text,
                 weight: word.style.weight as f64,
             })
+            .filter(|word| !is_drawn(page, word, y, h))
             .collect();
         let (Some(first), Some(last)) = (words.first(), words.last()) else { continue };
         let (from, to) = (first.x0, last.x1 - 0.3 * h);

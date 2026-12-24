@@ -47,6 +47,7 @@ pub mod resample;
 pub mod serve;
 pub mod shape;
 pub mod skew;
+pub mod spans;
 pub mod stem;
 pub mod structure;
 pub mod tables;

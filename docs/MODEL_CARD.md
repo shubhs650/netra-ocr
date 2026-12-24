@@ -9,7 +9,7 @@ programs in `train/`, and their weights are Apache 2.0, like the code.
 | `reader.ntr` | Reads each line, 32 pixels high | 441,000 | 0.52 MB | 84 M for a line of 1,024 pixels |
 | `careful.ntr` | Reads lines again that have a doubtful character | 587,000 | 0.69 MB | 174 M for such a line |
 | `language.nlm` | Helps to choose between texts for doubtful lines | 300,000 strings | 1.15 MB | |
-| `structure.ntr` | Finds headings, paragraphs, lists and tables | 1,000 decision trees | 0.21 MB | |
+| `structure.ntr` | Finds headings, paragraphs, lists and tables | 1,000 decision trees | 0.31 MB | |
 
 The first three are networks of convolutions only, with 8-bit weights in most layers.
 [MODELS.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/MODELS.md) describes how they are
@@ -38,7 +38,7 @@ units, Greek letters, and technical signs such as ° ± µ Ø.
 | Real lines of old print | 160,000 | Internet Archive scans of 900 English books printed until 1928, and of 73 books in seven other languages, with Project Gutenberg's proofread text |
 | Lines of modern print | 147,000 | 1,294 PDFs first published in 2026 under open licences, drawn and damaged by our programs. Their text comes from the PDF itself |
 | Pages for the line finder | 6,000 made, 4,082 real | Made by our generator, or from the same PDFs |
-| Documents for the structure | 1,208 | The same PDFs, where the paper's text in XML or the PDF's own tags say what is a heading, a paragraph, a list or a table |
+| Documents for the structure | 3,228 | 1,228 of the same PDFs, where the paper's text in XML or the PDF's own tags say what is a heading, a paragraph, a list or a table, and 2,000 that `train/make_documents.py` prints with the papers' text in other layouts, such as reports, laws and pages with three columns |
 
 Every source is in [DATA_LICENSES.md](../DATA_LICENSES.md). A tenth of the books, PDFs and fonts is only for
 tests. No page of a public benchmark was used for training, nor for choosing between models or
@@ -67,22 +67,28 @@ usual print. A single page in an odd outline font holds nearly all errors of the
 [BENCHMARK.md](BENCHMARK.md) compares Netra with seven other engines on public pages: 0.045 edit
 distance on modern print (OmniDocBench) and 3.5% wrong characters on old print (BHL).
 
-Structure, on 55,000 lines of documents that training never saw. A unit counts if it has exactly its
-lines and its kind, so one line too many makes it wrong.
+Structure, on documents that training never saw. A unit counts if it has exactly its lines and its kind,
+so one line too many makes it wrong. "Papers" are 550 pages with their text in XML. "Made" are 605 pages
+that we printed in layouts that papers don't have, such as reports, notices, letters and laws, nearly
+half of them with scan damage.
 
-| | Netra |
-| --- | ---: |
-| Lines whose kind is right, in papers with their text in XML | 95.2% |
-| The same in tagged PDFs from governments and arXiv, whose tags are often wrong | 70 to 75% |
-| Whole headings found, and right among those found | 87%, 82% |
-| Whole paragraphs, likewise | 64%, 74% |
-| Whole list items, likewise | 69%, 79% |
-| Pairs of cells beside or below each other, in 77 tables | F 0.935 |
-| Tables without any mistake in their rows and columns | 43% |
+| | Papers | Made |
+| --- | ---: | ---: |
+| Lines whose kind is right | 94.9% | 96.3% |
+| Whole headings found, and right among those found | 90%, 86% | 93%, 94% |
+| Whole paragraphs, likewise | 73%, 75% | 84%, 88% |
+| Whole list items, likewise | 62%, 87% | 76%, 80% |
+| Tables | 67 | 164 |
+| Pairs of cells beside or below each other | F 0.943 | F 0.977 |
+| Tables without any mistake in their rows, columns and wide cells | 49% | 85% |
+
+In tagged PDFs from governments and arXiv, 68 to 78% of the lines have the kind that the tags say, but
+these tags are often wrong.
 
 ## Known limits
 
-- On pages with three narrow columns, such as the Federal Register, headings get lost.
+- In tables without lines, a cell over several rows comes out as several cells. Half of the tables in papers
+  have a mistake somewhere in their rows, columns or wide cells.
 - Lines with only a number, a letter or a short word have more errors than whole lines: about 6% of
   their characters on our test PDFs, for each reader alone.
 - The long s (ſ) of print before 1800 isn't among the characters that the readers know.
