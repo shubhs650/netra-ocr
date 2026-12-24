@@ -8,7 +8,8 @@ has the design and its reasons.
 | `weights.rs` | Reads and checks the [weights file](WEIGHTS_FORMAT.md) |
 | `net.rs` | Checks and packs a model's layers, plans its memory, and runs it |
 | `tensor.rs` | Images of feature channels |
-| `gemm.rs` | The matrix kernel, which does nearly all multiply-adds |
+| `gemm.rs` | The matrix kernel for `f32` weights |
+| `quant.rs`, `pairs.rs` | The same for 8-bit weights, which most layers have, and its kernel for builds without proofs |
 | `conv.rs`, `stem.rs`, `dwconv.rs` | Convolutions: mixing, on the grey input, and one filter per channel |
 | `elementwise.rs`, `resample.rs`, `act.rs` | The other layers, and activations |
 | `reference.rs` | A plain, slow version of every layer, kept as the check on the fast ones |
@@ -51,6 +52,17 @@ block for all pixels, then its second, and so on. Three rules follow:
 - Each run of pixels has margins of zeros, as wide as the layers that read it need.
 - Runs of one row are never a multiple of 4 KiB apart, or they would share cache sets.
 
+## Layers with 8-bit weights
+
+Most layers that mix channels have 8-bit weights, and everything between them stays in `f32`.
+`quant.rs` turns a tile of inputs into bytes, multiplies, and scales the exact sums back, so no
+other layer knows about it. [WEIGHTS_FORMAT.md](WEIGHTS_FORMAT.md) has the formula. A layer runs this
+way if its weights in the file are i8, and `train/quantize.py` decides which are.
+
+Two kernels give the same sums. A build with proofs has the one in `int8/`. Any other build has the
+one in `pairs.rs`, which multiplies in 16 bits and is only a little faster than `f32`. So one weights
+file serves both builds, and they give the same text.
+
 ## The int8 kernel and its proof
 
 `int8/` is a crate of its own, in full Rattle. Its machine code multiplies 6 rows of unsigned 8-bit
@@ -69,6 +81,7 @@ formula.
 tools/prove.sh kernel 4   # proves the kernel, tests it, and measures it on 4 threads
 tools/prove.sh dev        # only rechecks the kernel's proof after an edit, in seconds
 tools/prove.sh engine     # proves the whole engine memory safe, and writes build/netra-proved
+tools/prove.sh bench      # the same for two benchmarks, as only a proved build shows int8's speed
 ```
 
 ```rust
@@ -81,7 +94,7 @@ panel.multiply(&x[8 * pixel..], stride, &mut sums);
 - Weight `i` of output `o` is at `64 * (i / 4) + 4 * o + i % 4`. Pad the inputs with weights of 0 to a
   multiple of 8.
 - The sum of row `r` and output `o` is at `16 * r + o`. Sums are 32-bit integers that start from the
-  biases, and scaling them back to 8 bits is up to the caller.
+  biases, and scaling them is up to the caller.
 - With fewer than 6 rows left, move the last tile back over rows that are done, or let it read the
   margin and ignore those sums.
 - **The machine code runs only in a proved build.** Any other build runs the reference, which is
@@ -103,6 +116,11 @@ What the proofs don't cover: a panic, how long anything takes, and how good the 
 Things in Rattle that differ from `rustc` and have cost us time:
 
 - A macro defined inside a function can't be called from another macro there. Define both outside.
+- `cast()` between vectors of floats and integers goes lane by lane. A plain loop over a slice, with
+  `as`, becomes vector instructions, but only if the loop is over the whole slice. The bits of a
+  vector of floats are free as `from_array(x.to_array().map(|x| x.to_bits()))`.
+- `simd_swizzle!` of one vector is one or a few instructions. With two vectors it may go lane by lane.
+- `chunks_exact` divides, which counts in a function that runs for a few hundred cycles.
 - `rattle build` says "is simplified only in part" when it gives up on optimizing a large
   function. Move the hot loop into its own `#[inline(never)]` function.
 

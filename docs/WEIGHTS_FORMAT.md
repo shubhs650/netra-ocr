@@ -41,7 +41,7 @@ last layer's result is the model's. `0xFFFFFFFF` stands for "none".
 | 7, 8 | Stride down and across, at most 16 |
 | 9 to 12 | Zeros around the image: top, bottom, left, right. Each is less than the kernel. |
 | 13, 14 | Which tensors are its weights and its bias |
-| 15 | Not read |
+| 15 | For a conv with 8-bit weights, which tensor holds its scales. Otherwise not read. |
 
 Only a conv can read value 0. In mul, the second value may be a single pixel, which then scales
 every pixel. Bilinear upsampling places pixels as PyTorch does with `align_corners=False`.
@@ -51,7 +51,7 @@ every pixel. Bilinear upsampling places pixels as PyTorch does with `align_corne
 | Offset | Type | Meaning |
 | --- | --- | --- |
 | 0 | 24 bytes | Name in UTF-8, then zeros |
-| 24 | u32 | Number format: 0 is f32. M6 adds int8. |
+| 24 | u32 | Number format: 0 is f32, 1 is i8 |
 | 28 | u32 | Number of dimensions, at most 4 |
 | 32 | 4 × u32 | Dimensions |
 | 48 | u64 | Offset, which is the first multiple of 64 after the tensor before it |
@@ -60,6 +60,20 @@ every pixel. Bilinear upsampling places pixels as PyTorch does with `align_corne
 A conv's weights are `[outputs, kernel height, kernel width, inputs]`, a depthwise layer's are
 `[channels, kernel height, kernel width]`, and a bias is `[outputs]`. A NaN or an infinity makes
 the file invalid. Batch norms are folded into the weights before export.
+
+## 8-bit layers
+
+A conv that doesn't read the grey input can have i8 weights, each from -64 to 64, and at most 32,768
+of them for each output. Its scales are an f32 tensor `[inputs + outputs]`: first a step for each
+input channel, then a scale for each output. All other layers, and the bias, stay in f32.
+
+```
+number(i) = x(i) * step(i), rounded with halves to even, and from 0 to 255
+output(o) = act(scale(o) * sum over i of weight(o, i) * number(i) + bias(o))
+```
+
+The sum is exact. So the layer's input should have no negative numbers, as after a ReLU.
+`train/quantize.py` makes such a file from one with f32 weights.
 
 ## Texts
 

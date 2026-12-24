@@ -82,13 +82,9 @@ impl Stem {
                     } else {
                         few(lines, padded, w, i, m, weights, bias)
                     };
-                    for (o, sum) in low[i..i + m].iter_mut().zip(&sums) {
-                        *o = act.apply(sum[0]);
-                    }
+                    act.fill(&mut low[i..i + m], |r| sums[r][0]);
                     if let Some(high) = &mut high {
-                        for (o, sum) in high[i..i + m].iter_mut().zip(&sums) {
-                            *o = act.apply(sum[1]);
-                        }
+                        act.fill(&mut high[i..i + m], |r| sums[r][1]);
                     }
                     i += m;
                 }
@@ -110,10 +106,11 @@ fn six<const STEP: usize>(
     bias: &[V; 2],
 ) -> Sums {
     let mut sums = [*bias; ROWS];
-    for (line, weights) in lines.chunks_exact(padded).zip(weights.chunks_exact(kw)) {
-        for (kx, w) in weights.iter().enumerate() {
-            let start = first * STEP + kx;
-            let x = &line[start..start + 5 * STEP + 1];
+    // `chunks_exact` would divide twice, which takes as long as half the products.
+    let (mut line, mut tap) = (first * STEP, 0);
+    while tap < weights.len() {
+        for (kx, w) in weights[tap..tap + kw].iter().enumerate() {
+            let x = &lines[line + kx..line + kx + 5 * STEP + 1];
             let (w0, w1) = (w[0], w[1]);
             add_product(&mut sums[0], x[0], w0, w1);
             add_product(&mut sums[1], x[STEP], w0, w1);
@@ -122,6 +119,8 @@ fn six<const STEP: usize>(
             add_product(&mut sums[4], x[4 * STEP], w0, w1);
             add_product(&mut sums[5], x[5 * STEP], w0, w1);
         }
+        line += padded;
+        tap += kw;
     }
     sums
 }
