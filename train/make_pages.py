@@ -23,7 +23,8 @@ _maker = {}
 
 def finder_scale(page, rng) -> float:
     """About what `pipeline.finder_scale` finds: small print is enlarged, and large print reduced.
-    Here it comes from the true heights, and is as far off as an estimate may be."""
+    Here it comes from the true heights, and is as far off as an estimate may be. A fifth of the
+    pages are further off, as when an image has too few lines for an estimate."""
     from netra.pipeline import BEST_HEIGHT, GOOD_HEIGHTS, MOST_COARSE, MOST_FINE
 
     times = 1.0
@@ -34,15 +35,29 @@ def finder_scale(page, rng) -> float:
             times = min(BEST_HEIGHT / usual, MOST_FINE)
         elif least > GOOD_HEIGHTS[1]:
             times = max(BEST_HEIGHT / least, MOST_COARSE)
+    if rng.random() < 0.2:
+        times *= rng.uniform(0.5, 0.8) if rng.random() < 0.7 else rng.uniform(1.25, 1.7)
     return 2 / (times * rng.uniform(0.8, 1.25))
+
+
+def save(path: Path, page, rng):
+    """What the finder sees of a page, and what it should give for it."""
+    from netra.fastpage import FastPage
+    from netra.targets import targets
+
+    image, frame = FastPage(page.grey).finder_input(scale=finder_scale(page, rng))
+    core, size, counts = targets(image.shape, frame, page.lines, page.ignore)
+    part = path.with_suffix(".part")
+    with open(part, "wb") as f:
+        np.savez_compressed(f, image=np.round(image * 255).astype(np.uint8), core=core,
+                            size=size.astype(np.float16), counts=counts)
+    part.rename(path)
 
 
 def one(job):
     import cv2
 
-    from netra.fastpage import FastPage
     from netra.pagegen import PageMaker
-    from netra.targets import targets
 
     cv2.setNumThreads(1)
     out, name, split, i, level, skew, kind, images = job
@@ -56,13 +71,7 @@ def one(job):
         lines = [{"text": t, **asdict(line)} for t, line in zip(page.texts, page.lines)]
         (out / f"{i:05d}.json").write_text(json.dumps({"dpi": 200, "lines": lines}, ensure_ascii=False))
         return i
-    image, frame = FastPage(page.grey).finder_input(scale=finder_scale(page, maker.rng))
-    core, size, counts = targets(image.shape, frame, page.lines, page.ignore)
-    part = out / f"{i:05d}.part"
-    with open(part, "wb") as f:
-        np.savez_compressed(f, image=np.round(image * 255).astype(np.uint8), core=core,
-                            size=size.astype(np.float16), counts=counts)
-    part.rename(out / f"{i:05d}.npz")
+    save(out / f"{i:05d}.npz", page, maker.rng)
     return i
 
 

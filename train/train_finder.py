@@ -27,14 +27,14 @@ def load(path):
         return f["image"], f["core"], f["size"].astype(np.float32), f["counts"]
 
 
-def crops(folder: Path, seed: int, batch: int, height: int, width: int):
-    """Endless batches of random parts of pages. Each page gives a few of them."""
+def crops(folders: list[Path], seed: int, batch: int, height: int, width: int):
+    """Endless batches of random parts of pages. Each page gives a few of them. The folders give
+    the same number of pages, so those of a small one are used more often."""
     rng = random.Random(seed)
     pool = []
     while True:
-        paths = sorted(folder.glob("*.npz"))
-        rng.shuffle(paths)
-        for path in paths:
+        each = [rng.sample(paths, len(paths)) for paths in (sorted(f.glob("*.npz")) for f in folders)]
+        for path in [p for some in zip(*each) for p in some]:
             page = load(path)
             h, w = page[0].shape
             for _ in range(max(1, round(h * w / (height * width)))):
@@ -78,7 +78,7 @@ def losses(maps, core, size, counts, image):
 class FinderTraining(Training):
     def batches(self):
         a = self.a
-        return ahead(crops(DATA / "pages" / a.data, self.step + 1, a.batch, a.height, a.width))
+        return ahead(crops([DATA / "pages" / d for d in a.data.split(",")], self.step + 1, a.batch, a.height, a.width))
 
     def loss(self, batch):
         image, core, size, counts = (t.to(self.device, non_blocking=True) for t in batch)
@@ -93,8 +93,11 @@ class FinderTraining(Training):
     @torch.no_grad()
     def check(self):
         """On whole pages with unseen fonts: how well the core's cells and the heights fit."""
+        return {name: self.measure(DATA / "pages" / name) for name in self.a.check}
+
+    def measure(self, folder):
         both = either = inside = off = 0.0
-        for path in sorted((DATA / "pages" / self.a.check).glob("*.npz"))[: self.a.check_pages]:
+        for path in sorted(folder.glob("*.npz"))[: self.a.check_pages]:
             image, core, size, counts = load(path)
             x = torch.from_numpy(image)[None, None].to(self.device).float() / 255
             maps = self.net(x)[0].float().cpu().numpy()
@@ -115,7 +118,7 @@ def main():
     p.add_argument("--batch", type=int, default=6)
     p.add_argument("--height", type=int, default=640)
     p.add_argument("--width", type=int, default=512)
-    p.add_argument("--check", default="val")
+    p.add_argument("--check", nargs="*", default=["val"])
     p.add_argument("--check-pages", type=int, default=60)
     p.set_defaults(data="train", steps=8000, rate=4e-3, every=1000)
     a = p.parse_args()
