@@ -125,6 +125,8 @@ lines of small print set close together would run into each other.
   70th to the 80th hundredth, times 1.27, is the usual height of a line's box. On 200 made pages, half
   of these were within 4% of the truth, and nine in ten within 15%. Two stretches are enough: on
   images of a few lines with 4 to 7 of them, nine in ten were within 15%, too.
+- An image of a digit or a short word has fewer. Then the height is that of all rows with text, from
+  the first to the last, again times 1.27. On a page that is a large number, which changes nothing.
 - If that is less than 13 px at 100 dpi, the finder's image gets larger, up to 2.5 times, so that it
   is 14 px.
 - If it is more than 20 px, the image gets smaller. The page must not have small text then, so the
@@ -162,6 +164,11 @@ lines of small print set close together would run into each other.
    rows above and the four below need lines on both sides of the space, the right one starting
    about where the line goes on, and no row between may have a word in it. Then the pieces can show
    the gutter to other lines, so this is repeated until no line has to be cut.
+   Where all lines around run across too, none shows two sides. Then the gap has to be at least 0.8
+   heights wide, with 8 heights of text on both sides, and four of the eight rows have to leave it
+   free and have a word that starts within 0.3 heights of where the line goes on.
+   For all of this and for the order, a line reaches from its first word to its last. The finder's
+   box can be longer and then closes the gutter for the whole page.
 2. Bands are groups of lines with a clear horizontal cut between them. A gutter is a gap from top to
    bottom of at least half a line's height. The tallest stretch of bands with a gutter through all of
    it comes first, and then the bands above and below it by the same rule. A running head doesn't

@@ -17,6 +17,14 @@ pub const LONGEST_LABEL: f64 = 3.0;
 const FILL: f64 = 0.7;
 /// Above and below a line, that can show a gutter in it.
 const SPLIT_ROWS: usize = 4;
+/// Rows that show a gutter if the text goes on at the same place in all of them, as a column does.
+const ALIGNED_ROWS: usize = 4;
+/// How far from that place, in heights.
+const ALIGNED: f64 = 0.3;
+/// How wide such a gutter has to be in the line itself, in heights.
+const ALIGNED_GUTTER: f64 = 0.8;
+/// Of the line's parts on both sides of such a gutter, in heights.
+const SHORTEST_PART: f64 = 8.0;
 
 /// A line's box in the upright page.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -85,7 +93,8 @@ pub fn split_lines(boxes: &[Box], words: &[Vec<Extent>]) -> Vec<Piece> {
 }
 
 /// A wide space in a line is a gutter if two of the rows around it have lines on both sides of
-/// it, and those to the right start about where the line goes on.
+/// it, and those to the right start about where the line goes on. Or if it has much text on both
+/// sides, and four rows leave the space free and have a word that starts right after it.
 fn split_once(boxes: &[Box], words: &[&[Extent]]) -> Vec<Piece> {
     let all: Vec<usize> = (0..boxes.len()).collect();
     let rows = rows(boxes, &all);
@@ -105,9 +114,13 @@ fn split_once(boxes: &[Box], words: &[&[Extent]]) -> Vec<Piece> {
             }
             let above = rows[..row_of[i]].iter().rev();
             let below = rows[row_of[i] + 1..].iter();
-            let shown = count_shown(boxes, words, line, gap, above)
-                + count_shown(boxes, words, line, gap, below);
-            if shown >= 2 {
+            let above = count_shown(boxes, words, line, gap, above);
+            let below = count_shown(boxes, words, line, gap, below);
+            let shortest = (gap.0 - line.x0).min(line.x1 - gap.1);
+            let is_aligned = gap.1 - gap.0 > ALIGNED_GUTTER * line.height
+                && shortest > SHORTEST_PART * line.height
+                && above.1 + below.1 >= ALIGNED_ROWS;
+            if above.0 + below.0 >= 2 || is_aligned {
                 pieces.push(Piece { line: i, from, to: k });
                 from = k;
             }
@@ -117,16 +130,17 @@ fn split_once(boxes: &[Box], words: &[&[Extent]]) -> Vec<Piece> {
     pieces
 }
 
-/// How many of the rows above or below a line show the gutter. The nearest row comes first.
+/// How many of the rows above or below a line have lines on both sides of the gutter, and how many
+/// a word that starts right after it. The nearest row comes first.
 fn count_shown<'a>(
     boxes: &[Box],
     words: &[&[Extent]],
     line: &Box,
     gap: Extent,
     rows: impl Iterator<Item = &'a Row>,
-) -> usize {
+) -> (usize, usize) {
     let (mut y, mut free) = (line.y, gap);
-    let (mut count, mut seen) = (0, 0);
+    let (mut count, mut aligned, mut seen) = (0, 0, 0);
     let mut spans: Vec<Extent> = Vec::new();
     for row in rows {
         let is_near = |i: usize| boxes[i].x1 > line.x0 && boxes[i].x0 < line.x1;
@@ -146,14 +160,17 @@ fn count_shown<'a>(
         if free.1 - free.0 < SMALLEST_GUTTER * line.height {
             break;
         }
-        // A line's box reaches a little further than its words.
         let middle = (free.0 + free.1) / 2.0;
+        let away = |starts: &mut dyn Iterator<Item = f64>| {
+            let after = starts.filter(|&x0| x0 >= middle);
+            (after.fold(f64::INFINITY, |least, x0| least.min(x0)) - gap.1).abs()
+        };
         let has_left = row.iter().any(|&i| boxes[i].x1 <= middle);
-        let starts = row.iter().map(|&i| boxes[i].x0).filter(|&x0| x0 >= middle);
-        let start = starts.fold(f64::INFINITY, |least, x0| least.min(x0));
-        count += (has_left && (start - gap.1).abs() < line.height) as usize;
+        let line_away = away(&mut row.iter().map(|&i| boxes[i].x0));
+        count += (has_left && line_away < line.height) as usize;
+        aligned += (away(&mut spans.iter().map(|span| span.0)) < ALIGNED * line.height) as usize;
     }
-    count
+    (count, aligned)
 }
 
 /// The widest part of the gap that no span reaches into, or the first of them.

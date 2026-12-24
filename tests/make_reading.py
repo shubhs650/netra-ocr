@@ -61,6 +61,7 @@ PAGES = [  # width, height, slope, is_turned, shade, noise, flip, dpi
     (150, 125, 0, False, 0, 5, False, 200),
     (125, 700, 0, False, 0, 5, False, 200),
     (400, 220, 0, True, 0, 5, False, 200),
+    (94, 96, 0, False, 0, 5, False, 200),
 ]
 PLACES = [  # shares of the page's size, then the direction, and sizes in pixels
     (0.5, 0.5, 1.0, 0.0, 400.0, 25.0, 0.0),
@@ -213,6 +214,13 @@ def two_columns():
     pieces = p.split_lines(boxes, words)
     assert len(pieces) == 24, pieces
     yield f"across {' '.join(f'{i},{a},{b}' for i, a, b in pieces)}"
+    # All lines run across. Then the text to the right starts at another place in each.
+    for moved in (0.0, 9.0):
+        words = [[(0.0, 180.0), (186.0, 380.0), (400.0 + moved * (r % 3), 780.0)] for r in range(9)]
+        boxes = [p.Box(0.0, 780.0, 15.0 * r, 12.0) for r in range(9)]
+        pieces = p.split_lines(boxes, words)
+        assert len(pieces) == (9 if moved else 18), pieces
+        yield f"aligned {' '.join(f'{i},{a},{b}' for i, a, b in pieces)}"
 
 
 def layouts():

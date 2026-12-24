@@ -13,7 +13,7 @@ use crate::lines::{Fit, Lines};
 use crate::look::{Looker, Rule, Style, Tiles, find_rules};
 use crate::margin::without_line_numbers;
 use crate::net::{Net, Workspace};
-use crate::order::{Box, Extent, LONGEST_LABEL, order, split_lines};
+use crate::order::{Box, Extent, LONGEST_LABEL, Piece, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
 use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
 use crate::tensor::{Plane, Tensor};
@@ -447,18 +447,23 @@ fn read_whole(
     let boxes: Vec<Box> = kept.iter().map(|&i| upright_box(&fits[i], is_flipped)).collect();
     let extents: Vec<Vec<Extent>> =
         kept.iter().zip(&boxes).map(|(&i, b)| extents(&readings[i].words, b, &places[i])).collect();
-    let pieces = split_lines(&boxes, &extents);
-    let mut parts = Vec::new();
-    for piece in &pieces {
+    // From the first word to the last. The finder's box may reach into the space between columns,
+    // so it doesn't count for the order.
+    let part = |piece: &Piece| {
         let words = &extents[piece.line][piece.from..piece.to];
-        let is_whole = words.len() == extents[piece.line].len();
-        parts.push(if is_whole {
-            boxes[piece.line]
-        } else {
-            let span = (words[0].0, words[words.len() - 1].1);
-            part_of_box(&fits[kept[piece.line]], is_flipped, span)
-        });
-    }
+        let span = (words[0].0, words[words.len() - 1].1);
+        part_of_box(&fits[kept[piece.line]], is_flipped, span)
+    };
+    let whole = |line: usize| Piece { line, from: 0, to: extents[line].len() };
+    let tight: Vec<Box> = (0..kept.len()).map(|line| part(&whole(line))).collect();
+    let pieces = split_lines(&tight, &extents);
+    let tight: Vec<Box> = pieces.iter().map(part).collect();
+    let is_whole = |piece: &Piece| *piece == whole(piece.line);
+    let parts: Vec<Box> = pieces
+        .iter()
+        .zip(&tight)
+        .map(|(piece, &part)| if is_whole(piece) { boxes[piece.line] } else { part })
+        .collect();
     let texts: Vec<String> = pieces
         .iter()
         .map(|piece| {
@@ -471,7 +476,7 @@ fn read_whole(
     let kinds = find_kinds(&parts, &shown, ends[1], ends[3]);
     (text.rules, text.tiles, text.ends) = (rules, tiles, ends);
     let limits = [text.width as i32, text.height as i32];
-    for (number, block) in order(&parts).iter().enumerate() {
+    for (number, block) in order(&tight).iter().enumerate() {
         for row in block {
             for (at, &k) in row.iter().enumerate() {
                 let (i, words) = (kept[pieces[k].line], pieces[k].from..pieces[k].to);
