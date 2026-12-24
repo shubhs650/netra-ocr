@@ -139,20 +139,24 @@ lines of small print set close together would run into each other.
 1. The finder's boxes sometimes run on across a narrow gutter. So a line is cut at a wide space, of
    at least half its height, if the rows around it show a gutter there. For that, two of the four
    rows above and the four below need lines on both sides of the space, the right one starting
-   about where the line goes on, and no row between may have a word in it.
+   about where the line goes on, and no row between may have a word in it. Then the pieces can show
+   the gutter to other lines, so this is repeated until no line has to be cut.
 2. Bands are groups of lines with a clear horizontal cut between them. A gutter is a gap from top to
    bottom of at least half a line's height. The tallest stretch of bands with a gutter through all of
    it comes first, and then the bands above and below it by the same rule. A running head doesn't
    count, though it often has a gap.
 3. A stretch is cut where bands move apart, and each part with cells side by side is a table. It is
    read row by row. Columns count as running text, and not as cells, if most of their rows reach
-   about as far as the next column. A table's wide head can hide gutters, so one of the columns may
-   also have its cells side by side within itself.
+   about as far as the next column, from where most of its rows start. A table's wide head can hide
+   gutters, so one of the columns may also have its cells side by side within itself.
 4. The rest is read column by column, each by these same rules. A narrow column of numbers or marks
-   that stand beside the next column's lines belongs to those lines.
+   that stand beside the next column's lines belongs to those lines. They are left out while that
+   column is ordered, since it can have columns itself, and then join the rows beside them.
 5. A column is cut into blocks where the space between lines or the size of the text changes.
 6. An entry of a contents table becomes one line. A piece that ends in a row of four or more dots
    takes in the next one of its row, and a piece with such dots takes in a short number to its left.
+
+`train/read_order.py` compares the order with that of the text in real PDFs.
 
 ## Words that a line's end splits
 
