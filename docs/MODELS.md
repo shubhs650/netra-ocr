@@ -52,6 +52,9 @@ running titles drop out. About 88 of 100 lines get one.
 A tenth of these books are only for tests, as `real-test`. They are no benchmark, and nothing of the
 Biodiversity Heritage Library is in them, because BHL's old print is one.
 
+A small share are books in French, German, Latin, Italian, Spanish, Portuguese and Dutch, with their
+tests in `real-test-languages`. Phase 0 is English, but the old-print target counts such pages.
+
 `train/read_scans.py` reads whole pages of these books, and of five technical ones, with the engine.
 It finds each line that was read in the book's text, and counts the errors.
 

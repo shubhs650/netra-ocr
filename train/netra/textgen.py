@@ -53,7 +53,7 @@ ACCENTS = {"a": "àâäáãåæ", "e": "éèêëéé", "i": "îïíì", "o": "ô
 ASCII = [chr(c) for c in range(33, 127)]
 
 # How often each source is used, by its name in DATA/text.
-SOURCES = {"general": 24, "nature": 20, "technical": 18, "science": 18, "rules": 12, "reference": 8}
+SOURCES = {"general": 17, "nature": 15, "articles": 20, "technical": 15, "science": 13, "rules": 9, "reference": 6, "languages": 5}
 
 
 class Text:
