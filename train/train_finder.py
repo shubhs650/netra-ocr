@@ -22,7 +22,7 @@ from netra.blocks import read as read_blocks  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 from netra.training import Training, ahead  # noqa: E402
 
-GAP = 3, 10  # cells of 4 pixels at 100 dpi
+GAP = 2, 12  # cells of 4 pixels at 100 dpi
 
 
 def load(path):
@@ -105,6 +105,19 @@ def count_gaps(truth, found, counts):
     return gaps, closed
 
 
+def count_tears(truth, found, counts):
+    """The pieces of text in a row, and how many of them the finder tears into several."""
+    pieces = torn = 0
+    for row, seen, known in zip(truth, found, counts):
+        edges = np.flatnonzero(np.diff(np.pad(row.astype(np.int8), 1)))
+        for start, end in zip(edges[::2], edges[1::2]):
+            if end - start >= 10 and known[start:end].all():
+                on = np.flatnonzero(seen[start:end])
+                pieces += 1
+                torn += bool(len(on) and np.diff(on).max(initial=1) > GAP[0])
+    return pieces, torn
+
+
 def losses(maps, core, size, counts, image):
     """The score's loss, the overlap's, and the height's."""
     truth = core.float() / 255
@@ -113,7 +126,12 @@ def losses(maps, core, size, counts, image):
     near = F.max_pool2d(truth.amax(1, keepdim=True), (5, 5), 1, 2)
     # So do the spaces between a line's words, which hold its pieces together.
     bare = F.max_pool2d(image, (12, 4), 4, (4, 0)) < 0.3
-    weight = counts * (0.25 + 1.5 * near) * (1 + 2 * (bare & (truth.amax(1, keepdim=True) > 0.5)))
+    text = truth.amax(1, keepdim=True) > 0.5
+    # And as much the space between two columns, or the finder takes one for the other.
+    before = F.max_pool2d(F.pad(text.float(), (GAP[1], 0)), (1, GAP[1] + 1), 1) > 0
+    after = F.max_pool2d(F.pad(text.float(), (0, GAP[1])), (1, GAP[1] + 1), 1) > 0
+    between = before & after & ~text
+    weight = counts * (0.25 + 1.5 * near) * (1 + 2 * (bare & text | between))
     score = F.binary_cross_entropy_with_logits(maps[:, :2], truth, reduction="none")
     score = (score * weight).sum() / weight.sum() / 2
     p = maps[:, :2].sigmoid() * counts
@@ -156,7 +174,7 @@ class FinderTraining(Training):
 
     def measure(self, images):
         both = either = inside = off = 0.0
-        gaps = closed = 0
+        gaps = closed = pieces = torn = 0
         for image, core, size, counts in images:
             x = torch.from_numpy(image)[None, None].to(self.device).float() / 255
             maps = self.net(x)[0].float().cpu().numpy()
@@ -166,11 +184,14 @@ class FinderTraining(Training):
             cells = truth.any(0)
             some, joined = count_gaps(cells, found.any(0), counts > 0)
             gaps, closed = gaps + some, closed + joined
+            some, apart = count_tears(cells, found.any(0), counts > 0)
+            pieces, torn = pieces + some, torn + apart
             inside, off = inside + cells.sum(), off + np.abs(maps[2] - size)[cells].sum()
         # Plain numbers, because a checkpoint with NumPy's doesn't load again.
         return {"core_iou": round(float(100 * both / either), 3),
                 "height_off_percent": round(float(100 * (2 ** (off / inside) - 1)), 3),
-                "gaps_closed_percent": round(100 * closed / max(1, gaps), 1)}
+                "gaps_closed_percent": round(100 * closed / max(1, gaps), 1),
+                "lines_torn_percent": round(100 * torn / max(1, pieces), 2)}
 
     texts = {"model": "finder"}
 
