@@ -66,6 +66,42 @@ def blocks(page: MadePage, rng, count: int):
         yield grey, lines, [q + by for q in ignore]
 
 
+def alone(page: MadePage, rng, count: int):
+    """Up to `count` single letters, or two or three, cut out of the page's lines."""
+    level = [line for line in page.lines if line.ux > 0.999 and line.length > line.height / 4]
+    h, w = page.grey.shape
+    for _ in range(3 * count if level else 0):
+        line = rng.choice(level)
+        x0, x1 = max(round(line.cx - line.length / 2) - 1, 0), min(round(line.cx + line.length / 2) + 2, w)
+        middle = rng.randint(x0, x1)
+        x0, x1 = max(x0, middle - int(5 * line.height)), min(x1, middle + int(5 * line.height))
+        cy = line.cy + (middle - line.cx) * line.uy / line.ux
+        y0, y1 = max(round(cy - line.height / 2), 0), min(round(cy + line.height / 2) + 1, h)
+        grey = page.grey[y0:y1, x0:x1]
+        if grey.size == 0:
+            continue
+        paper = np.median(grey)
+        ink = paper - grey > 0.3 * (paper - float(grey.min())) + 10
+        edges = np.flatnonzero(np.diff(np.pad(ink.any(0).astype(np.int8), 1)))
+        starts, ends = edges[::2], edges[1::2]
+        if len(starts) < 3:
+            continue
+        # Not the first and the last, which may be cut.
+        first = rng.randrange(1, len(starts) - 1)
+        last = min(first + rng.choice((0, 0, 0, 0, 1, 2)), len(starts) - 2)
+        a, b = starts[first], ends[last]
+        rows = np.flatnonzero(ink[:, a:b].any(1))
+        if not 0.35 * line.height < rows[-1] - rows[0] + 1 or b - a > 3 * line.height or b - a < 0.08 * line.height:
+            continue
+        left, right = (a + ends[first - 1]) // 2, (b + starts[last + 1] + 1) // 2
+        pad = rng.randint(3, 60)
+        part = np.pad(grey[:, left:right], pad, constant_values=255 if rng.random() < 0.3 else int(paper))
+        yield part, [Line(pad + (a + b) / 2 - left, pad + cy - y0, line.ux, line.uy, float(b - a), line.height)], []
+        count -= 1
+        if count == 0:
+            return
+
+
 def seen(grey, lines, ignore, rng):
     """The finder's image of a block, by the engine's own steps, and what it should give for it."""
     page = FastPage(np.ascontiguousarray(grey))
@@ -101,8 +137,8 @@ def read(path):
         at += cells
 
 
-def save(path, page: MadePage, rng, count: int):
-    made = [seen(*block, rng) for block in blocks(page, rng, count)]
+def save(path, page: MadePage, rng, count: int, letters: bool = False):
+    made = [seen(*block, rng) for block in (alone if letters else blocks)(page, rng, count)]
     made = [m for m in made if m is not None and m[1].any()]
     if made:
         write(path, made)

@@ -82,7 +82,7 @@ def document(job):
     from netra.pdftext import Page
     from netra.pipeline import Models
 
-    out, name, each, clean, folder, blocks = job
+    out, name, each, clean, folder, blocks, letters = job
     if not _state:
         cv2.setNumThreads(1)
         torch.set_num_threads(1)
@@ -115,11 +115,12 @@ def document(job):
             else:
                 ignore.append((x0, top, x1, bottom))
         ignore += images
-        ignore += unknown(_state["models"], page, lines, [line.box for line in lines] + others + [(a, c, b, d) for a, b, c, d in images])
+        if not letters:
+            ignore += unknown(_state["models"], page, lines, [line.box for line in lines] + others + [(a, c, b, d) for a, b, c, d in images])
         made_page = scanned(255 - page.grey, printed, ignore, rng, 0.0 if clean or rng.random() < 0.3 else None, 0.0 if clean else None)
         path = out / f"{name}-{number}.npz"
         if blocks:
-            save_blocks(path, made_page, rng, blocks)
+            save_blocks(path, made_page, rng, blocks, letters)
         else:
             save(path, made_page, rng)
         made += 1
@@ -136,12 +137,13 @@ def main():
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--clean", action="store_true")
     p.add_argument("--blocks", type=int, default=0, help="so many small parts of each page alone, in DATA/blocks")
+    p.add_argument("--letters", action="store_true", help="the small parts are single letters")
     a = p.parse_args()
     out = DATA / ("blocks" if a.blocks else "pages") / a.name
     out.mkdir(parents=True, exist_ok=True)
     with open(LIST) as f:
         names = [r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split and a.source in (None, r["source"])]
-    jobs = [(out, n, a.each, a.clean, a.models, a.blocks) for n in names
+    jobs = [(out, n, a.each, a.clean, a.models, a.blocks, a.letters) for n in names
             if (PDFS / f"{n}.pdf").exists() and not any(out.glob(f"{n}-*.npz"))]
     start, pages = time.time(), 0
     with ProcessPoolExecutor(a.workers) as pool:

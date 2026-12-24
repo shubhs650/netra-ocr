@@ -39,6 +39,7 @@ python train/make_pages.py --name val --split test --pages 60 --workers "$makers
 python train/make_pages.py --name train --pages "$pages" --workers "$makers"
 # Small images with a title, a cell or a number, and lines with only a few characters.
 python train/make_pages.py --name made --pages 3000 --blocks 20 --workers "$makers"
+python train/make_pages.py --name letters --pages 1200 --blocks 30 --letters --workers "$makers"
 python train/make_pages.py --name made-val --split test --pages 100 --blocks 12 --workers "$makers"
 python train/make_lines.py --name short --short 1 --shards 24 --workers "$makers"
 python train/make_lines.py --name short-test --split test --short 1 --shards 1 --workers 1
@@ -56,6 +57,7 @@ if [ ! -f "$data/real.done" ]; then
   done
   python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf --each 8
   python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf --each 3 --blocks 20
+  python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf-letters --each 2 --blocks 30 --letters
   python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf-val --split test --each 1
   python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf-val --split test --each 1 --blocks 12
   touch "$data/real.done"
@@ -71,7 +73,7 @@ until [ "$(ls "$data"/lines/train/*.npz 2>/dev/null | wc -l)" -ge 24 ]; do
   sleep 5
 done
 
-python train/train_finder.py --run "$size-finder" --data train,pdf --blocks made,pdf \
+python train/train_finder.py --run "$size-finder" --data train,pdf --blocks made,pdf,letters,pdf-letters \
   --check val pdf-val --check-blocks made-val pdf-val "${finder[@]}"
 python train/train_reader.py --run "$size-reader" --arch "${ARCH:-tall}" --real 2 --modern 3 --short 2 \
   --check val-clean val-mixed real-test pdf-test short-test pdf-short-test "${reader[@]}"
