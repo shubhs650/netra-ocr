@@ -119,13 +119,13 @@ fn packed(bodies: &[String]) -> Vec<u8> {
 
 /// A page at 200 dpi with one level line and one that slopes.
 fn text(width: usize, height: usize) -> PageText {
-    let word = |text: &str, bounds| Word { text: String::from(text), confidence: 0.9, bounds };
+    let word = |text: &str, bounds| Word { text: String::from(text), bounds, ..Word::default() };
     let line = |words: Vec<Word>, direction| Line { words, direction, ..Line::default() };
     let level =
         vec![word("New", [100, 90, 160, 120]), word("\u{b5}m\u{1f600}", [170, 90, 230, 120])];
     let slope = vec![word("goes", [100, 200, 160, 233]), word("up", [170, 196, 200, 227])];
     let lines = vec![line(level, [1.0, 0.0]), line(slope, [0.9987, -0.05])];
-    PageText { width, height, lines }
+    PageText { width, height, lines, ..PageText::default() }
 }
 
 /// Adds text to all pages. Gives the new file, and how many pages failed.

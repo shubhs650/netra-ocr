@@ -3,6 +3,9 @@
 //! A page's image, and the text that was read from it. The page source, the page pipeline and the
 //! output writers all meet here.
 
+use crate::look::{Rule, Style, Tiles};
+use crate::order::Box;
+
 /// A page as 8-bit grey pixels, where 0 is black. Rows are `stride` bytes apart.
 #[derive(Clone, Default)]
 pub struct GreyPage {
@@ -29,6 +32,9 @@ pub struct Word {
     /// From 0 to 1.
     pub confidence: f32,
     pub bounds: Bounds,
+    /// Where it starts and ends in the upright page of `Line::place`.
+    pub extent: (f64, f64),
+    pub style: Style,
 }
 
 /// What a line is on its page.
@@ -58,6 +64,8 @@ pub struct Line {
     pub bounds: Bounds,
     /// Which way the text runs on the page's image: across and down, one pixel long.
     pub direction: [f32; 2],
+    /// Its box after the page is turned upright, in units that are the same for the whole page.
+    pub place: Box,
     /// The paragraph or column that the line belongs to. Numbers never go down along a page.
     pub block: usize,
     pub kind: Kind,
@@ -92,6 +100,7 @@ impl Line {
         self.text.push(' ');
         self.text.push_str(&other.text);
         self.bounds = join(self.bounds, other.bounds);
+        self.place.x1 = other.place.x1;
         self.words.extend(other.words);
     }
 }
@@ -102,6 +111,12 @@ pub struct PageText {
     pub height: usize,
     /// In reading order.
     pub lines: Vec<Line>,
+    /// Ruled lines, in the units of `Line::place`, if somebody wants to know.
+    pub rules: Vec<Rule>,
+    /// How dark the page is in each place, likewise.
+    pub tiles: Tiles,
+    /// The left, top, right and bottom of the upright page.
+    pub ends: [f64; 4],
 }
 
 /// The smallest box that holds both.

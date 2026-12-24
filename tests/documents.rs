@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Writes a small document in each format, and compares it with what it should be.
+//!
+//!     documents FOLDER     also puts the files there, for other programs to open
+
+use netra::document::{Block, Cell, Document, Grid, Part, Role, blocks};
+use netra::hyphens::mark_joints;
+use netra::look::Style;
+use netra::order::Box;
+use netra::page::{Line, PageText, Word};
+use netra::{html, markdown, word};
+
+/// A line of a page at 200 dpi. Words in capitals after a "!" are bold, and those after "/" italic.
+fn line(text: &str, x: i32, y: i32, height: i32) -> Line {
+    let mut line = Line { bounds: [x, y, x, y + height], direction: [1.0, 0.0], ..Line::default() };
+    let mut at = x;
+    for word in text.split(' ') {
+        let (is_bold, is_italic) = (word.starts_with('!'), word.starts_with('/'));
+        let text = word.trim_start_matches(['!', '/']);
+        let end = at + text.chars().count() as i32 * height / 2;
+        let style = Style {
+            weight: if is_bold { 4.5 } else { 3.0 },
+            slant: if is_italic { 0.2 } else { -0.2 },
+        };
+        let extent = (at as f64, end as f64);
+        let bounds = [at, y, end, y + height];
+        line.words.push(Word { text: text.into(), confidence: 0.9, bounds, extent, style });
+        line.bounds[2] = end;
+        at = end + height / 3;
+    }
+    let texts: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
+    line.text = texts.join(" ");
+    let y = (y + height / 2) as f64;
+    line.place = Box { x0: x as f64, x1: at as f64, y, height: height as f64 };
+    line
+}
+
+fn page(number: usize, parts: Vec<(Role, Vec<Line>, Option<Grid>)>) -> Vec<Block> {
+    let mut page = PageText { width: 1654, height: 2339, ..PageText::default() };
+    let mut found = Vec::new();
+    for (role, lines, grid) in parts {
+        let first = page.lines.len();
+        page.lines.extend(lines);
+        found.push(Part { role, lines: (first..page.lines.len()).collect(), grid });
+    }
+    let boxes: Vec<Box> = page.lines.iter().map(|line| line.place).collect();
+    mark_joints(&mut page.lines, &boxes, None);
+    blocks(number, &page, 200, &found)
+}
+
+fn cell(row: usize, column: usize, columns: usize, line: usize, words: (usize, usize)) -> Cell {
+    let words = vec![(line, words.0, words.1)];
+    Cell { row, column, rows: 1, columns, is_head: row == 0, words }
+}
+
+fn document() -> Document {
+    let plain = Grid {
+        rows: 2,
+        columns: 2,
+        // The table's lines are the tenth and eleventh of the page.
+        cells: vec![cell(0, 0, 1, 9, (0, 1)), cell(0, 1, 1, 9, (1, 2)), cell(1, 0, 1, 10, (0, 1)), cell(1, 1, 1, 10, (1, 3))],
+    };
+    let wide = Grid {
+        rows: 3,
+        columns: 3,
+        cells: vec![cell(0, 1, 2, 3, (0, 2)), cell(1, 0, 1, 4, (0, 1)), cell(1, 2, 1, 4, (1, 2)), cell(2, 1, 1, 5, (0, 1))],
+    };
+    let mut document = Document { size: [595.0, 842.0], ..Document::default() };
+    document.add(page(
+        0,
+        vec![
+            (Role::Heading, vec![line("!A !Report !on !Steam", 400, 100, 60)], None),
+            (Role::Heading, vec![line("!1. !Purpose & !Scope", 100, 200, 40)], None),
+            (
+                Role::Text,
+                vec![
+                    line("The /boiler /feed pump runs at 5 * 10 bar <max> and [no] more repre-", 100, 300, 30),
+                    line("sentatives say. It !never !stops snake_case or _this_", 100, 340, 30),
+                ],
+                None,
+            ),
+            (Role::Item, vec![line("• First of all", 100, 400, 30)], None),
+            (Role::Item, vec![line("◦ Deeper down", 160, 440, 30)], None),
+            (Role::Item, vec![line("• Second", 100, 480, 30)], None),
+            (Role::Item, vec![line("(a) With a letter", 100, 520, 30)], None),
+            (Role::Caption, vec![line("Table 1. Pressures", 100, 600, 28)], None),
+            (Role::Table, vec![line("Part Limit", 100, 660, 30), line("Drum 12|3 bar", 100, 700, 30)], Some(plain)),
+            (Role::Text, vec![line("1. January was cold, and the", 100, 800, 30)], None),
+        ],
+    ));
+    document.add(page(
+        1,
+        vec![
+            (Role::Caption, vec![line("Figure 1. A drum", 100, 100, 28)], None),
+            (Role::Text, vec![line("pipes froze.", 100, 200, 30)], None),
+            (Role::Heading, vec![line("!1.1 !Details", 100, 300, 34)], None),
+            (
+                Role::Table,
+                vec![line("Both sides", 300, 400, 30), line("Left Right", 100, 440, 30), line("Middle", 300, 480, 30)],
+                Some(wide),
+            ),
+            (Role::Item, vec![line("7. Seventh", 100, 600, 30)], None),
+            (Role::Item, vec![line("8. Eighth", 100, 640, 30)], None),
+            (Role::Note, vec![line("# Not a heading", 100, 700, 24)], None),
+        ],
+    ));
+    document.finish();
+    document
+}
+
+const MARKDOWN: &str = r"# A Report on Steam
+
+## 1. Purpose & Scope
+
+The *boiler feed* pump runs at 5 \* 10 bar \<max> and \[no\] more representatives say. It **never stops** snake_case or \_this\_
+
+- First of all
+    - Deeper down
+- Second
+- (a) With a letter
+
+Table 1. Pressures
+
+| Part | Limit |
+| --- | --- |
+| Drum | 12\|3 bar |
+
+1\. January was cold, and the pipes froze.
+
+Figure 1. A drum
+
+### 1.1 Details
+
+<table>
+<tr><td></td><th colspan=;2;>Both sides</th></tr>
+<tr><td>Left</td><td></td><td>Right</td></tr>
+<tr><td></td><td>Middle</td><td></td></tr>
+</table>
+
+7. Seventh
+8. Eighth
+
+\# Not a heading
+";
+
+fn main() {
+    let document = document();
+    let text = markdown::write(&document);
+    let expected = MARKDOWN.replace(';', "\"");
+    for (one, two) in text.lines().zip(expected.lines()) {
+        assert!(one == two, "\n{}\nis not\n{}", one, two);
+    }
+    assert!(text == expected, "the Markdown has another length");
+    let page = html::write(&document);
+    assert!(page.contains("<h2 data-page=\"1\">1. Purpose &amp; Scope</h2>"), "a heading in HTML");
+    assert!(page.matches("<ul>").count() == page.matches("</ul>").count(), "lists in HTML");
+    assert!(page.matches("<li").count() == page.matches("</li>").count(), "items in HTML");
+    let file = word::write(&document).expect("a Word file");
+    if let Some(folder) = std::env::args().nth(1) {
+        std::fs::write(format!("{}/sample.md", folder), &text).expect("the Markdown file");
+        std::fs::write(format!("{}/sample.html", folder), &page).expect("the HTML file");
+        std::fs::write(format!("{}/sample.docx", folder), &file).expect("the Word file");
+    }
+    println!("{} blocks as Markdown, HTML and Word", document.blocks.len());
+}

@@ -1,40 +1,85 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Writes what was read as plain text, JSON or hOCR, or into the PDF that it comes from.
+//! Writes what was read as plain text, JSON or hOCR, as a document with headings and tables, or
+//! into the PDF that it comes from.
 
+use crate::document::{Block, Document, Part, Role, Run, blocks};
 use crate::hyphens::body_lines;
 use crate::overlay::{Layer, Overlay, Update};
-use crate::page::{Bounds, Kind, Line, PageText};
+use crate::page::{Bounds, Kind, Line, PageText, join};
+use crate::structure::Structure;
+use crate::{html, markdown, word};
 
 /// What becomes of the pages.
 pub enum Output {
-    Text(Format),
+    /// Page by page. With the second part, JSON also has the headings, paragraphs and so on.
+    Text(Format, Option<Structure>),
+    /// One document from all pages.
+    Document(DocumentFormat, Structure),
     /// The PDF itself, with the text of its pages.
     Pdf(Overlay),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DocumentFormat {
+    Markdown,
+    Html,
+    Word,
+}
+
+impl DocumentFormat {
+    pub fn from_name(name: &str) -> Option<DocumentFormat> {
+        match name {
+            "markdown" | "md" => Some(DocumentFormat::Markdown),
+            "html" => Some(DocumentFormat::Html),
+            "word" | "docx" => Some(DocumentFormat::Word),
+            _ => None,
+        }
+    }
+}
+
 /// What a worker makes of a page. It gets its place in the output once all pages before are there.
-pub enum Part {
+pub enum Made {
     Text(String),
+    /// The page's width and height in points, and what stands on it.
+    Blocks([f32; 2], Vec<Block>),
     /// `None` if the page stays as it is.
     Layer(Option<Layer>),
 }
 
 /// What the end of the output has to know about what came before.
-pub struct Progress(Update);
+#[derive(Default)]
+pub struct Progress {
+    update: Update,
+    document: Document,
+}
 
 impl Output {
     pub fn start(&self) -> (&[u8], Progress) {
         match self {
-            Output::Text(format) => (format.start().as_bytes(), Progress(Update::default())),
-            Output::Pdf(overlay) => (overlay.original(), Progress(overlay.start())),
+            Output::Text(format, _) => (format.start().as_bytes(), Progress::default()),
+            Output::Document(..) => (&[], Progress::default()),
+            Output::Pdf(overlay) => {
+                (overlay.original(), Progress { update: overlay.start(), ..Progress::default() })
+            }
         }
     }
 
     /// The page that is at place `turn` in the output. It fails if it can't be written.
-    pub fn page(&self, turn: usize, finished: &mut Finished) -> Part {
+    pub fn page(&self, turn: usize, finished: &mut Finished) -> Made {
         let overlay = match self {
-            Output::Text(format) => return Part::Text(format.page(turn, finished)),
+            Output::Text(format, structure) => {
+                return Made::Text(format.page(turn, finished, structure.as_ref()));
+            }
+            Output::Document(_, structure) => {
+                let Ok((page, _)) = &finished.result else {
+                    return Made::Blocks([0.0; 2], Vec::new());
+                };
+                let points = 72.0 / finished.dpi.max(1) as f32;
+                let size = [page.width as f32 * points, page.height as f32 * points];
+                let parts = structure.parts(page);
+                return Made::Blocks(size, blocks(finished.page, page, finished.dpi, &parts));
+            }
             Output::Pdf(overlay) => overlay,
         };
         // A page with a sound text layer is searchable.
@@ -42,18 +87,24 @@ impl Output {
             Ok((text, Source::Image)) => overlay.layer(finished.page, text),
             _ => Ok(None),
         };
-        Part::Layer(layer.unwrap_or_else(|reason| {
+        Made::Layer(layer.unwrap_or_else(|reason| {
             finished.result = Err(String::from(reason));
             None
         }))
     }
 
     /// Writes the next page.
-    pub fn add(&self, progress: &mut Progress, part: Part, out: &mut Vec<u8>) {
-        match (self, part) {
-            (_, Part::Text(text)) => out.extend_from_slice(text.as_bytes()),
-            (Output::Pdf(overlay), Part::Layer(Some(layer))) => {
-                overlay.add(&mut progress.0, &layer, out)
+    pub fn add(&self, progress: &mut Progress, made: Made, out: &mut Vec<u8>) {
+        match (self, made) {
+            (_, Made::Text(text)) => out.extend_from_slice(text.as_bytes()),
+            (_, Made::Blocks(size, blocks)) => {
+                if progress.document.size == [0.0; 2] {
+                    progress.document.size = size;
+                }
+                progress.document.add(blocks);
+            }
+            (Output::Pdf(overlay), Made::Layer(Some(layer))) => {
+                overlay.add(&mut progress.update, &layer, out)
             }
             _ => {}
         }
@@ -61,8 +112,18 @@ impl Output {
 
     pub fn end(&self, progress: &mut Progress, out: &mut Vec<u8>) {
         match self {
-            Output::Text(format) => out.extend_from_slice(format.end().as_bytes()),
-            Output::Pdf(overlay) => overlay.end(&mut progress.0, out),
+            Output::Text(format, _) => out.extend_from_slice(format.end().as_bytes()),
+            Output::Document(format, _) => {
+                let document = &mut progress.document;
+                document.finish();
+                match format {
+                    DocumentFormat::Markdown => out.extend(markdown::write(document).into_bytes()),
+                    DocumentFormat::Html => out.extend(html::write(document).into_bytes()),
+                    // Only a file of over 4 GB fails.
+                    DocumentFormat::Word => out.extend(word::write(document).unwrap_or_default()),
+                }
+            }
+            Output::Pdf(overlay) => overlay.end(&mut progress.update, out),
         }
     }
 }
@@ -75,6 +136,8 @@ pub enum Format {
     BodyText,
     Json,
     Hocr,
+    /// What the rules for a page's structure go by, for `train/`.
+    Look,
 }
 
 /// Where a page's text comes from.
@@ -99,6 +162,7 @@ impl Format {
             "body" => Some(Format::BodyText),
             "json" => Some(Format::Json),
             "hocr" => Some(Format::Hocr),
+            "look" => Some(Format::Look),
             _ => None,
         }
     }
@@ -106,7 +170,7 @@ impl Format {
     /// What comes before the first page.
     pub fn start(self) -> &'static str {
         match self {
-            Format::Text | Format::BodyText => "",
+            Format::Text | Format::BodyText | Format::Look => "",
             Format::Json => "{\"pages\":[",
             Format::Hocr => HOCR_START,
         }
@@ -115,23 +179,24 @@ impl Format {
     /// What comes after the last page.
     pub fn end(self) -> &'static str {
         match self {
-            Format::Text | Format::BodyText => "",
+            Format::Text | Format::BodyText | Format::Look => "",
             Format::Json => "\n]}\n",
             Format::Hocr => " </body>\n</html>\n",
         }
     }
 
     /// The page that is at place `turn` in the output.
-    pub fn page(self, turn: usize, finished: &Finished) -> String {
+    pub fn page(self, turn: usize, finished: &Finished, structure: Option<&Structure>) -> String {
         let mut out = String::new();
         match self {
             Format::Text => text(&mut out, finished, all_lines),
             Format::BodyText => text(&mut out, finished, body_lines),
             Format::Json => {
                 out.push_str(if turn == 0 { "\n" } else { ",\n" });
-                json(&mut out, finished);
+                json(&mut out, finished, structure);
             }
             Format::Hocr => hocr(&mut out, finished),
+            Format::Look => look(&mut out, finished),
         }
         out
     }
@@ -158,7 +223,7 @@ fn all_lines(lines: &[Line]) -> Vec<(usize, String)> {
     lines.iter().map(|line| (line.block, line.text.clone())).collect()
 }
 
-fn json(out: &mut String, finished: &Finished) {
+fn json(out: &mut String, finished: &Finished, structure: Option<&Structure>) {
     out.push_str(&format!("{{\"page\":{}", finished.page + 1));
     let (page, source) = match &finished.result {
         Ok((page, source)) => (page, *source),
@@ -193,12 +258,92 @@ fn json(out: &mut String, finished: &Finished) {
         }
         out.push_str("]}");
     }
-    out.push_str("]}");
+    out.push(']');
+    if let Some(structure) = structure {
+        out.push_str(",\"blocks\":[");
+        let parts = structure.parts(page);
+        for (i, (part, block)) in parts.iter().zip(blocks(0, page, dpi, &parts)).enumerate() {
+            out.push_str(if i == 0 { "\n " } else { ",\n " });
+            json_block(out, page, part, &block);
+        }
+        out.push(']');
+    }
+    out.push('}');
+}
+
+fn json_block(out: &mut String, page: &PageText, part: &Part, block: &Block) {
+    out.push_str(&format!("{{\"role\":\"{}\"", block.role.name()));
+    let boxes = part.lines.iter().map(|&i| page.lines[i].bounds);
+    let whole = boxes.reduce(join).unwrap_or_default();
+    out.push_str(&format!(",\"box\":{:?},\"lines\":{:?}", whole, part.lines));
+    if block.role == Role::Item && !block.marker.is_empty() {
+        out.push_str(",\"marker\":");
+        quote(out, &block.marker);
+    }
+    let text = |out: &mut String, runs: &[Run]| {
+        out.push_str(",\"text\":");
+        quote(out, &runs.iter().map(|run| run.text.as_str()).collect::<String>());
+    };
+    if let Some(table) = &block.table {
+        out.push_str(&format!(",\"rows\":{},\"columns\":{}", table.rows, table.columns));
+        out.push_str(",\"cells\":[");
+        for (i, cell) in table.cells.iter().enumerate() {
+            out.push_str(if i == 0 { "{" } else { ",{" });
+            out.push_str(&format!("\"row\":{},\"column\":{}", cell.row, cell.column));
+            if cell.rows > 1 {
+                out.push_str(&format!(",\"rows\":{}", cell.rows));
+            }
+            if cell.columns > 1 {
+                out.push_str(&format!(",\"columns\":{}", cell.columns));
+            }
+            if cell.is_head {
+                out.push_str(",\"head\":true");
+            }
+            text(out, &cell.runs);
+            out.push('}');
+        }
+        out.push(']');
+    } else {
+        text(out, &block.runs);
+    }
+    out.push('}');
 }
 
 fn place(out: &mut String, confidence: f32, b: Bounds) {
     out.push_str(&format!(",\"confidence\":{:.3}", confidence));
     out.push_str(&format!(",\"box\":[{},{},{},{}]", b[0], b[1], b[2], b[3]));
+}
+
+/// A page as one line of JSON.
+fn look(out: &mut String, finished: &Finished) {
+    let Ok((page, _)) = &finished.result else { return };
+    out.push_str(&format!("{{\"page\":{},\"ends\":{:.1?}", finished.page, page.ends));
+    out.push_str(&format!(",\"size\":[{},{}],\"rules\":[", page.width, page.height));
+    for (i, rule) in page.rules.iter().enumerate() {
+        let comma = if i == 0 { "" } else { "," };
+        let places = [rule.from, rule.to, rule.at];
+        out.push_str(&format!("{}[{},{:.1?}]", comma, rule.is_level as u8, places));
+    }
+    let tiles = &page.tiles;
+    out.push_str(&format!("],\"tiles\":[{:.1},{:.1},{},\"", tiles.left, tiles.top, tiles.across));
+    out.extend(tiles.levels.iter().map(|&level| b"0123456789abcdef"[level.min(15) as usize] as char));
+    out.push_str("\"],\"lines\":[");
+    for (i, line) in page.lines.iter().enumerate() {
+        out.push_str(if i == 0 { "{\"text\":" } else { ",{\"text\":" });
+        quote(out, &line.text);
+        let place = [line.place.x0, line.place.x1, line.place.y, line.place.height];
+        out.push_str(&format!(",\"place\":{:.2?},\"box\":{:?}", place, line.bounds));
+        out.push_str(&format!(",\"block\":{},\"kind\":{},\"words\":[", line.block, line.kind as u8));
+        for (j, word) in line.words.iter().enumerate() {
+            let comma = if j == 0 { "" } else { "," };
+            let (extent, style) = (word.extent, word.style);
+            out.push_str(&format!("{}[{:.1},{:.1}", comma, extent.0, extent.1));
+            out.push_str(&format!(",{:.3},{:.3}", style.weight, style.slant));
+            out.push_str(&format!(",{:.3}]", word.confidence));
+        }
+        out.push_str("]}");
+    }
+    out.push_str("]}\n");
 }
 
 /// A JSON string.

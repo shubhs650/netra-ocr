@@ -66,23 +66,32 @@ fn grey_jpeg(width: usize, height: usize) -> Vec<u8> {
     file
 }
 
+/// What a text layer with four words sends.
+fn some_words() -> Vec<u8> {
+    let mut payload = Vec::new();
+    for (i, word) in ["A", "text", "layer", "\u{b1}5 \u{b5}m & <b>"].iter().enumerate() {
+        for field in [i / 3, i / 2, i, 2, i + 3, 9, word.len()] {
+            payload.extend_from_slice(&(field as u32).to_le_bytes());
+        }
+        payload.extend_from_slice(word.as_bytes());
+    }
+    payload
+}
+
 /// Pages of all kinds, in an order of their own, as several processes may send them.
 fn stream(random: &mut Random, pages: usize) -> Vec<Vec<u8>> {
     let mut messages = Vec::new();
     for turn in 0..pages {
         let (page, width, height) = (turn * 2, 20 + random.below(90), 10 + random.below(70));
-        messages.push(match random.below(9) {
+        messages.push(match random.below(10) {
             0 => message(3, [turn, page, 0, 0, 0, 0], "it's <broken> -- \"badly\"".as_bytes()),
-            1 | 2 => {
-                let mut payload = Vec::new();
-                for (i, word) in ["A", "text", "layer", "\u{b1}5 \u{b5}m & <b>"].iter().enumerate()
-                {
-                    for field in [i / 3, i / 2, i, 2, i + 3, 9, word.len()] {
-                        payload.extend_from_slice(&(field as u32).to_le_bytes());
-                    }
-                    payload.extend_from_slice(word.as_bytes());
-                }
-                message(2, [turn, page, width, height, 0, 200], &payload)
+            1 | 2 => message(2, [turn, page, width, height, 0, 200], &some_words()),
+            4 => {
+                let words = some_words();
+                let mut payload = (words.len() as u32).to_le_bytes().to_vec();
+                payload.extend_from_slice(&words);
+                payload.extend((0..width * height).map(|_| random.below(256) as u8));
+                message(7, [turn, page, width, height, width, 200], &payload)
             }
             3 => message(5, [turn, page, width, height, 0, 200], &grey_jpeg(2 * width, height)),
             _ => {
@@ -175,24 +184,34 @@ impl Reader for Hasher {
 
         let mut hashes = std::mem::take(&mut *share.hashes.lock().unwrap());
         hashes.sort_unstable();
-        let mut text = PageText { width: page.width, height: page.height, lines: Vec::new() };
+        let mut text = PageText { width: page.width, height: page.height, ..PageText::default() };
         for (y, hash) in hashes {
             let bounds = [0, y as i32, page.width as i32, y as i32 + 1];
             let is_grey = page.row(y).iter().all(|&pixel| pixel == 128);
             let word = if is_grey { String::from("only grey") } else { format!("{:08x}", hash) };
-            let words = vec![Word { text: word.clone(), confidence: 0.5, bounds }];
+            let words = vec![Word { text: word.clone(), confidence: 0.5, bounds, ..Word::default() }];
             text.lines.push(Line {
                 text: word,
                 confidence: 0.5,
                 bounds,
                 direction: [1.0, 0.0],
                 block: y / 2,
-                kind: Kind::Body,
                 words,
-                joint: None,
+                ..Line::default()
             });
         }
         Ok(text)
+    }
+
+    fn place(
+        &self,
+        page: &GreyPage,
+        mut words: PageText,
+        memory: &mut usize,
+    ) -> Result<PageText, String> {
+        let hashed = self.read(page, memory, &|_| ())?;
+        words.lines.extend(hashed.lines);
+        Ok(words)
     }
 
     fn complete(&self, page: &mut PageText) {
@@ -238,7 +257,7 @@ fn run_with(
 ) -> (Result<Totals, Stop>, String) {
     let mut output = Vec::new();
     let mut input = input;
-    let result = serve(&mut input, &mut output, &Output::Text(format), threads, reader);
+    let result = serve(&mut input, &mut output, &Output::Text(format, None), threads, reader);
     (result, String::from_utf8(output).unwrap_or_default())
 }
 
@@ -307,7 +326,7 @@ fn main() {
             let mut input = &good[..];
             let mut output = Limited { left, error };
             let reader = Hasher { is_lazy: false };
-            let result = serve(&mut input, &mut output, &Output::Text(Format::Text), 3, &reader);
+            let result = serve(&mut input, &mut output, &Output::Text(Format::Text, None), 3, &reader);
             let is_right = match result {
                 Err(Stop::NobodyReads) => !is_reader,
                 Err(Stop::Broken(reason)) => {
