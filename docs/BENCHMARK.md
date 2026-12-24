@@ -3,7 +3,8 @@
 Netra is the fastest engine here by far, and not yet the most accurate. On one core it reads a page
 in 138 ms with AVX2, and in 110 ms with AVX-512, where the next fastest, Indra Tiny, takes 621 ms. On
 modern print it makes fewer errors than Indra Tiny and Tesseract, and more than PP-OCRv6, OCRia-nano
-and Indra. On old print it is level with Tesseract, and behind Indra and OCRia-nano.
+and Indra. On old print it is level with Tesseract, behind Indra and OCRia-nano, and ahead of
+PP-OCRv6 tiny.
 
 ## Against the targets
 
@@ -67,7 +68,8 @@ worker is kept on its own core.
 <!-- end -->
 
 Pages per second are the middle one of three runs, and page times come from the runs on one core.
-PP-OCRv6 small ran once.
+PP-OCRv6 small ran
+once, and its error rates aren't measured yet.
 
 - Netra needs a tenth of Indra Tiny's memory: 48 MB a worker.
 - Tesseract is much closer to Indra here than in Indra's own test. Here its model is loaded only
@@ -84,7 +86,7 @@ case does.
 <!-- table omnidoc -->
 | Engine | Edit distance | Blocks as cut | With a margin | All characters pooled | Left empty |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| PP-OCRv6 tiny | 0.040 (0.031 to 0.052) | 0.043 | 0.040 | 0.014 | 14 |
+| PP-OCRv6 tiny | 0.030 (0.021 to 0.040) | 0.035 | 0.030 | 0.011 | 14 |
 | OCRia-nano-1.5 | 0.056 (0.043 to 0.071) | 0.056 | 0.060 | 0.016 | 61 |
 | Indra | 0.066 (0.053 to 0.082) | 0.304 | 0.066 | 0.010 | 52 |
 | OCRia-nano-1 | 0.069 (0.054 to 0.088) | 0.070 | 0.069 | 0.017 | 74 |
@@ -93,7 +95,7 @@ case does.
 | Tesseract | 0.090 (0.072 to 0.108) | 0.092 | 0.090 | 0.020 | 11 |
 <!-- end -->
 
-- **Where Netra loses:** PP-OCRv6 tiny makes about half as many errors. Netra's lead over Indra Tiny
+- **Where Netra loses:** PP-OCRv6 tiny makes less than half as many errors. Netra's lead over Indra Tiny
   and its distance to Indra and OCRia-nano-1 are smaller than the ranges of the scores, so 473 pages
   don't settle that order.
 - Most of every engine's score comes from short blocks, such as headings and numbers, because an error
@@ -115,7 +117,7 @@ scorer. Ranges are 95% intervals.
 | Indra Tiny | 5.7 (4.1 to 7.7) | 6.7 (4.0 to 9.9) | 4.6 (2.4 to 7.0) | 5.3 (2.1 to 11.2) | 13.6 (8.0 to 24.4) |
 | **Netra** | 6.4 (5.0 to 7.8) | 6.8 (4.7 to 9.2) | 5.8 (4.3 to 7.6) | 4.8 (2.0 to 10.6) | 14.1 (9.0 to 24.6) |
 | Tesseract | 6.4 (5.2 to 7.9) | 7.3 (5.3 to 9.6) | 5.5 (3.7 to 7.3) | 4.4 (1.4 to 10.5) | 17.3 (11.6 to 30.4) |
-| PP-OCRv6 tiny | 8.4 (6.2 to 10.9) | 11.6 (7.7 to 16.1) | 5.3 (3.4 to 7.5) | 6.1 (2.5 to 13.6) | 13.4 (8.5 to 23.9) |
+| PP-OCRv6 tiny | 8.1 (6.0 to 10.6) | 11.2 (7.4 to 15.7) | 5.1 (3.3 to 7.3) | 6.0 (2.5 to 13.4) | 13.6 (8.5 to 24.5) |
 <!-- end -->
 
 - **Where Netra loses:** Indra and OCRia-nano make 10 to 30% fewer errors over all books. On the
@@ -137,7 +139,7 @@ attempted, because this engine doesn't read either yet.
 | Indra Tiny | 21.7 (16.3 to 27.6) | 69.7 (61.8 to 76.8) | 75.0 (70.7 to 78.8) | 89.7 (86.6 to 92.9) |
 | Tesseract | 21.5 (16.5 to 26.6) | 53.8 (41.9 to 65.1) | 53.3 (48.7 to 57.9) | 37.6 (33.9 to 41.3) |
 | **Netra** | 19.8 (15.3 to 24.5) | 76.7 (69.1 to 82.8) | 55.2 (50.4 to 60.0) | 38.2 (34.3 to 42.2) |
-| PP-OCRv6 tiny | 14.8 (10.8 to 19.1) | 36.2 (23.4 to 47.8) | 11.8 (8.8 to 14.9) | 30.0 (26.3 to 33.8) |
+| PP-OCRv6 tiny | 16.5 (12.0 to 21.3) | 49.5 (38.2 to 58.8) | 53.2 (48.4 to 58.5) | 30.0 (26.2 to 33.8) |
 <!-- end -->
 
 - **Where Netra loses:** on pages with several columns, and by far on headers and footers. Those tests
@@ -159,7 +161,8 @@ Each rival got the fastest setup found that costs no accuracy, with one thread p
 - **PP-OCRv6** runs in RapidOCR, tiny on ONNX Runtime and small on OpenVINO, which was the faster one
   for each. It reads one line at a time and skips the check for upside-down lines. The limit for
   small images is PaddleOCR's own. It has no step for reading order, so `worker.py` adds a simple
-  one that cuts the page into columns. Without it, its error on the English old books was SEVENTIMES.
+  one that cuts the page into columns. That took its error on the English old books from 48.5% to
+  11.2%.
 - **Indra** and **Indra Tiny** run in their OCR mode, with formulas on, as they come.
 - **OCRia-nano** runs in LiteParse, as its authors run it. OCRia-nano-1.5 is a newer and larger model
   that the plan didn't name.
@@ -187,7 +190,7 @@ Each rival got the fastest setup found that costs no accuracy, with one thread p
 
 - The machine has 4 virtual cores. Scaling to more, and on physical cores, isn't measured.
 - It is a shared cloud machine, and the same run can be 20% slower in another hour. All speeds in the
-  table come from the same hour.
+  table come from the same hour, but for two of the three runs of OCRia-nano-1.5.
 - PDF rendering isn't in these times. It takes the same time for every engine.
 - Tables, formulas, handwriting and other languages than English aren't goals of Phase 0. Over half of
   the BHL pages aren't English.
