@@ -421,12 +421,20 @@ fn table(page: &PageText, grid: &Grid, usual: f32) -> Table {
     table
 }
 
-/// Whether nothing stands in a column below its head but dots, which are taken away already.
+/// Whether a column only is there because of dots, which are taken away already: then no text stands
+/// in it, but in the head or where the place before it is free.
 fn has_only_dots(table: &Table, column: usize) -> bool {
     let mut is_dotted = false;
     for cell in table.cells.iter().filter(|cell| cell.column == column) {
         is_dotted |= cell.runs.is_empty();
-        if !cell.runs.is_empty() && !cell.is_head && cell.row > 0 {
+        if cell.runs.is_empty() || cell.is_head || cell.row == 0 {
+            continue;
+        }
+        let is_before = |other: &TableCell| {
+            (other.column..other.column + other.columns).contains(&(column - 1))
+                && (other.row..other.row + other.rows).contains(&cell.row)
+        };
+        if table.cells.iter().any(is_before) {
             return false;
         }
     }

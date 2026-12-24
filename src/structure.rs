@@ -116,7 +116,11 @@ mod is {
     pub const RUN_NUMBER: usize = 64;
     pub const RUN_CAPTION: usize = 65;
     pub const RUN_INDENT: usize = 66;
-    pub const COUNT: usize = 67;
+    pub const FRAME_RULES: usize = 67;
+    pub const FRAME_ABOVE: usize = 68;
+    pub const FRAME_BELOW: usize = 69;
+    pub const FRAME_WIDE: usize = 70;
+    pub const COUNT: usize = 71;
 }
 
 type Features = [f64; is::COUNT];
@@ -147,7 +151,7 @@ const SHARED: [usize; 22] = [
     is::RULE_BELOW,
 ];
 /// What two lines get that may belong together.
-const PAIR_SHARED: [usize; 23] = [
+const PAIR_SHARED: [usize; 26] = [
     is::HEIGHT,
     is::WEIGHT,
     is::BOLD_WORDS,
@@ -171,6 +175,9 @@ const PAIR_SHARED: [usize; 23] = [
     is::OFF_CENTER,
     is::GAP_UP,
     is::GAP_DOWN,
+    is::FRAME_RULES,
+    is::FRAME_ABOVE,
+    is::FRAME_BELOW,
 ];
 const KINDS: usize = ROLES.len();
 const NEIGHBORS: usize = 4;
@@ -587,6 +594,7 @@ impl<'a> Sheet<'a> {
                 }
             }
         }
+        let frames = self.frames();
         let block_size =
             |block: usize| lines.iter().filter(|line| line.block == block).count().min(50);
 
@@ -740,6 +748,20 @@ impl<'a> Sheet<'a> {
                 f[is::RUN_NUMBER] = numbers[run] as f64;
                 f[is::RUN_CAPTION] = flag(is_caption(run_start));
                 f[is::RUN_INDENT] = ((x0 - place(run).x0) / height).clamp(-40.0, 40.0);
+                // The frame with the most rules around the line.
+                (f[is::FRAME_ABOVE], f[is::FRAME_BELOW]) = (FAR, FAR);
+                for frame in &frames {
+                    let count = frame.places.len();
+                    let (top, bottom) = (frame.places[0], frame.places[count - 1]);
+                    let is_beside = frame.from < center && center < frame.to;
+                    let is_inside = is_beside && top < y && y < bottom;
+                    if is_inside && count as f64 > f[is::FRAME_RULES] {
+                        f[is::FRAME_RULES] = count as f64;
+                        f[is::FRAME_ABOVE] = (y - top) / pitch;
+                        f[is::FRAME_BELOW] = (bottom - y) / pitch;
+                        f[is::FRAME_WIDE] = (frame.to - frame.from) / (right - left).max(1e-3);
+                    }
+                }
                 f
             })
             .collect()
@@ -750,6 +772,61 @@ impl<'a> Sheet<'a> {
         let words = self.page.lines[i].words.iter().zip(&self.letters[i]);
         words.fold(0.0, |sum, (word, &count)| sum + value(word) * count as f64)
             / self.totals[i] as f64
+    }
+
+    /// Level rules that start and end at the same places, as those of a table do.
+    fn frames(&self) -> Vec<Frame> {
+        let near = 0.7 * self.height;
+        let mut rules: Vec<&Rule> = self.page.rules.iter().filter(|rule| rule.is_level).collect();
+        rules.sort_by(|a, b| a.at.total_cmp(&b.at));
+        let mut frames: Vec<Frame> = Vec::new();
+        for rule in &rules {
+            let (from, to, at) = (rule.from, rule.to, rule.at);
+            if to - from < 5.0 * self.height {
+                continue;
+            }
+            let place = frames
+                .iter()
+                .position(|f| (f.from - from).abs() < near && (f.to - to).abs() < near);
+            let Some(place) = place else {
+                frames.push(Frame { from, to, places: vec![at] });
+                continue;
+            };
+            // Both edges of a thick rule count as one.
+            let places = &mut frames[place].places;
+            if at - places[places.len() - 1] > 0.5 * near {
+                places.push(at);
+            }
+        }
+        frames.retain(|frame| frame.places.len() > 1);
+        for frame in &mut frames {
+            self.add_broken(frame, &rules);
+        }
+        frames
+    }
+
+    /// Adds the rules to a frame of which letters that touch them leave only pieces.
+    fn add_broken(&self, frame: &mut Frame, rules: &[&Rule]) {
+        let near = 0.7 * self.height;
+        let mut first = 0;
+        for (last, rule) in rules.iter().enumerate() {
+            if rule.at - rules[first].at > 0.15 * self.height {
+                first = last;
+            }
+            let (mut from, mut to, mut length) = (f64::INFINITY, f64::NEG_INFINITY, 0.0);
+            for piece in &rules[first..last + 1] {
+                if piece.from > frame.from - near && piece.to < frame.to + near {
+                    (from, to) = (from.min(piece.from), to.max(piece.to));
+                    length += piece.to - piece.from;
+                }
+            }
+            let is_whole = from < frame.from + near && to > frame.to - near;
+            let is_new = frame.places.iter().all(|place| (rule.at - place).abs() > 0.5 * near);
+            if is_whole && is_new && length > 0.5 * (frame.to - frame.from) {
+                frame.places.push(rule.at);
+            }
+        }
+        frame.places.sort_by(f64::total_cmp);
     }
 
     /// How far the next level rules above and below a line are, and how many upright ones stand
@@ -837,6 +914,14 @@ impl<'a> Sheet<'a> {
         }
         all
     }
+}
+
+/// Level rules with the same ends.
+struct Frame {
+    from: f64,
+    to: f64,
+    /// Their heights on the page, from top to bottom.
+    places: Vec<f64>,
 }
 
 /// Consecutive body lines from the first to the last one, by their numbers in the body.

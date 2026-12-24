@@ -90,6 +90,13 @@ def has_digits(text: str) -> bool:
     return any("0" <= c <= "9" for c in text)
 
 
+def is_plain(words: list[Word]) -> bool:
+    """Whether a piece is a whole number and nothing else. No cell has two of them below each other."""
+    text = words[0].text
+    is_number = has_digits(text) and all("0" <= c <= "9" or c in ".,<>=+-−%*" for c in text)
+    return is_number and len(words) == 1 and text[-1] not in ".,-−"  # "2002-" goes on in the next line.
+
+
 GAP_NAMES = [
     "width", "usual", "largest", "free", "crossed", "alike", "left edges", "right edges", "middles", "rule", "same line", "digits before",
     "digits after", "words before", "words after", "bands", "place", "band", "open", "small", "rank", "starts",
@@ -233,6 +240,7 @@ ROW_NAMES = [
     "step", "usual step", "rule", "shared", "only above", "only below", "first above", "first below", "small starts", "digits", "digits above",
     "ends open", "share", "height", "weight", "weight above", "band", "bands", "columns", "step below", "wide", "capital first", "whole rule", "bracket",
     "least step", "indent", "room", "wraps", "numbers", "with first", "filled", "rank", "step before", "step after",
+    "far step", "far least", "far numbers", "far plain", "far bands",
 ]  # fmt: skip
 
 
@@ -271,6 +279,16 @@ def row_features(bands, pieces, columns: int, rules) -> np.ndarray:
         shared = [k for k in b if k in a]
         between = [end - start for is_level, (start, end, at) in rules if is_level and one.y < at < two.y]
         starts = [two.words[p.first].text for p in pieces[i]]
+        # The next band above with something in the same columns. Between them may stand the second line of
+        # a label, which says nothing about the numbers beside it.
+        far = next((j for j in range(i - 1, max(i - 10, -1), -1) if any(k in b for k in places[j])), None)
+        far_step = far_numbers = far_plain = -1.0
+        if far is not None:
+            c, other = places[far], bands[far]
+            far_step, both = two.y - other.y, [k for k in b if k in c]
+            far_numbers = sum(has_digits(other.words[c[k].first].text) and has_digits(two.words[b[k].first].text) for k in both) / len(both)
+            texts = [(other.words[c[k].first : c[k].last + 1], two.words[b[k].first : b[k].last + 1]) for k in both]
+            far_plain = sum(is_plain(above) and is_plain(below) for above, below in texts) / len(both)
         f = {
             "step": steps[i - 1] / height,
             "usual step": steps[i - 1] / max(usual, 1e-3),
@@ -306,6 +324,11 @@ def row_features(bands, pieces, columns: int, rules) -> np.ndarray:
             "rank": ranks[i - 1] / max(n - 2, 1),
             "step before": steps[i - 1] / max(steps[i - 2], 1e-3) if i > 1 else -1.0,
             "step after": steps[i - 1] / max(steps[i], 1e-3) if i < n - 1 else -1.0,
+            "far step": far_step / height if far is not None else -1.0,
+            "far least": far_step / max(least, 1e-3) if far is not None else -1.0,
+            "far numbers": far_numbers,
+            "far plain": far_plain,
+            "far bands": i - far if far is not None else 0,
         }
         out[i - 1] = [f[name] for name in ROW_NAMES]
     return out
@@ -318,6 +341,18 @@ def again_features(features, scores) -> np.ndarray:
     near = np.stack([padded[k : n + k] for k in range(5)], axis=1)
     whole = [np.mean(scores > 0), np.max(scores), np.min(scores)] if n else [0.0] * 3
     return np.hstack([features, near, np.tile(whole, (n, 1))])
+
+
+def keep_apart(features, scores) -> list[bool]:
+    """Which bands but the first go on with the row above. Between two numbers that stand below each other
+    a row ends, and that is where it's most likely."""
+    plain, back = ROW_NAMES.index("far plain"), ROW_NAMES.index("far bands")
+    goes_on = [bool(score > 0) for score in scores]
+    for i, look in enumerate(features):
+        between = range(i + 1 - int(look[back]), i + 1)
+        if look[plain] >= 0.5 and all(goes_on[k] for k in between):
+            goes_on[min(between, key=lambda k: scores[k])] = False
+    return goes_on
 
 
 HEAD_NAMES = [
@@ -429,7 +464,8 @@ def find_grid(look, inside, forests) -> Grid | None:
     goes_on = []
     if len(bands) > 1:
         features = row_features(bands, pieces, columns, rules)
-        goes_on = forests["again"].scores(again_features(features, forests["rows"].scores(features)[:, 0]))[:, 0] > 0
+        again = again_features(features, forests["rows"].scores(features)[:, 0])
+        goes_on = keep_apart(features, forests["again"].scores(again)[:, 0])
     rows = rows_by(goes_on)
     heads = forests["heads"].scores(head_features(bands, pieces, rows, columns, rules))[:, 0] > 0
     # Heads are on top, and there is something below them.
