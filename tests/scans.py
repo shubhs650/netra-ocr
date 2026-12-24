@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "page-source"))
+from made_pdf import MadePdf  # noqa: E402
 from pdfium import Pdfium  # noqa: E402
 from scans import Scans  # noqa: E402
 
@@ -57,35 +58,19 @@ def image_of(i):
 
 def make_pdf(cases):
     """A PDF with a page for each case."""
-    out, places = bytearray(b"%PDF-1.7\n"), []
-
-    def add(body):
-        places.append(len(out))
-        out.extend(b"%d 0 obj\n%b\nendobj\n" % (len(places), body))
-
-    def stream(dictionary, data):
-        add(b"<<%b/Length %d>>stream\n%b\nendstream" % (dictionary, len(data), data))
-
-    kids = b" ".join(b"%d 0 R" % (3 + 3 * i) for i in range(len(cases)))
-    add(b"<</Type/Catalog/Pages 2 0 R>>")
-    add(b"<</Type/Pages/Count %d/Kids[%b]>>" % (len(cases), kids))
+    made = MadePdf([3 + 3 * i for i in range(len(cases))])
     for i, (_, content, page, resources, image) in enumerate(cases):
-        n = len(places) + 1
+        n = 3 + 3 * i
         font = b"/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>"
         resources = b"<</XObject<</I %d 0 R>>%b%b>>" % (n + 2, font, resources)
-        add(
+        made.add(
             b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d %d]/Contents %d 0 R/Resources%b%b>>"
             % (WIDTH, HEIGHT, n + 1, resources, page)
         )
-        stream(b"", content)
+        made.stream(b"", content)
         kind = b"/Type/XObject/Subtype/Image/Width 97/Height 75/BitsPerComponent 8"
-        stream(kind + b"/ColorSpace/DeviceRGB/Filter/DCTDecode" + image, image_of(i))
-    start = len(out)
-    table = b"".join(b"%010d 00000 n \n" % place for place in places)
-    size = len(places) + 1
-    out += b"xref\n0 %d\n0000000000 65535 f \n%b" % (size, table)
-    out += b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (size, start)
-    return bytes(out)
+        made.stream(kind + b"/ColorSpace/DeviceRGB/Filter/DCTDecode" + image, image_of(i))
+    return made.finish()
 
 
 def main():
