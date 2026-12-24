@@ -8,7 +8,9 @@
 # PDFs in it and in the folders inside, and writes a file for each to the other folder. Run the same
 # command again after a stop, and it goes on where it was.
 #
-#   --format F        text: all text on the pages
+#   --format F        what to write. Without it, the name of the output file tells, such as
+#                     new.docx or new.html, or else it is text
+#                     text: all text on the pages
 #                     body: without running heads, footers and page numbers, and with words in one
 #                     piece that a line's end splits
 #                     markdown, html, word: a document with headings, paragraphs, lists and tables
@@ -35,7 +37,7 @@ root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 usage() { sed -n '2,5s/^# *//p' "$0" >&2; exit 2; }
 wrong() { echo "ocr: $1" >&2; exit 2; }
 
-file=""; cores=$(nproc); models="$root/models"; engine=(); source=(); format=text; output=""
+file=""; cores=$(nproc); models="$root/models"; engine=(); source=(); format=""; output=""
 report=""; name=""; again=no
 list='^[0-9]+(-[0-9]*)?(,[0-9]+(-[0-9]*)?)*$'
 while [ $# -gt 0 ]; do
@@ -76,6 +78,17 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$file" ] || usage
+if [ -z "$format" ]; then
+  format=text
+  [ -d "$file" ] || case ${output,,} in
+    *.docx) format=word ;;
+    *.md | *.markdown) format=markdown ;;
+    *.html | *.htm) format=html ;;
+    *.json) format=json ;;
+    *.hocr) format=hocr ;;
+    *.pdf) format=pdf ;;
+  esac
+fi
 is_fresh() { # a release has no sources
   [ -x "$1" ] && { [ ! -d "$root/src" ] ||
     [ -z "$(find "$root/src" "$root/programs" "$root/int8" -newer "$1" -print -quit)" ]; }

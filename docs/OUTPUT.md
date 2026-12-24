@@ -2,6 +2,8 @@
 
 `ocr FILE.pdf` writes to standard output, page by page, as soon as a page and all before it are done.
 With `--output FILE` it writes a file, which appears once it is complete and may be the PDF itself.
+Without `--format`, the end of the file's name tells the format: `.docx`, `.html`, `.md`, `.json`, `.hocr`
+or `.pdf`. With any other name it is text.
 Messages go to standard error. All text is UTF-8. `ocr --help` explains the options.
 
 | `--format` | Contents |
@@ -62,7 +64,7 @@ Each page also has `blocks`, in reading order, which say what its lines are:
 
 ## Markdown, HTML and Word
 
-`ocr report.pdf --format word --output report.docx` finds out what each line is from its place, its
+`ocr report.pdf --output report.docx` finds out what each line is from its place, its
 size, how bold it is and what it says, and joins lines that belong together. If the PDF has its own
 text, the letters come from there and only the structure from the page's picture. With `--ocr-all`
 everything comes from the picture.
@@ -82,7 +84,7 @@ Pages are `ocr_page`, blocks `ocr_par`, and words `ocrx_word` with `x_wconf` fro
 
 ## Searchable PDF
 
-`ocr scan.pdf --format pdf --output searchable.pdf` adds the text of each page, invisible and in its
+`ocr scan.pdf --output searchable.pdf` adds the text of each page, invisible and in its
 place. The file itself stays as it is, byte by byte, and the text comes after its end, so nothing
 looks different and no image loses quality. A page of text adds about 5 KB.
 

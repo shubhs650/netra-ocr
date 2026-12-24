@@ -105,9 +105,16 @@ class Sheet:
             self.beside[i] = [int(j) for j in np.flatnonzero(same & ~self.is_over[i]) if j != i]
         self.links = np.array([(self.up[i], self.down[i], i - 1, i + 1 if i + 1 < n else -1) for i in range(n)], int).reshape(n, 4)
         self.blocks = np.array([line["block"] for line in lines])
-        self.body = np.array([i for i, line in enumerate(lines) if line["kind"] == 0], int)
+        self.body = np.array([i for i, line in enumerate(lines) if line["kind"] == 0 or self.is_title(i)], int)
         steps = [self.away[i][self.down[i]] for i in range(n) if self.down[i] >= 0]
         self.pitch = max(middle(steps, [1] * len(steps)), 0.5 * self.height) if steps else 1.5 * self.height
+
+    def is_title(self, i: int) -> bool:
+        """Whether a line that stands like a running head is so large that it is a title. The names of journals
+        are often large, too, but have fewer words."""
+        counts = [sum(c.isalpha() for c in word) for word in self.words[i]]
+        is_long = sum(count > 1 for count in counts) >= 3 and sum(counts) >= 12
+        return self.lines[i]["kind"] == 1 and self.h[i] >= 1.4 * self.height and is_long
 
 
 TILE = 8  # pixels

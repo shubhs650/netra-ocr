@@ -94,7 +94,7 @@ fn document() -> Document {
             cell(0, 1, 2, 3, (0, 2)),
             cell(1, 0, 1, 4, (0, 1)),
             cell(1, 2, 1, 4, (1, 2)),
-            cell(2, 1, 1, 5, (0, 1)),
+            cell(2, 1, 1, 5, (0, 3)),
         ],
     };
     let mut document = Document { size: [595.0, 842.0], ..Document::default() };
@@ -140,8 +140,8 @@ fn document() -> Document {
                 Role::Table,
                 vec![
                     line("Both sides", 300, 400, 30),
-                    line("Left Right", 100, 440, 30),
-                    line("Middle", 300, 480, 30),
+                    line("Left...... Right", 100, 440, 30),
+                    line("Middle Co. ........", 300, 480, 30),
                 ],
                 Some(wide),
             ),
@@ -185,7 +185,7 @@ Figure 1. A drum
 <table>
 <tr><td></td><th colspan=;2;>Both sides</th></tr>
 <tr><td>Left</td><td></td><td>Right</td></tr>
-<tr><td></td><td>Middle</td><td></td></tr>
+<tr><td></td><td>Middle Co.</td><td></td></tr>
 </table>
 
 - Pumps .... 12
@@ -216,6 +216,26 @@ fn numbered(texts: &[&str]) -> PageText {
         }
     }
     page
+}
+
+/// A title at the top of three pages is a running head.
+fn check_running_titles() {
+    let mut document = Document::default();
+    for (i, title) in ["One day at sea", "On sea and land", "ON SEA AND LAND 7", "On sea, and land"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut head = line(title, 100, 100, 60);
+        head.kind = Kind::Header;
+        let text = line("Some text.", 100, 300, 30);
+        let parts = vec![(Role::Heading, vec![head], None), (Role::Text, vec![text], None)];
+        document.add(page(i, parts));
+    }
+    assert!(document.blocks.len() == 8);
+    document.finish();
+    let titles = document.blocks.iter().filter(|block| block.role == Role::Heading);
+    let titles: Vec<&str> = titles.map(|block| block.runs[0].text.as_str()).collect();
+    assert!(titles == ["One day at sea", "On sea and land"], "{} titles are left", titles.len());
 }
 
 fn check_line_numbers() {
@@ -253,6 +273,7 @@ fn check_line_numbers() {
 
 fn main() {
     check_line_numbers();
+    check_running_titles();
     let document = document();
     let text = markdown::write(&document);
     let expected = MARKDOWN.replace(';', "\"");

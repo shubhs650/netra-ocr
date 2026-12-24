@@ -130,6 +130,8 @@ pub struct Block {
     pub runs: Vec<Run>,
     pub table: Option<Table>,
     pub picture: Option<Image>,
+    /// Whether it stands like a running head, but is as large as a title.
+    is_head: bool,
     look: Look,
 }
 
@@ -214,8 +216,27 @@ impl Document {
         }
     }
 
-    /// Gives the headings their levels, once all pages are there.
+    /// Gives the headings their levels, once all pages are there. A title that stands on the top of
+    /// three pages or more is a running head, so only the first one stays.
     pub fn finish(&mut self) {
+        let mut titles: Vec<(String, usize)> = Vec::new();
+        for (i, block) in self.blocks.iter().enumerate().filter(|(_, block)| block.is_head) {
+            let mut letters = String::new();
+            for run in &block.runs {
+                letters.extend(run.text.chars().filter(|c| c.is_alphabetic()));
+            }
+            titles.push((letters.to_lowercase(), i));
+        }
+        titles.sort();
+        let mut repeats = vec![false; self.blocks.len()];
+        for same in titles.chunk_by(|one, two| one.0 == two.0).filter(|same| same.len() > 2) {
+            same[1..].iter().for_each(|&(_, i)| repeats[i] = true);
+        }
+        let mut at = 0;
+        self.blocks.retain(|_| {
+            at += 1;
+            !repeats[at - 1]
+        });
         set_levels(&mut self.blocks);
     }
 }
@@ -292,6 +313,7 @@ pub fn blocks(
             blocks.push(block);
             continue;
         }
+        block.is_head = line.kind == Kind::Header;
         let mut words = 0;
         if part.role == Role::Item && line.words.len() > 1 && is_marker(&line.words[0].text) {
             block.marker = line.words[0].text.clone();
@@ -377,15 +399,40 @@ fn usual_weight<'a>(lines: impl Iterator<Item = &'a Line>) -> f32 {
 }
 
 fn table(page: &PageText, grid: &Grid, usual: f32) -> Table {
-    let cell = |cell: &Cell| TableCell {
-        row: cell.row,
-        column: cell.column,
-        rows: cell.rows,
-        columns: cell.columns,
-        is_head: cell.is_head,
-        runs: runs(page, cell.words.iter().copied(), 0, usual),
+    let cell = |cell: &Cell| {
+        let mut runs = runs(page, cell.words.iter().copied(), 0, usual);
+        drop_leader(&mut runs);
+        TableCell {
+            row: cell.row,
+            column: cell.column,
+            rows: cell.rows,
+            columns: cell.columns,
+            is_head: cell.is_head,
+            runs,
+        }
     };
     Table { rows: grid.rows, columns: grid.columns, cells: grid.cells.iter().map(cell).collect() }
+}
+
+/// Takes away the dots that lead from a cell's text to the next column.
+fn drop_leader(runs: &mut Vec<Run>) {
+    const FEWEST: usize = 4;
+    while let Some(last) = runs.last_mut() {
+        let end = last.text.trim_end_matches(['.', ' ']).len();
+        let tail = &last.text[end..];
+        if tail.bytes().filter(|&byte| byte == b'.').count() >= FEWEST {
+            // The dot of an abbreviation stands apart from the others.
+            let keeps_dot = end > 0 && tail.starts_with(". ..");
+            last.text.truncate(end + keeps_dot as usize);
+        }
+        if !last.text.trim_end().is_empty() {
+            break;
+        }
+        runs.pop();
+    }
+    if let Some(last) = runs.last_mut() {
+        last.text.truncate(last.text.trim_end().len());
+    }
 }
 
 /// The words of some pieces of lines, but for the first `skipped`, as text.
