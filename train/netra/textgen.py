@@ -285,6 +285,34 @@ class Text:
             out += glue + more + (")" if glue == " (" else "")
         return to_charset(out)
 
+    def short(self) -> str:
+        """What stands alone: a page number, a cell of a table, the number of a heading or an item.
+
+        Nobody can tell a lone 0 from an O, or 1 from l and I, so only the usual one is made."""
+        r = self.rng
+        whole = lambda: str(r.randrange(10 ** r.choice([1, 1, 2, 2, 2, 3])) if r.random() < 0.85 else r.randint(1800, 2040))
+        roman = lambda: r.choice("II III IV V VI VII VIII IX X XI XII XIV XV XX".split())
+        letter = lambda: r.choice("ABCDEFGHJKLMNPQRSTUVWXYZ")
+        small = lambda: r.choice("abdefghknpqrtxy")
+        item = lambda: r.choice([whole, whole, letter, small, roman, lambda: roman().lower()])()
+        makers = {
+            whole: 34,
+            lambda: r.choice(["", "", "-", "–", "+", "<"]) + f"{r.random() * 10 ** r.choice([0, 0, 1, 2]):.{r.randint(1, 3)}f}": 13,
+            lambda: whole() + r.choice(["%", "%", "°", "+", "*", ",", "th", "a", "b", "A", " mm", " kg", " °C", " h", "x"]): 5,
+            lambda: r.choice(["{}.", "{}.", "{})", "({})", "[{}]", "{}:", "{}-", "- {} -", "–{}", "-{}", "${}", "p. {}", "No. {}", "#{}"]).format(item()): 15,
+            lambda: f"{r.randint(1, 20)}.{r.randint(1, 20)}{r.choice(['', '', '.'])}": 4,
+            lambda: f"{r.randint(1, 99)}/{r.randint(1, 99)}": 2,
+            letter: 5, small: 2, roman: 2, lambda: r.choice(GREEK): 1,
+            lambda: r.choice("- - – — * * • + ✓ ± → = % × † ‡ § & ? $".split()): 5,
+            lambda: r.choice("Yes No Fig. Table Page Total N/A n/a Note Date Name ID NO YES ns mm kg cm Mean SD min max All Part Step Vol. No. to and of or by Male Age Sum Ref. Eq.".split()): 7,
+            lambda: self.prose(r.randint(1, 5)): 5,
+        }
+        for _ in range(20):
+            text = " ".join("".join(c for c in to_charset(r.choices([*makers], [*makers.values()])[0]()) if c in CLASS).split())
+            if text:
+                return text[:9].strip()
+        return "0"
+
     def line(self, length: int) -> str:
         """One line of about `length` characters."""
         r = self.rng

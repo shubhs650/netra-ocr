@@ -44,7 +44,8 @@ class ReaderTraining(Training):
 
     def batches(self):
         lines, a = DATA / "lines", self.a
-        counts = {lines / a.data: SHARDS - a.real - a.modern, lines / "real": a.real, lines / "pdf": a.modern}
+        counts = {lines / a.data: SHARDS - a.real - a.modern, lines / "real": a.real, lines / "pdf": a.modern,
+                  lines / "short": (a.short + 1) // 2, lines / "pdf-short": a.short // 2}
         return ahead(iter(Lines(counts, self.step + 1, self.a.columns)))
 
     def vary(self, x: torch.Tensor) -> torch.Tensor:
@@ -97,6 +98,7 @@ def main():
     p.add_argument("--columns", type=int, default=40960, help="pixels across in one batch")
     p.add_argument("--real", type=int, default=0, help="of the 8 shards in use at once, how many are from old books")
     p.add_argument("--modern", type=int, default=0, help="and how many are from modern PDFs")
+    p.add_argument("--short", type=int, default=0, help="and how many more have only a number or a word on each line")
     p.add_argument("--check", nargs="*", default=["val-clean", "val-mixed"])
     p.add_argument("--check-lines", type=int, default=2000)
     p.set_defaults(data="train", steps=20000, rate=3e-3, every=2000)

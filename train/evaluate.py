@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -189,6 +190,8 @@ def pages(a, pool):
 
     for name, level in (("clean", 0.0), ("damaged", None)):
         folder = DATA / "page-images" / f"evaluate-{name}"
+        # Pages of an earlier version of the generator would give other results.
+        shutil.rmtree(folder, ignore_errors=True)
         make = [sys.executable, str(Path(__file__).parent / "make_pages.py"), "--name", folder.name, "--split", "test",
                 "--images", "--kind", "plain", "--pages", str(a.count), "--workers", str(a.workers)]
         subprocess.run(make + (["--level", "0"] if level == 0.0 else []), check=True, capture_output=True)

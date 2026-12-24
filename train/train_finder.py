@@ -18,6 +18,7 @@ from torch.nn import functional as F
 
 sys.path.insert(0, str(Path(__file__).parent))
 from netra import models  # noqa: E402
+from netra.blocks import read as read_blocks  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 from netra.training import Training, ahead  # noqa: E402
 
@@ -49,6 +50,39 @@ def crops(folders: list[Path], seed: int, batch: int, height: int, width: int):
                     yield tuple(torch.from_numpy(np.stack(a)) for a in zip(*some))
 
 
+def rounded(h, w):
+    """Wide and high images get some empty paper, or few would be of the same size."""
+    return (h if h <= 128 else -(-h // 32) * 32), (w if w <= 192 else -(-w // 64) * 64)
+
+
+def block_batches(folders: list[Path], seed: int, pixels: int, most: int = 64):
+    """Endless batches of small images, each of one size, because the empty paper around an image
+    isn't the same to the finder as its edge."""
+    rng, sizes, waiting = random.Random(seed), {}, 0
+    while True:
+        paths = [p for f in folders for p in sorted(f.glob("*.npz"))]
+        for path in rng.sample(paths, len(paths)):
+            for block in read_blocks(path):
+                h, w = rounded(*block[0].shape)
+                same = sizes.setdefault((h, w), [])
+                same.append([cut(block[0], 0, 0, h, w)] + [cut(a, 0, 0, h // 4, w // 4) for a in block[1:]])
+                waiting += 1
+            while waiting > 4000:
+                # The size with the most to spare, so that rare ones wait for more of their kind.
+                (h, w), same = max(sizes.items(), key=lambda s: len(s[1]) * s[0][0] * s[0][1])
+                rng.shuffle(same)
+                n = min(most, max(4, pixels // (h * w)))
+                some, sizes[h, w] = same[:n], same[n:]
+                waiting -= len(some)
+                yield tuple(torch.from_numpy(np.stack(a)) for a in zip(*some))
+
+
+def mixed(pages, blocks, share: float, seed: int):
+    rng = random.Random(seed)
+    while True:
+        yield next(blocks if rng.random() < share else pages)
+
+
 def cut(a, y, x, height, width):
     out = np.zeros((*a.shape[:-2], height, width), a.dtype)
     part = a[..., y : y + height, x : x + width]
@@ -78,7 +112,11 @@ def losses(maps, core, size, counts, image):
 class FinderTraining(Training):
     def batches(self):
         a = self.a
-        return ahead(crops([DATA / "pages" / d for d in a.data.split(",")], self.step + 1, a.batch, a.height, a.width))
+        made = crops([DATA / "pages" / d for d in a.data.split(",")], self.step + 1, a.batch, a.height, a.width)
+        if a.blocks:
+            small = block_batches([DATA / "blocks" / d for d in a.blocks.split(",")], self.step + 1, a.batch * a.height * a.width // 3)
+            made = mixed(made, small, a.blocks_share, self.step + 1)
+        return ahead(made)
 
     def loss(self, batch):
         image, core, size, counts = (t.to(self.device, non_blocking=True) for t in batch)
@@ -93,12 +131,17 @@ class FinderTraining(Training):
     @torch.no_grad()
     def check(self):
         """On whole pages with unseen fonts: how well the core's cells and the heights fit."""
-        return {name: self.measure(DATA / "pages" / name) for name in self.a.check}
+        found = {name: self.measure(map(load, self.some("pages", name))) for name in self.a.check}
+        for name in self.a.check_blocks:
+            found[f"blocks {name}"] = self.measure(b for path in self.some("blocks", name) for b in read_blocks(path))
+        return found
 
-    def measure(self, folder):
+    def some(self, kind, name):
+        return sorted((DATA / kind / name).glob("*.npz"))[: self.a.check_pages]
+
+    def measure(self, images):
         both = either = inside = off = 0.0
-        for path in sorted(folder.glob("*.npz"))[: self.a.check_pages]:
-            image, core, size, counts = load(path)
+        for image, core, size, counts in images:
             x = torch.from_numpy(image)[None, None].to(self.device).float() / 255
             maps = self.net(x)[0].float().cpu().numpy()
             truth, found = core > 127, maps[:2] > 0
@@ -120,6 +163,9 @@ def main():
     p.add_argument("--width", type=int, default=512)
     p.add_argument("--check", nargs="*", default=["val"])
     p.add_argument("--check-pages", type=int, default=60)
+    p.add_argument("--blocks", help="also learn from these small images")
+    p.add_argument("--blocks-share", type=float, default=0.2, help="of the batches")
+    p.add_argument("--check-blocks", nargs="*", default=[])
     p.set_defaults(data="train", steps=8000, rate=4e-3, every=1000)
     a = p.parse_args()
     FinderTraining(a, models.FINDERS[a.arch]()).run()
