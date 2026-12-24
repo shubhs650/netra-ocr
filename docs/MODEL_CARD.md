@@ -81,9 +81,10 @@ half of them with scan damage. Lines whose true kind isn't known are left out.
 | Whole list items, likewise | 88%, 87% | 80%, 82% |
 | Whole tables, likewise | 69%, 53% | 84%, 73% |
 
-A table still comes out in two pieces at times, or with its caption or a note inside, and lists of
-authors are sometimes taken for tables. The next results are about
-the cells alone, so there the table reader is given the lines of each true table.
+A table still comes out in two pieces at times, or with its caption or a note inside. Tables with dots
+between label and number, as in the Federal Register, mostly come out in pieces or as pictures, and lists
+of authors are sometimes taken for tables. The next results are about the cells alone, so there the table
+reader is given the lines of each true table.
 
 | | Papers | Made |
 | --- | ---: | ---: |
