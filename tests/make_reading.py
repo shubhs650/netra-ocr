@@ -80,10 +80,12 @@ def pages():
         grey = made_page(w, h, slope, is_turned, shade, noise, flip)
         page = Page(grey, dpi)
         yield f"page {n} grey {crc(grey)} ink {' '.join(crc(level) for level in page.levels)}"
-        found = " or ".join(f"{turns} slope {slope}" for turns, slope in p.find_turns(page))
-        yield f"contrast {page.contrast()} turns {found}"
-        for turns, slope in ((0, 0.0), (1, 0.0), (2, 0.03), (3, -0.05)):
-            image, frame = page.finder_input(turns, slope)
+        found = p.find_turns(page)
+        shown = [f"turns {t.turns} slope {t.slope} height {bits(t.height, t.least)}" for t in found]
+        yield f"contrast {page.contrast()} {' '.join(shown)}"
+        own = p.finder_scale(page, found[0])
+        for turns, slope, scale in ((0, 0.0, None), (1, 0.0, None), (2, 0.03, None), (3, -0.05, own)):
+            image, frame = page.finder_input(turns, slope, scale)
             sizes = f"{image.shape[0]} {image.shape[1]} {crc(image)}"
             yield f"finder {sizes} {bits(frame.ox, frame.oy, frame.ux, frame.uy)}"
             image, frame = p.crop_to_ink(image, frame) or (np.zeros((0, 0), "f4"), frame)

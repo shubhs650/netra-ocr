@@ -214,11 +214,13 @@ class Page:
         y = line.cy - back * uy - up * ux
         return self.sample(x, y, ux, uy, LINE_HEIGHT, w, line.bend * step, back)
 
-    def finder_input(self, turns: int = 0, slope: float = 0.0) -> tuple[np.ndarray, Frame]:
-        """The page at 100 dpi, for text that needs `turns` quarter turns to the left to be
-        upright, and then falls by `slope` pixels for each pixel to the right."""
+    def finder_input(
+        self, turns: int = 0, slope: float = 0.0, scale: float | None = None
+    ) -> tuple[np.ndarray, Frame]:
+        """The page at 100 dpi, or `scale` times smaller, for text that needs `turns` quarter turns
+        to the left to be upright, and then falls by `slope` pixels for each pixel to the right."""
         h, w = self.levels[0].shape
-        scale = self.dpi / FINDER_DPI
+        scale = scale or self.dpi / FINDER_DPI
         length = math.sqrt(1.0 + slope * slope)
         c, s = 1.0 / length, slope / length
         ux, uy = [(c, s), (-s, c), (-c, -s), (s, -c)][turns % 4]

@@ -6,7 +6,7 @@
 use netra::clean::Ink;
 use netra::crc::Crc;
 use netra::ctc::Decoder;
-use netra::cut::{Cutter, Frame, Place};
+use netra::cut::{Cutter, Frame, Place, finder_scale};
 use netra::language::Language;
 use netra::lines::Lines;
 use netra::order::{Block, Box, order};
@@ -153,16 +153,20 @@ fn pages(out: &mut String) {
         for level in &ink.levels {
             let _ = write!(out, " {:08x}", crc.of(&level.data[..level.w * level.h]));
         }
-        let (best, other) = find_turn(&ink.levels[1], &mut skew);
-        let _ = write!(out, "\ncontrast {} turns {} slope {}", ink.contrast(), best.0, best.1);
-        if let Some(other) = other {
-            let _ = write!(out, " or {} slope {}", other.0, other.1);
+        let (best, other) = find_turn(&ink.levels[1], ink.contrast(), &mut skew);
+        let _ = write!(out, "\ncontrast {}", ink.contrast());
+        for turn in [Some(best), other].into_iter().flatten() {
+            let _ = write!(out, " turns {} slope {} height ", turn.turns, turn.slope);
+            show_bits(out, &[turn.height, turn.least]);
         }
         out.push('\n');
-        for (turns, slope) in [(0, 0.0), (1, 0.0), (2, 0.03), (3, -0.05)] {
+        let own = finder_scale(dpi as f64, w.max(h) as f64, &best);
+        let usual = dpi as f64 / 100.0;
+        for (turns, slope, scale) in
+            [(0, 0.0, usual), (1, 0.0, usual), (2, 0.03, usual), (3, -0.05, own)]
+        {
             for (name, is_whole) in [("finder", true), ("cropped", false)] {
-                let frame =
-                    cutter.finder_input(&ink, dpi as f64, turns, slope, is_whole, &mut plane);
+                let frame = cutter.finder_input(&ink, scale, turns, slope, is_whole, &mut plane);
                 let _ = write!(out, "{} {} {} ", name, plane.h, plane.w);
                 let _ = write!(out, "{:08x} ", crc_of_plane(&crc, &plane));
                 show_bits(out, &[frame.ox, frame.oy]);

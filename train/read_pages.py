@@ -5,8 +5,9 @@ true text.
     python train/make_pages.py --name test --split test --images --pages 100
     python train/read_pages.py --name test --models models
 
-Each read line counts for the true line whose box holds its center. Text of true lines that nobody
-read, and of read lines where there is no true one, counts as errors too.
+Each read line counts for the true line whose box holds its center. If it also covers the centers of
+other true lines in its row, such as cells of a table, it counts for all of them together. Text of
+true lines that nobody read, and of read lines where there is no true one, counts as errors too.
 """
 
 import argparse
@@ -32,8 +33,8 @@ ROOT = Path(__file__).resolve().parent.parent
 _models = {}
 
 
-def with_engine(program: str, folder: str, image: str) -> list[tuple[float, float, str]]:
-    """The center and the text of each line."""
+def with_engine(program: str, folder: str, image: str) -> list[tuple[float, float, float, str]]:
+    """The center, the length and the text of each line."""
     run = subprocess.run([program, folder, image, "200", "0"], capture_output=True, text=True)
     if run.returncode != 0:
         raise RuntimeError(f"{image}: {run.stdout}{run.stderr}")
@@ -41,15 +42,15 @@ def with_engine(program: str, folder: str, image: str) -> list[tuple[float, floa
     for line in run.stdout.splitlines():
         _, _, bounds, text = line.split("\t", 3)
         x0, y0, x1, y1 = json.loads(bounds)
-        lines.append(((x0 + x1) / 2, (y0 + y1) / 2, text))
+        lines.append(((x0 + x1) / 2, (y0 + y1) / 2, max(x1 - x0, y1 - y0), text))
     return lines
 
 
-def with_python(folder: str, grey: np.ndarray) -> list[tuple[float, float, str]]:
+def with_python(folder: str, grey: np.ndarray) -> list[tuple[float, float, float, str]]:
     if folder not in _models:
         _models[folder] = pipeline.Models(f"{folder}/finder.ntr", f"{folder}/reader.ntr")
     lines = _models[folder].read(grey, 200)
-    return [(line.place.cx, line.place.cy, line.text) for line in lines]
+    return [(line.place.cx, line.place.cy, line.place.length, line.text) for line in lines]
 
 
 def shorten(text: str) -> str:
@@ -57,26 +58,40 @@ def shorten(text: str) -> str:
     return re.sub(r"[ .·…]{5,}", " ... ", text).strip()
 
 
-def pairs(truth: list[dict], read: list[tuple[float, float, str]]) -> tuple[list, int]:
+def pairs(truth: list[dict], read: list[tuple[float, float, float, str]]) -> tuple[list, int]:
     """Pairs of true and read text, and how many read lines are in the reader's order."""
     parts: list[list[tuple[float, str]]] = [[] for _ in truth]
+    group = list(range(len(truth)))  # the first true line of those that were read as one
     found, extra = [], []
-    for x, y, text in read:
-        best = None
+    for x, y, length, text in read:
+        best, covered = None, []
         for k, line in enumerate(truth):
             dx, dy = x - line["cx"], y - line["cy"]
-            along = abs(dx * line["ux"] + dy * line["uy"])
+            along = dx * line["ux"] + dy * line["uy"]
             across = abs(dy * line["ux"] - dx * line["uy"])
-            if along < line["length"] / 2 and across < line["height"] * 0.6:
-                if best is None or across < best[0]:
-                    best = (across, k, dx * line["ux"] + dy * line["uy"])
-        if best is None:
+            if across >= line["height"] * 0.6:
+                continue
+            if abs(along) < length / 2:
+                covered.append(k)
+            if abs(along) < line["length"] / 2 and (best is None or across < best[0]):
+                best = (across, k)
+        if best is None and not covered:
             extra.append(("", text))
             continue
-        parts[best[1]].append((best[2], text))
-        found.append(best[1])
-    joined = [(shorten(line["text"]), shorten(" ".join(text for _, text in sorted(part))))
-              for line, part in zip(truth, parts)]
+        all_of_them = covered + [best[1]] if best else covered
+        first = min(group[k] for k in all_of_them)
+        joined = {group[k] for k in all_of_them}
+        group = [first if g in joined else g for g in group]
+        found.append(best[1] if best else covered[0])
+        line = truth[found[-1]]
+        parts[found[-1]].append((x * line["ux"] + y * line["uy"], text))
+    joined = []
+    for first in sorted(set(group)):
+        some = [k for k in range(len(truth)) if group[k] == first]
+        some.sort(key=lambda k: truth[k]["cx"] * truth[k]["ux"] + truth[k]["cy"] * truth[k]["uy"])
+        texts = [text for _, text in sorted(part for k in some for part in parts[k])]
+        joined.append((" ".join(truth[k]["text"] for k in some), " ".join(texts)))
+    joined = [(shorten(true), shorten(text)) for true, text in joined]
     breaks = sum(b not in (a, a + 1) for a, b in zip(found, found[1:]))
     return joined + extra, breaks
 
@@ -121,7 +136,7 @@ def main():
             breaks["engine"] += engine[1]
             breaks["python"] += python[1]
             lines += max(len(e), len(q))
-            same += sum(x[2] == y[2] for x, y in zip(e, q))
+            same += sum(x[3] == y[3] for x, y in zip(e, q))
             per_page.append((error_rates(engine[0])["exact"], name))
     print(f"{len(pages)} pages, {len(totals['engine'])} lines")
     print(f"{same} of {lines} lines have the same text from the engine and from Python")

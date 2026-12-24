@@ -42,7 +42,13 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Layers with fewer than 32 inputs or 9 outputs keep `f32` weights | There, going to bytes and back takes as long as the kernel saves |
 | 2026-12-24 | One weights file for all builds, and a 16-bit kernel where the proved one can't run | Two files could drift apart. The 16-bit kernel takes a page from 141 to 126 ms, and the proved one to 106 |
 | 2026-12-24 | No AVX-512 for now | Unproved Rattle builds can't use it. With `rustc` and `f32` it took a page from 137 to 97 ms, so a proved AVX-512 kernel is worth a try later |
+<<<<<<< HEAD
+| 2026-12-24 | The finder's scale follows the size of the text, which comes from the strips that also give the slope | Errors on 198 made pages went from 13,843 to 11,382 characters, and on a scanned handbook page of small tables it found twice as much text. Two passes at different scales were 2% better still, but cost a second run of the finder |
+| 2026-12-24 | The turn whose characters have the most confidence above 0.6 wins | The plain sum of confidences chose a scan's wrong turn, because it gave longer lines of junk |
+| 2026-12-24 | `read_pages.py` compares table cells that were read as one line with their joined text | They are in reading order, so this isn't an error. All results before commit e4c2fea count them as missed |
+=======
 | 2026-12-24 | A second proved kernel for AVX-512 VNNI, in place of "No AVX-512 for now" | It takes a page from 87 to 56 ms, and rivals use VNNI too. AVX2 stays the main target |
 | 2026-12-24 | It takes 6 rows by 32 outputs | In C, 12x16 was held back by its loads, and 12x32, 14x32 and 8x48 were 5 to 10% faster, which is about 1% of a page. The rows stay as they are |
 | 2026-12-24 | One program for each kind of CPU, and `ocr` picks | A proof with AVX-512 code holds only on such CPUs, so it can't cover one program for both kinds |
 | 2026-12-24 | The int8 kernels take no biases | The engine adds them as `f32`, and copying start values cost 13 ns a call, a sixth of a call with 128 inputs |
+>>>>>>> origin/main

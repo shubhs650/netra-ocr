@@ -100,7 +100,7 @@ Reading the lines takes about half of the 250 ms budget, so that model’s size 
 | Open and check | PDFium; test whether the text layer is usable | 5 |
 | Decode and render | Grey image at 200 dpi; scanned images are used directly where possible | 45 |
 | Clean | Quarter-turn detection, deskew, local contrast; no black-and-white conversion | 15 |
-| Find lines | CNN at 100 dpi gives a text map; connected regions become line boxes | 25 |
+| Find lines | CNN at about 100 dpi gives a text map; connected regions become line boxes | 25 |
 | Cut lines | Straighten and scale each line to 32 px high; group by width | 10 |
 | Read lines | Convolution-only CNN; each output column covers 4 px | 125 |
 | Decode text | Best path first; a small letter-sequence model only for low-confidence lines | 10 |
