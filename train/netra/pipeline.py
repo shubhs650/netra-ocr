@@ -10,7 +10,7 @@ are of integers and in the same order as there, so both give the same boxes for 
 
 import math
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -535,6 +535,20 @@ class TextLine:
     words: list[Word] = field(default_factory=list)
 
 
+PROBES = 6  # lines that tell whether the page is upside down
+PROBE_LENGTH = 15.0  # in heights, if there is a choice
+SURE = 0.9  # upright text reads with at least this mean confidence
+
+
+def turn_over(place: Line) -> Line:
+    return replace(place, ux=-place.ux, uy=-place.uy, bend=-place.bend)
+
+
+def _confidence(readings) -> float:
+    each = [char.confidence for chars, _ in readings for char in chars]
+    return sum(each) / len(each) if each else 0.0
+
+
 class Models:
     def __init__(self, finder: str, reader: str):
         self.finder, _ = load(finder)
@@ -548,13 +562,13 @@ class Models:
         image, frame = page.finder_input(turns, slope)
         return find_lines(run(self.finder, image)), frame
 
-    def read_line(self, page: Page, place: Line) -> list[Word]:
+    def read_line(self, page: Page, place: Line) -> tuple[list[Char], np.ndarray]:
         crop = page.cut(place)
         scores = run(self.reader, crop)[:, 0]
         classes = len(self.charset) + 1
         steps = scores.shape[0] // classes
         scores = scores.T.reshape(-1, classes)
-        return split_words(decode(scores, self.charset, 4.0 / steps), crop)
+        return decode(scores, self.charset, 4.0 / steps), crop
 
     def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:
         """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""
@@ -562,9 +576,28 @@ class Models:
         page = Page(grey, max(dpi, max(grey.shape) * 1.2 / FINDER_LIMIT * FINDER_DPI))
         fits, frame = self.lines(page)
         places = [on_page(line, frame) for line in fits]
-        words = [self.read_line(page, place) for place in places]
+
+        # Lines of middling length tell whether the page is upside down.
+        def far(i):
+            return abs((fits[i].x1 - fits[i].x0) / fits[i].height - PROBE_LENGTH)
+
+        probes = sorted(range(len(fits)), key=lambda i: (far(i), i))[:PROBES]
+        read = {i: self.read_line(page, places[i]) for i in probes}
+        is_flipped = False
+        if probes and _confidence(read.values()) < SURE:
+            turned = {i: self.read_line(page, turn_over(places[i])) for i in probes}
+            if _confidence(turned.values()) > _confidence(read.values()):
+                is_flipped, read = True, turned
+                places = [turn_over(place) for place in places]
+        for i in range(len(fits)):
+            if i not in read:
+                read[i] = self.read_line(page, places[i])
+
+        words = [split_words(*read[i]) for i in range(len(fits))]
         kept = [i for i in range(len(fits)) if words[i]]
         boxes = [Box(fits[i].x0, fits[i].x1, fits[i].y, fits[i].height) for i in kept]
+        if is_flipped:
+            boxes = [Box(-box.x1, -box.x0, -box.y, box.height) for box in boxes]
         lines = []
         for number, block in enumerate(order(boxes)):
             for row in block:
