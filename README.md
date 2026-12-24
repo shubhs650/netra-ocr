@@ -26,9 +26,9 @@ with PDFium.
 
 ```bash
 pip install "pypdfium2>=4.30"
-curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.2/netra-ocr-0.2-x86_64-linux.tar.gz
-tar -xf netra-ocr-0.2-x86_64-linux.tar.gz
-cd netra-ocr-0.2-x86_64-linux
+curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.3/netra-ocr-0.3-x86_64-linux.tar.gz
+tar -xf netra-ocr-0.3-x86_64-linux.tar.gz
+cd netra-ocr-0.3-x86_64-linux
 ./ocr file.pdf
 ```
 
@@ -52,7 +52,7 @@ where it was.
 | `--pages 1-3,7` or `--pages 5-` | Reads only these pages |
 | `--ocr-all` | Reads the image of every page, even if the PDF has the page's text |
 
-Newer than v0.2 are Excel files, and that the output file's name alone tells the format.
+Without `--format`, the name of the output file tells: `--output new.docx` is enough for a Word document.
 `./ocr --help` lists the rest, and [OUTPUT.md](docs/OUTPUT.md) describes the formats and exit codes.
 Without `--ocr-all`, a page whose own text is sound isn't read from its image.
 
@@ -81,7 +81,7 @@ which is why it runs in a process of its own, and they say nothing about how goo
 
 - Printed English only. Letters with accents are read too, but no other script and no handwriting.
 - Headings, lists and tables aren't always found rightly. In papers, 96% of the lines get the right kind,
-  but only 69% of the tables come out whole. Given a table's lines, 55% have no mistake in their cells.
+  but only 70% of the tables come out whole. Given a table's lines, 55% have no mistake in their cells.
   Formulas come out as plain characters.
 - Running heads are left out by `--format body` in 81% of the benchmark's cases, and by Indra in 90%.
 - A huge title on a page of small text may be missed.

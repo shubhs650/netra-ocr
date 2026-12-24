@@ -82,10 +82,10 @@ half of them with scan damage. Lines whose true kind isn't known are left out.
 | Whole tables, likewise | 70%, 63% | 82%, 70% |
 
 A third of the made pages have tables with dots between label and number, as the Federal Register prints
-them. With the trees of v0.2, these mostly came out line by line, in pieces or as pictures, and 65% of all
-tables on made pages came out whole. A table still comes out in two pieces at times, or with its caption or
-a note inside, and lists of authors are sometimes taken for tables. The next results are about the cells alone, so there the table
-reader is given the lines of each true table.
+them. Before the trees learned from such pages, these mostly came out line by line, in pieces or as
+pictures. A table still comes out in two pieces at times, or with its caption or
+a note inside, and lists of authors are sometimes taken for tables. The next results are about the cells
+alone, so there the table reader is given the lines of each true table.
 
 | | Papers | Made |
 | --- | ---: | ---: |
