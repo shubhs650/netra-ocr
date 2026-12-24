@@ -43,6 +43,7 @@ command goes on where it was.
 | `--format body` | Plain text without running heads, footers and page numbers, and with words in one piece that a line's end splits |
 | `--format json` or `--format hocr` | Gives each word with its place and confidence |
 | `--output new.docx` | A Word document with headings, paragraphs, lists, tables and pictures. `new.html` gives the same as a web page, and `new.md` all but the pictures |
+| `--output new.xlsx` | An Excel file with all tables, each on a sheet of its own, and with numbers that Excel can add up |
 | `--output new.pdf` | Makes the PDF searchable: the same file with invisible text in its place |
 | `--report pages.csv` | Also writes a table with the quality of each page |
 | `--cores 4` | Uses this many cores. Without it, all of them |

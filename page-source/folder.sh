@@ -17,7 +17,7 @@ read_folder() {
   exec 9>"$to/.netra/lock"
   flock -n 9 || { echo "ocr: another run is writing to $to" >&2; exit 1; }
   case $format in
-    text | body) ending=txt ;; markdown | md) ending=md ;; word | docx) ending=docx ;;
+    text | body) ending=txt ;; markdown | md) ending=md ;; word | docx) ending=docx ;; excel | xlsx) ending=xlsx ;;
     *) ending=$format ;;
   esac
   [ "$format" != pdf ] || [ ! "$from" -ef "$to" ] ||

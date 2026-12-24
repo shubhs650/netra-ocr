@@ -12,7 +12,7 @@ use netra::look::Style;
 use netra::margin::without_line_numbers;
 use netra::order::Box;
 use netra::page::{GreyPage, Kind, Line, PageText, Word};
-use netra::{html, markdown, word};
+use netra::{excel, html, markdown, word};
 
 /// A line of a page at 200 dpi. Words in capitals after a "!" are bold, and those after "/" italic.
 fn line(text: &str, x: i32, y: i32, height: i32) -> Line {
@@ -218,6 +218,33 @@ fn numbered(texts: &[&str]) -> PageText {
     page
 }
 
+/// Numbers in print, with their value and Excel's format for them. Without these they stay text.
+const NUMBERS: [(&str, &str, &str); 16] = [
+    ("2015", "2015", "0"),
+    ("−1,234.50", "-1234.5", "#,##0.00"),
+    ("$ 12,050,000", "12050000", "\"$\"#,##0"),
+    ("-€0.5", "-0.5", "\"€\"0.0"),
+    (".05", "0.05", ".00"),
+    ("0.00", "0", "0.00"),
+    ("12.5%", "0.125", "0.0%"),
+    ("5 %", "0.05", "0%"),
+    ("100%", "1", "0%"),
+    ("007", "", ""),
+    ("1,23", "", ""),
+    ("1.2.3", "", ""),
+    ("(3)", "", ""),
+    ("5.", "", ""),
+    ("-", "", ""),
+    ("1234567890123456", "", ""),
+];
+
+fn check_numbers() {
+    for (text, value, format) in NUMBERS {
+        let (own_value, own_format) = excel::number(text).unwrap_or_default();
+        assert!(own_value == value && own_format == format, "{}: {}", text, own_value);
+    }
+}
+
 /// A title at the top of three pages is a running head.
 fn check_running_titles() {
     let mut document = Document::default();
@@ -274,6 +301,7 @@ fn check_line_numbers() {
 fn main() {
     check_line_numbers();
     check_running_titles();
+    check_numbers();
     let document = document();
     let text = markdown::write(&document);
     let expected = MARKDOWN.replace(';', "\"");
@@ -302,6 +330,8 @@ fn main() {
         std::fs::write(format!("{}/sample.md", folder), &text).expect("the Markdown file");
         std::fs::write(format!("{}/sample.html", folder), &page).expect("the HTML file");
         std::fs::write(format!("{}/sample.docx", folder), &file).expect("the Word file");
+        let tables = excel::write(&document).expect("an Excel file");
+        std::fs::write(format!("{}/sample.xlsx", folder), &tables).expect("the Excel file");
     }
-    println!("{} blocks as Markdown, HTML and Word", document.blocks.len());
+    println!("{} blocks as Markdown, HTML, Word and Excel", document.blocks.len());
 }

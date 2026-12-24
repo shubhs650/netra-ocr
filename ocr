@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# usage: ocr FILE.pdf [--format text|body|markdown|html|word|json|hocr|pdf] [--output FILE]
-#                     [--cores N] [--dpi N] [--pages 1-3,7] [--ocr-all] [--password TEXT]
-#                     [--models FOLDER] [--report FILE] [--stats]
+# usage: ocr FILE.pdf [--format text|body|markdown|html|word|excel|json|hocr|pdf]
+#                     [--output FILE] [--cores N] [--dpi N] [--pages 1-3,7] [--ocr-all]
+#                     [--password TEXT] [--models FOLDER] [--report FILE] [--stats]
 #        ocr FOLDER --output FOLDER [--again] ..
 #
 # Reads a PDF and writes its text to standard output, or to a file. If it gets a folder, it reads all
@@ -14,6 +14,7 @@
 #                     body: without running heads, footers and page numbers, and with words in one
 #                     piece that a line's end splits
 #                     markdown, html, word: a document with headings, paragraphs, lists and tables
+#                     excel: all tables, each on a sheet of its own
 #                     json: all of that, and the place of each line and word
 #                     hocr: the place of each line and word
 #                     pdf: the same PDF, in which you can now search, and select and copy text
@@ -53,8 +54,8 @@ while [ $# -gt 0 ]; do
         wrong "--cores needs a number from 1 to 1024, not '$value'"
       cores=$value ;;
     --format)
-      [[ $value =~ ^(text|body|markdown|md|html|word|docx|json|hocr|pdf|look)$ ]] ||
-        wrong "--format needs text, body, markdown, html, word, json, hocr or pdf, not '$value'"
+      [[ $value =~ ^(text|body|markdown|md|html|word|docx|excel|xlsx|json|hocr|pdf|look)$ ]] ||
+        wrong "--format needs text, body, markdown, html, word, excel, json, hocr or pdf, not '$value'"
       format=$value ;;
     --output) output=$value ;;
     --models) models=$value ;;
@@ -82,6 +83,7 @@ if [ -z "$format" ]; then
   format=text
   [ -d "$file" ] || case ${output,,} in
     *.docx) format=word ;;
+    *.xlsx) format=excel ;;
     *.md | *.markdown) format=markdown ;;
     *.html | *.htm) format=html ;;
     *.json) format=json ;;
@@ -119,7 +121,7 @@ find_engine() {
 [ "${replaces:-}" != yes ] || [ "$format" != pdf ] || engine+=(--replace-text)
 options=(--format "$format" --models "$models" "${source[@]}")
 # What a heading or a table is shows in the page's picture, also if its text is known.
-case $format in markdown | md | html | word | docx | json | look) source+=(--with-pixels) ;; esac
+case $format in markdown | md | html | word | docx | excel | xlsx | json | look) source+=(--with-pixels) ;; esac
 case $format in html | word | docx) source+=(--with-colors) ;; esac
 if [ -d "$file" ]; then
   [ -n "$output" ] || wrong "a folder needs --output with another folder"
@@ -131,7 +133,7 @@ if [ -d "$file" ]; then
 fi
 engine+=(--format "$format")
 [ "$format" != pdf ] || engine+=(--original "$file")
-case $format in pdf | word | docx)
+case $format in pdf | word | docx | excel | xlsx)
   [ -n "$output" ] || [ ! -t 1 ] || wrong "$format can't be shown here, so add --output FILE" ;;
 esac
 [ -z "$report" ] || engine+=(--report "$report" --name "${name:-$(basename "$file")}")

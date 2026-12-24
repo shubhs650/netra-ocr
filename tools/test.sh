@@ -72,11 +72,7 @@ for t in "${tests[@]}"; do
   fi
 done
 if command -v python3 >/dev/null; then
-  python3 -c '
-import json, xml.dom.minidom
-json.load(open("build/tests/sample.json", encoding="utf-8"))
-xml.dom.minidom.parse("build/tests/sample.hocr")'
-  echo "the JSON and hOCR samples are well-formed"
+  python3 tests/samples.py build/tests
   python3 tests/page_source.py
   if python3 -c 'import pypdfium2_raw' 2>/dev/null; then
     python3 tests/folders.py
