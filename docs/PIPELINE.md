@@ -26,7 +26,8 @@ and the crops are sampled, so the reader gets pixels that were resampled once.
 ## Finder
 
 - **Input:** the page at 100 dpi, upright and without skew. Its sides are multiples of 16, filled up
-  with 0. Ink is divided by that of the page's darkest thousandth.
+  with 0. Ink is divided by that of the page's darkest thousandth. Empty margins are left
+  out, but for 16 to 32 px beside the ink.
 - **Output:** three maps at a quarter of that size, so a cell covers 8 px of a 200 dpi page.
   - Maps 0 and 1 are the scores (logits) of the "core" in the upper and the lower half of a cell. The
     core is the middle half of the box's height, over the line's whole length.
