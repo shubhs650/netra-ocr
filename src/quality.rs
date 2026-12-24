@@ -74,6 +74,11 @@ pub fn report(file: &str, sheets: &mut [Sheet]) -> String {
     out
 }
 
+/// The report on a document that can't be read.
+pub fn refusal(file: &str, reason: &str) -> String {
+    format!("{}{},,,,,{}\n", HEAD, field(file), field(reason))
+}
+
 fn field(text: &str) -> String {
     if text.contains([',', '"', '\n', '\r']) {
         return format!("\"{}\"", text.replace('"', "\"\""));

@@ -31,7 +31,9 @@ def pdf(*texts) -> bytes:
 def start(*arguments):
     environment = os.environ | {"NETRA_PYTHON": sys.executable}
     command = [ROOT / "ocr", *arguments]
-    return subprocess.Popen(command, stderr=subprocess.PIPE, text=True, env=environment)
+    return subprocess.Popen(
+        command, stderr=subprocess.PIPE, text=True, env=environment, start_new_session=True
+    )
 
 
 def ocr(*arguments, status=0) -> str:
@@ -97,20 +99,26 @@ def main():
             ocr(old, "--output", old / "new", "--format", "pdf", status=3)
         assert len(rows(old / "new")) == 5, rows(old / "new")
 
-        # A stop leaves only whole files, and the same command does the others.
+        # Ctrl-C leaves only whole files, twice or not, and the same command does the others.
         many, out = Path(folder) / "many", Path(folder) / "out"
         many.mkdir()
         for i in range(60):
             (many / f"{i}.pdf").write_bytes(pdf(f"File number {i}"))
-        run = start(many, "--output", out)
-        while len(times(out)) < 3:
-            time.sleep(0.01)
-        run.send_signal(signal.SIGTERM)
-        said = run.communicate()[1]
-        first = times(out)
-        assert run.returncode == 130 and len(first) < 60, (run.returncode, len(first), said)
-        assert not list(out.rglob("*.part")), said
+        for count in (1, 2):
+            before = len(times(out))
+            run = start(many, "--output", out)
+            while len(times(out)) < before + 3:
+                time.sleep(0.01)
+            for _ in range(count):
+                os.killpg(run.pid, signal.SIGINT)
+                time.sleep(0.02)
+            said = run.communicate()[1]
+            first = times(out)
+            assert run.returncode == 130 and len(first) < 60, (run.returncode, len(first), said)
+            assert "finishing" in said and "failed" not in said, said
+            assert count == 2 or not list(out.rglob("*.part")), said
         ocr(many, "--output", out)
+        assert not list(out.rglob("*.part"))
         assert len(rows(out)) == 60 and first.items() <= times(out).items()
         for i in range(60):
             assert (out / f"{i}.txt").read_text() == f"File number {i}\n\f"

@@ -155,6 +155,8 @@ impl Reader for Hasher {
         0
     }
 
+    fn keep_memory(&self, _memory: usize) {}
+
     fn read(
         &self,
         page: &GreyPage,
@@ -322,7 +324,7 @@ fn main() {
     pages.pop();
     pages.push(message(6, [0; 6], "it is damaged".as_bytes()));
     let (result, output) = run(&pages.concat(), Format::Json, 2);
-    if !matches!(&result, Err(Stop::Broken(reason)) if reason == "it is damaged") {
+    if !matches!(&result, Err(Stop::Refused(reason)) if reason == "it is damaged") {
         fail("a refused document has no reason");
     }
     if output.matches("{\"page\":").count() != 5 {

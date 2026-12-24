@@ -103,22 +103,20 @@ find_engine() {
   fi
 }
 
+[ "${replaces:-}" != yes ] || [ "$format" != pdf ] || engine+=(--replace-text)
+options=(--format "$format" --models "$models" "${source[@]}")
+# What a heading or a table is shows in the page's picture, also if its text is known.
+case $format in markdown | md | html | word | docx | json | look) source+=(--with-pixels) ;; esac
 if [ -d "$file" ]; then
   [ -n "$output" ] || wrong "a folder needs --output with another folder"
   [ -z "$report" ] || wrong "the report on a folder is report.csv in the other folder"
-  options=(--format "$format" --models "$models" "${source[@]}")
   find_engine
   export NETRA_ENGINE=$program
   . "$root/page-source/folder.sh"
   read_folder "$file" "$output"
 fi
 engine+=(--format "$format")
-if [ "$format" = pdf ]; then
-  engine+=(--original "$file")
-  [ "${replaces:-}" != yes ] || engine+=(--replace-text)
-fi
-# What a heading or a table is shows in the page's picture, also if its text is known.
-case $format in markdown | md | html | word | docx | json | look) source+=(--with-pixels) ;; esac
+[ "$format" != pdf ] || engine+=(--original "$file")
 case $format in pdf | word | docx)
   [ -n "$output" ] || [ ! -t 1 ] || wrong "$format can't be shown here, so add --output FILE" ;;
 esac

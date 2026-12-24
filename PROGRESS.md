@@ -70,8 +70,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    on after a stop, and lists all pages with their quality in `report.csv`. Quality and the true share of
    right words have a correlation of 0.97 (`src/quality.rs`, `tests/folders.py`).
 4. **Next:** train again with documents that `train/make_documents.py` prints, because headings get
-   lost on pages with three narrow columns. Then faster folders of many small PDFs: starting costs about
-   100 ms a file.
+   lost on pages with three narrow columns.
 
 ## Next
 
