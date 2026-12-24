@@ -211,7 +211,8 @@ class PageMaker:
         """Entries of an index or a price list, whose numbers come after a comma, or after dots or
         dashes up to the column's edge. What doesn't fit goes on in the next row, further in."""
         r = self.rng
-        kind = r.choice((",", ",", ".", ".", ". ", "-", "—", " "))
+        # Dashes are rare in books, and with many of them the finder takes the rules of charts for text.
+        kind = r.choice("-—") if r.random() < 0.04 else r.choice((",", ",", ".", ".", ". ", " "))
         inset = r.uniform(0.8, 2) * style.size
         mark, number = r.choice(("Fig.", "No.", "Plate", "Art.")) if r.random() < 0.15 else "", r.randint(1, 80)
         for _ in range(r.randint(8, 40)):
@@ -341,6 +342,111 @@ class PageMaker:
             y = self.paragraph(x, y, width, bottom, small, small.height * 1.3, r.choice(("center", "left")), caption)
         return y + style.size * r.uniform(0.5, 1.5)
 
+    def rule(self, x0, y0, x1, y1, thick, dash=0.0, tone=255):
+        """A level or upright rule, in pieces of `dash` pixels if that isn't 0."""
+        length, at = max(x1 - x0, y1 - y0), 0.0
+        while at < length:
+            end = min(length, at + dash) if dash else length
+            piece = (x0 + at, y0, x0 + end, y0) if x1 - x0 > y1 - y0 else (x0, y0 + at, x0, y0 + end)
+            self.pen.draw.line(piece, fill=tone, width=thick)
+            at = end + dash * 0.7
+
+    def separator(self, x, y, width, style):
+        """One or two level rules between blocks, as wide as the column or short."""
+        r = self.rng
+        long = width if r.random() < 0.5 else width * r.uniform(0.03, 0.5)
+        left = x + r.choice((0, 0.5)) * (width - long)
+        dash = r.uniform(3, 25) if r.random() < 0.3 else 0.0
+        y += r.uniform(0.2, 1) * style.size
+        for _ in range(r.choice((1, 1, 1, 2))):
+            self.rule(left, y, left + long, y, r.choice((1, 1, 2, 3, 5)), dash)
+            y += r.uniform(3, 9)
+        return y + r.uniform(0.3, 1) * style.size
+
+    def charts(self, x, y, width, bottom, style):
+        """Up to three charts side by side. Only their numbers, names and titles are text: the
+        axes, ticks, grids, bars, dashed curves and the samples in the legend are not."""
+        r = self.rng
+        some = r.randint(1, max(1, min(3, int(width / (12 * style.size)))))
+        high = min(r.uniform(0.35, 1) * width / some, bottom - y)
+        if high < 8 * style.size:
+            return y
+        small = Style(style.font, style.size * r.uniform(0.6, 1), style.engine)
+        for i in range(some):
+            self.chart(x + i * width / some, y, width / some - style.size, y + high - 2 * small.height, small)
+        return y + high + style.size
+
+    def chart(self, x, y, width, bottom, style):
+        r, d = self.rng, self.pen.draw
+        em = style.size
+        if r.random() < 0.5:
+            title = self.text.prose(r.randint(5, 25))
+            if self.width(title, style) < width:
+                self.put(x + (width - self.width(title, style)) / 2, y + style.top, title, style)
+            y += 1.4 * style.height
+        x0, x1, y0, y1 = x + 3.5 * em, x + width, y + 0.5 * em, bottom
+        thick, tick = r.choice((1, 1, 2, 3)), r.uniform(0, 0.6) * em
+        rows, cols = r.randint(2, max(2, min(9, int((y1 - y0) / (1.6 * em))))), r.randint(2, max(2, min(10, int((x1 - x0) / (3 * em)))))
+        across, down = r.random() < 0.5, r.random() < 0.3
+        dash, tone = r.uniform(2, 14) if r.random() < 0.4 else 0.0, r.randint(90, 255)
+        step, unit = r.choice((1, 2, 5, 10, 25, 100, 0.1, 0.5, 0.25)), r.choice(("", "", "", "%"))
+        for i in range(rows + 1):
+            at = y1 - (y1 - y0) * i / rows
+            if across:
+                self.rule(x0, at, x1, at, 1, dash, tone)
+            if tick >= 1:
+                self.rule(x0 - tick, at, x0, at, thick)
+            text = f"{i * step:g}{unit}"
+            if self.width(text, style) < 3 * em - tick:
+                self.put(x0 - tick - 0.4 * em - self.width(text, style), at - style.height / 2 + style.top, text, style)
+        names = r.choice((lambda i: str(1990 + i), lambda i: str(i * 5), lambda i: self.text.tag(), lambda i: "ABCDEFGHIJKL"[i]))
+        for i in range(cols):
+            at = x0 + (x1 - x0) * (i + 0.5) / cols
+            if down:
+                self.rule(at, y0, at, y1, 1, dash, tone)
+            if tick >= 1:
+                self.rule(at, y1, at, y1 + tick, thick)
+            text = names(i)
+            if self.width(text, style) < (x1 - x0) / cols - em:
+                self.put(at - self.width(text, style) / 2, y1 + tick + 0.2 * em + style.top, text, style)
+        if r.random() < 0.6:
+            d.rectangle((x0, y0, x1, y1), outline=255, width=thick)
+        else:
+            self.rule(x0, y1, x1, y1, thick)
+            self.rule(x0, y0, x0, y1, thick)
+        kind, series = r.choice(("bars", "curves", "ranges", "levels", "points")), r.randint(1, 4)
+        for k in range(series):
+            shade, wide = r.randint(80, 255), r.choice((1, 2, 3))
+            values = [y1 - (y1 - y0) * r.uniform(0.03, 0.95) for _ in range(cols)]
+            middles = [x0 + (x1 - x0) * (i + (k + 1) / (series + 1)) / cols for i in range(cols)]
+            half = 0.4 * (x1 - x0) / cols / (series + 1)
+            for at, value in zip(middles, values):
+                if kind == "bars":
+                    d.rectangle((at - half, value, at + half, y1), fill=shade if r.random() < 0.8 else None, outline=255)
+                elif kind == "ranges":  # a range has a short rule at each end
+                    end = min(y1, value + r.uniform(0.05, 0.3) * (y1 - y0))
+                    self.rule(at, value, at, end, wide)
+                    self.rule(at - half, value, at + half, value, wide)
+                    self.rule(at - half, end, at + half, end, wide)
+                elif kind == "levels":
+                    self.rule(at - half * r.uniform(1, 2.5), value, at + half * r.uniform(1, 2.5), value, wide, r.choice((0.0, 0.0, 5.0)))
+                elif kind == "points":
+                    d.ellipse((at - 2 * wide, value - 2 * wide, at + 2 * wide, value + 2 * wide), fill=shade)
+            if kind == "curves":
+                d.line(list(zip(middles, values)), fill=shade, width=wide)
+        if r.random() < 0.6:  # the legend, on clean ground
+            left, top = x0 + r.uniform(0.05, 0.4) * (x1 - x0), y0 + r.uniform(0.02, 0.3) * (y1 - y0)
+            sample, rows = r.uniform(0.8, 3) * em, [self.text.prose(r.randint(3, 16)) for _ in range(series)]
+            right = left + sample + 1.6 * em + max(self.width(t, style) for t in rows)
+            if right < x1 and top + series * 1.3 * style.height < y1:
+                box = (left - 0.5 * em, top - 0.3 * em, right, top + series * 1.3 * style.height)
+                # What was printed there is gone, so no tick's number may stand there. They are all outside.
+                d.rectangle(box, fill=0, outline=r.choice((0, 255)))
+                for i, text in enumerate(rows):
+                    at = top + i * 1.3 * style.height
+                    self.rule(left, at + style.height / 2, left + sample, at + style.height / 2, r.choice((1, 2, 3, 5)), r.choice((0.0, 3.0, 6.0)))
+                    self.put(left + sample + 0.6 * em, at + style.top, text, style)
+
     def form(self, x, y, width, bottom, style, pitch):
         """Names and values in boxes, as in a drawing's title block or an invoice."""
         r = self.rng
@@ -377,6 +483,10 @@ class PageMaker:
                 y = self.index(x, y, width, bottom, body, pitch)
             elif kind == "table":
                 y = self.table(x, y + body.size, width, bottom, body, pitch)
+            elif kind == "chart":
+                y = self.charts(x, y + body.size, width, bottom, body)
+            elif kind == "rule":
+                y = self.separator(x, y, width, body)
             elif kind == "figure":
                 y = self.figure(x, y + body.size, width, bottom, body)
             elif kind == "form":
@@ -387,13 +497,14 @@ class PageMaker:
                 y = start + pitch
 
     MIXES = {  # what kinds of page there are, and what is on them
-        "book": (30, {"text": 80, "heading": 6, "figure": 4, "gap": 5}),
-        "paper": (28, {"text": 60, "heading": 14, "figure": 8, "table": 7, "list": 6}),
-        "report": (22, {"text": 30, "heading": 16, "list": 16, "table": 18, "figure": 8, "form": 5, "gap": 7}),
+        "book": (30, {"text": 80, "heading": 6, "figure": 4, "gap": 5, "rule": 3}),
+        "paper": (28, {"text": 60, "heading": 14, "figure": 5, "chart": 7, "table": 7, "list": 6, "rule": 2}),
+        "report": (22, {"text": 30, "heading": 16, "list": 16, "table": 18, "figure": 5, "chart": 8, "form": 5, "gap": 7, "rule": 4}),
+        "charts": (6, {"chart": 45, "table": 15, "text": 20, "heading": 8, "rule": 6}),
         "form": (10, {"form": 35, "table": 30, "text": 10, "heading": 10, "list": 10, "gap": 10}),
         "contents": (5, {"contents": 70, "heading": 15, "gap": 10}),
-        "index": (5, {"index": 90, "heading": 10}),
-        "lexicon": (5, {"text": 95, "heading": 5}),  # narrow columns with little between them
+        "index": (5, {"index": 85, "heading": 10, "rule": 5}),
+        "lexicon": (5, {"text": 90, "heading": 5, "rule": 5}),  # narrow columns with little between them
         "spread": (4, {"text": 80, "heading": 8, "index": 12}),  # two pages of a book in one image
         "drawing": (5, {"figure": 65, "form": 15, "table": 10, "list": 5}),
         "plain": (0, {"text": 90, "heading": 10}),  # one column, for tests of the text alone
@@ -441,7 +552,7 @@ class PageMaker:
             y = self.paragraph(left, y, width, y + h * 0.2, title, title.height * r.uniform(1.15, 1.4), r.choice(("center", "left")), self.text.prose(r.randint(10, 90)))
             y += body.size * r.uniform(0.5, 2)
         most = width / (body.size * 13)
-        columns = {"book": 2 if r.random() < 0.2 else 1, "paper": r.choice((1, 2, 2, 2, 3)), "report": r.choice((1, 1, 1, 2)),
+        columns = {"book": 2 if r.random() < 0.2 else 1, "paper": r.choice((1, 2, 2, 2, 3)), "report": r.choice((1, 1, 1, 2)), "charts": r.choice((1, 1, 2)),
                    "index": r.choice((2, 2, 3, 4)), "lexicon": r.choice((2, 2, 3)), "spread": 2}.get(kind, 1)
         columns = max(1, min(columns, int(most)))
         gutter = body.size * r.uniform(*{"index": (0.7, 2.5), "lexicon": (0.6, 1.6), "spread": (2, 10)}.get(kind, (1.1, 3))) if columns > 1 else 0
