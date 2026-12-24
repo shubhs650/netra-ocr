@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runs each step of reading a page on made-up pages, maps and scores, and compares the results
+//! with those of the plain Python version, which `tests/make_reading.py` wrote to a file.
+
+use netra::clean::Ink;
+use netra::crc::Crc;
+use netra::ctc::Decoder;
+use netra::cut::{Cutter, Frame, Place};
+use netra::lines::Lines;
+use netra::order::{Block, Box, order};
+use netra::page::GreyPage;
+use netra::skew::{SLOPE_UNITS, Skew, find_turn};
+use netra::tensor::{Plane, Tensor};
+use std::fmt::Write;
+
+fn main() {
+    let path = std::env::args().nth(1).unwrap_or_default();
+    let Ok(expected) = std::fs::read_to_string(&path) else {
+        println!("FAILED can't read {}", path);
+        std::process::exit(1);
+    };
+    let mut out = String::new();
+    pages(&mut out);
+    maps(&mut out);
+    layouts(&mut out);
+    scores(&mut out);
+
+    let (mut failures, mut count) = (0, 0);
+    let mut wanted = expected.lines();
+    for line in out.lines() {
+        count += 1;
+        let wanted = wanted.next().unwrap_or("");
+        if line.trim_end() != wanted.trim_end() {
+            failures += 1;
+            if failures <= 10 {
+                println!("FAILED line {}: {}\n    Python: {}", count, line, wanted);
+            }
+        }
+    }
+    failures += wanted.count();
+    println!("{} results, {} differ from Python", count, failures);
+    if count == 0 || failures > 0 {
+        std::process::exit(1);
+    }
+}
+
+/// Made-up numbers, the same as in the Python version.
+fn mix(a: i64, b: i64) -> i64 {
+    let x = (a as u32).wrapping_mul(73_856_093) ^ (b as u32).wrapping_mul(19_349_663);
+    (x.wrapping_mul(83_492_791) >> 13) as i64
+}
+
+struct Made {
+    w: i64,
+    h: i64,
+    slope: i64,
+    is_turned: bool,
+    shade: i64,
+    noise: i64,
+    flip: bool,
+    dpi: usize,
+}
+
+impl Made {
+    fn page(&self) -> GreyPage {
+        let (width, height) = (self.w as usize, self.h as usize);
+        // Rows with a gap between them, whose bytes nothing may read.
+        let stride = width + 3;
+        let mut pixels = vec![77; stride * height];
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let v = if self.is_turned { self.pixel(self.h, self.w, y, x) } else { self.pixel(self.w, self.h, x, y) };
+                pixels[y as usize * stride + x as usize] = v;
+            }
+        }
+        GreyPage { width, height, stride, dpi: self.dpi, pixels }
+    }
+
+    fn pixel(&self, w: i64, h: i64, x: i64, y: i64) -> u8 {
+        let down = y + 1000 - ((x * self.slope) >> 9);
+        let (row, v) = (down / 34, down % 34);
+        let along = x + mix(row, 5) % 80;
+        let (col, u) = (along / 12, along % 12);
+        let in_text = x > 40 && x < w - 40 && y > 40 && y < h - 40 && col % 7 != 6;
+        let in_glyph =
+            (6..26).contains(&v) && u >= 2 && mix(row * 1000 + col, v / 4 * 8 + u / 3) % 4 != 0;
+        let ink = if in_text && in_glyph { 170 } else { 0 };
+        let mut grey = 235 - self.shade * x / w - ink - mix(x, y) % self.noise;
+        if x > w - 30 && y < h / 2 {
+            grey = 20;
+        }
+        if self.flip { 255 - grey as u8 } else { grey as u8 }
+    }
+}
+
+const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 7] = [
+    (700, 500, 0, false, 0, 8, false, 200),
+    (1001, 703, 11, false, 90, 20, false, 200),
+    (640, 901, -20, true, 60, 12, false, 200),
+    (900, 640, 3, false, 40, 10, true, 300),
+    (131, 67, 0, false, 10, 5, false, 200),
+    (1, 1, 0, false, 0, 1, false, 200),
+    (33, 500, 0, false, 0, 5, false, 72),
+];
+const PLACES: [[f64; 7]; 8] = [
+    [0.5, 0.5, 1.0, 0.0, 400.0, 25.0, 0.0],
+    [0.5, 0.4, 0.9998, 0.02, 380.0, 21.5, 0.0],
+    [0.4, 0.5, -1.0, 0.0, 300.0, 40.0, 0.0],
+    [0.3, 0.6, 0.0, 1.0, 200.0, 80.0, 0.0],
+    [0.5, 0.5, 0.9950, -0.1, 420.0, 30.0, 0.0003],
+    [0.05, 0.02, 0.8, 0.6, 90.0, 17.0, 0.0],
+    [0.5, 0.5, 1.0, 0.0, 420.0, 160.0, 0.0],
+    [0.99, 0.99, 1.0, 0.0, 3.0, 9.0, 0.0],
+];
+
+/// Adding 0 turns -0 into 0, whose sign the compilers may choose differently.
+fn show_bits(out: &mut String, values: &[f64]) {
+    for (i, &value) in values.iter().enumerate() {
+        let gap = if i == 0 { "" } else { " " };
+        let _ = write!(out, "{}{:016x}", gap, (value + 0.0).to_bits());
+    }
+}
+
+fn crc_of_plane(crc: &Crc, plane: &Plane) -> u32 {
+    let bytes: Vec<u8> = plane.data.iter().flat_map(|v| (v + 0.0).to_le_bytes()).collect();
+    crc.of(&bytes)
+}
+
+fn pages(out: &mut String) {
+    let crc = Crc::new();
+    // All pages use the same memory, as they do in the engine.
+    let (mut ink, mut skew, mut cutter) = (Ink::default(), Skew::default(), Cutter::default());
+    let mut plane = Plane::default();
+    for (n, &(w, h, slope, is_turned, shade, noise, flip, dpi)) in PAGES.iter().enumerate() {
+        let page = Made { w, h, slope, is_turned, shade, noise, flip, dpi }.page();
+        ink.read(&page);
+        let rows: Vec<u8> = (0..page.height).flat_map(|y| page.row(y).to_vec()).collect();
+        let _ = write!(out, "page {} grey {:08x} ink", n, crc.of(&rows));
+        for level in &ink.levels {
+            let _ = write!(out, " {:08x}", crc.of(&level.data[..level.w * level.h]));
+        }
+        let (turns, slope) = find_turn(&ink.levels[1], &mut skew);
+        let _ = writeln!(out, "\ncontrast {} turns {} slope {}", ink.contrast(), turns, slope);
+        for (turns, slope) in [(0, 0.0), (1, 0.0), (2, 0.03), (3, -0.05)] {
+            let frame = cutter.finder_input(&ink, dpi as f64, turns, slope, &mut plane);
+            let _ = write!(out, "finder {} {} ", plane.h, plane.w);
+            let _ = write!(out, "{:08x} ", crc_of_plane(&crc, &plane));
+            show_bits(out, &[frame.ox, frame.oy, frame.ux, frame.uy]);
+            out.push('\n');
+        }
+        for [x, y, ux, uy, length, height, bend] in PLACES {
+            let (cx, cy) = (x * w as f64, y * h as f64);
+            cutter.line(&ink, &Place { cx, cy, ux, uy, length, height, bend }, &mut plane);
+            let _ = writeln!(out, "crop {} {:08x}", plane.w, crc_of_plane(&crc, &plane));
+        }
+    }
+    assert!(SLOPE_UNITS == 512.0);
+}
+
+/// Lines of text cores with gaps, slopes and bends, some of which touch, and noise.
+fn made_maps(n: i64, h: i64, w: i64) -> Tensor {
+    let mut maps = Tensor::default();
+    maps.reshape(h as usize, w as usize, 3, 0);
+    let core = |r: i64, c: i64| {
+        let mut away = 1 << 20;
+        for k in 0..2 * h / 9 {
+            let (a, b) = (mix(k, n) % (w / 3), w - mix(k, n + 50) % (w / 2));
+            let hole = mix(k, n + 90) % w;
+            let x = c - w / 2;
+            let middle = 32 * (9 * k + 5)
+                + x * (mix(k, n + 7) % 5 - 2)
+                + (x * x * (n % 3)).div_euclid(64);
+            if c >= a && c < b && (c - hole).abs() > k % 5 {
+                away = away.min((32 * r - middle).abs());
+            }
+        }
+        ((80 - away).max(-90) + mix(r + 17 * n, c) % 40 - 20) as f32 / 16.0
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let height = (mix(y / 5, n) % 300 - 100 + mix(y, x) % 9) as f32 / 512.0;
+            let lanes = [core(2 * y, x), core(2 * y + 1, x), height, 0.0, 0.0, 0.0, 0.0, 0.0];
+            maps.run_mut(y as usize, 0)[x as usize] = lanes.into();
+        }
+    }
+    maps
+}
+
+fn show_order(out: &mut String, blocks: &[Block]) {
+    for (i, block) in blocks.iter().enumerate() {
+        out.push_str(if i == 0 { "" } else { " | " });
+        for (j, row) in block.iter().enumerate() {
+            out.push_str(if j == 0 { "" } else { " / " });
+            for (k, line) in row.iter().enumerate() {
+                let _ = write!(out, "{}{}", if k == 0 { "" } else { " " }, line);
+            }
+        }
+    }
+    out.push('\n');
+}
+
+fn maps(out: &mut String) {
+    let frame = Frame { ox: 3.5, oy: -7.25, ux: 1.99, uy: 0.13 };
+    let mut lines = Lines::default();
+    for (n, (h, w)) in [(40, 60), (90, 130), (55, 200), (30, 30), (4, 4)].into_iter().enumerate() {
+        lines.find(&made_maps(n as i64, h, w));
+        let _ = writeln!(out, "maps {} lines {}", n, lines.found.len());
+        for f in &lines.found {
+            out.push_str("line ");
+            show_bits(out, &[f.x0, f.x1, f.y, f.slope, f.bend, f.height, f.thickness]);
+            let _ = write!(out, " {}\non page ", f.weight);
+            let q = f.on_page(&frame);
+            show_bits(out, &[q.cx, q.cy, q.ux, q.uy, q.length, q.height, q.bend]);
+            out.push('\n');
+        }
+        let boxes: Vec<Box> =
+            lines.found.iter().map(|f| Box { x0: f.x0, x1: f.x1, y: f.y, height: f.height }).collect();
+        out.push_str("order ");
+        show_order(out, &order(&boxes));
+    }
+}
+
+/// Zones of one to four columns, with lines missing, short or moved.
+fn layouts(out: &mut String) {
+    for n in 0..60 {
+        let (mut boxes, mut y) = (Vec::new(), 0);
+        for zone in 0..4 {
+            let columns = 1 + mix(zone, n) % 4;
+            let wide = 800 / columns;
+            for r in 0..mix(zone + 9, n) % 9 + 1 {
+                for c in 0..columns {
+                    let m = mix(r * 10 + c, n * 10 + zone);
+                    if m % 11 == 0 {
+                        continue;
+                    }
+                    let length = if m % 3 == 0 { 20 + m / 11 % (wide - 50) } else { wide - 30 };
+                    let x0 = c * wide + m / 7 % 5;
+                    boxes.push(Box {
+                        x0: x0 as f64,
+                        x1: (x0 + length) as f64,
+                        y: y as f64 + (m / 13 % 9) as f64 / 4.0 + (c * 2) as f64,
+                        height: (12 + m / 17 % 3 + 8 * (zone % 2) * (n % 2)) as f64,
+                    });
+                }
+                y += if mix(r, n) % 5 == 0 { 21 } else { 15 };
+            }
+            y += 10 * (mix(zone, n + 3) % 4);
+        }
+        let _ = write!(out, "layout {} ", n);
+        show_order(out, &order(&boxes));
+    }
+}
+
+const CHARSET: &str = " abcdefghij°µ";
+
+fn scores(out: &mut String) {
+    let charset: Vec<char> = CHARSET.chars().collect();
+    let classes = charset.len() as i64 + 1;
+    let mut decoder = Decoder::default();
+    for (n, (steps, per_column)) in [(40, 1), (64, 2), (1, 1), (90, 1)].into_iter().enumerate() {
+        let n = n as i64;
+        let mut scores = Tensor::default();
+        scores.reshape(1, steps as usize, (classes * per_column) as usize, 0);
+        for t in 0..steps * per_column {
+            // Each step has a favorite, which often stays for the next step or is the blank.
+            let favorite = mix(t / 2, n) % (2 * classes) % (classes + 3) % classes;
+            for c in 0..classes {
+                let extra = if c == favorite { 5.0 } else { 0.0 };
+                let value = (mix(t, c + n) % 64) as f32 / 16.0 + extra;
+                let channel = (t % per_column * classes + c) as usize;
+                let run = scores.run_mut(0, channel / 8);
+                run[(t / per_column) as usize].as_mut_array()[channel % 8] = value;
+            }
+        }
+        let mut crop = Plane::new(32, 4 * steps as usize);
+        for (i, pixel) in crop.data.iter_mut().enumerate() {
+            let x = i as i64 % (4 * steps);
+            *pixel = if mix(x / 3, n) % 4 == 0 { 1.0 } else { 0.0 };
+        }
+        decoder.decode(&scores, &charset);
+        decoder.split_words(&crop);
+        let _ = write!(out, "scores {} ", n);
+        for (i, c) in decoder.chars.iter().enumerate() {
+            let gap = if i == 0 { "" } else { " " };
+            let _ = write!(out, "{}{},{},{}", gap, c.char as u32, c.x0, c.x1);
+        }
+        out.push('\n');
+        for word in &decoder.words {
+            let text: String = decoder.chars[word.from..word.to].iter().map(|c| c.char).collect();
+            let thousandths = (word.confidence * 1000.0).round();
+            let _ = writeln!(out, "word {} {} {} {}", text, word.x0, word.x1, thousandths);
+        }
+    }
+}
