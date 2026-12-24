@@ -66,8 +66,8 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 2. **Headings, paragraphs, lists, captions and tables with their cells.** Decision
    trees find them (`src/structure.rs`, `src/tables.rs`), and `--format markdown`, `html`, `word` and
    `json` write them. [docs/MODEL_CARD.md](docs/MODEL_CARD.md) has the results: 96% of the lines are
-   right. Of the tables, 69% in papers and 80% in pages we made come out with exactly their lines, and
-   given these, 56 and 85% have no mistake in their cells.
+   right. Of the tables, 70% in papers and 82% in pages we made come out with exactly their lines, and
+   given these, 55 and 84% have no mistake in their cells.
 3. **A quality for each page, and whole folders.** `ocr FOLDER --output OTHER` reads all PDFs in it, goes
    on after a stop, and lists all pages with their quality in `report.csv`. Quality and the true share of
    right words have a correlation of 0.96 (`src/quality.rs`, `tests/folders.py`).

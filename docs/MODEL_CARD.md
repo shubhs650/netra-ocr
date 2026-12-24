@@ -75,11 +75,11 @@ half of them with scan damage. Lines whose true kind isn't known are left out.
 
 | | Papers | Made |
 | --- | ---: | ---: |
-| Lines whose kind is right | 96.2% | 96.6% |
-| Whole headings found, and right among those found | 92%, 86% | 93%, 92% |
-| Whole paragraphs, likewise | 78%, 76% | 85%, 80% |
-| Whole list items, likewise | 88%, 87% | 78%, 83% |
-| Whole tables, likewise | 69%, 61% | 80%, 69% |
+| Lines whose kind is right | 95.9% | 97.1% |
+| Whole headings found, and right among those found | 92%, 87% | 93%, 93% |
+| Whole paragraphs, likewise | 78%, 75% | 86%, 80% |
+| Whole list items, likewise | 86%, 85% | 78%, 84% |
+| Whole tables, likewise | 70%, 63% | 82%, 70% |
 
 A third of the made pages have tables with dots between label and number, as the Federal Register prints
 them. With the trees of v0.2, these mostly came out line by line, in pieces or as pictures, and 65% of all
@@ -90,17 +90,16 @@ reader is given the lines of each true table.
 | | Papers | Made |
 | --- | ---: | ---: |
 | Tables | 66 | 274 |
-| Pairs of cells beside or below each other | F 0.943 | F 0.976 |
-| Tables without any mistake in their rows, columns and wide cells | 56% | 85% |
+| Pairs of cells beside or below each other | F 0.942 | F 0.976 |
+| Tables without any mistake in their rows, columns and wide cells | 55% | 84% |
 
-In tagged PDFs from governments and arXiv, 65 to 76% of the lines have the kind that the tags say, but
+In tagged PDFs from governments and arXiv, 69 to 78% of the lines have the kind that the tags say, but
 these tags are often wrong.
 
 ## Known limits
 
 - In tables without lines, a cell over several rows comes out as several cells. Of the tables in papers,
-  44% have a mistake somewhere in their rows, columns or wide cells. The most common one is that two
-  rows of numbers become one where the text beside them has two lines.
+  45% have a mistake somewhere in their rows, columns or wide cells.
 - Lines with only a number, a letter or a short word have more errors than whole lines: about 6% of
   their characters on our test PDFs, for each reader alone.
 - The long s (ſ) of print before 1800 isn't among the characters that the readers know.
