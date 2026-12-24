@@ -1,51 +1,93 @@
 # Netra OCR
 
-A CPU-only OCR engine for printed English in PDFs, written from first principles in Anthropic's
-[Rattle](https://github.com/anthropics/rattle) language. Code and weights are to be Apache 2.0.
+Netra reads printed English from PDFs and scans, on ordinary CPUs. It needs no GPU, no cloud and no
+machine learning library: everything after the page image is written from first principles in
+Anthropic's [Rattle](https://github.com/anthropics/rattle) language. Code and weights are Apache 2.0.
 
-**Status: early.** On 40 pages of a public benchmark it takes 196 ms a page on one core with AVX2,
-against 763 ms for the next fastest engine. Of the eight engines compared, it makes the fewest errors
-on old print, and only the two sizes of PP-OCRv6 make fewer on modern print.
-[docs/BENCHMARK.md](docs/BENCHMARK.md) has the numbers, and shows where it loses.
-[PROGRESS.md](PROGRESS.md) says what is done and what comes next.
+| | Netra | Indra Tiny | Tesseract 5.5 |
+| --- | ---: | ---: | ---: |
+| Pages a second on one core | 4.4 | 1.1 | 0.9 |
+| Pages a second on four cores | 15.5 | 3.8 | 3.1 |
+| Memory for each worker | 61 MB | 444 MB | 116 MB |
+| Errors in modern print (OmniDocBench, edit distance) | 0.045 | 0.083 | 0.090 |
+| Errors in old print (BHL, wrong characters) | 3.5% | 5.7% | 6.4% |
 
-## Try it
+All engines read the same images on the same shared cloud machine with 4 virtual cores at 2.1 GHz. The
+speeds are for Netra on AVX2, while the others could use the CPU's AVX-512. With that, Netra
+reads 5.8 pages a second on one core and 22 on four.
+[The benchmark report](docs/BENCHMARK.md) has five more engines, the method, and where Netra loses: on
+modern print PP-OCRv6 makes at least a third fewer errors, at a ninth of the speed or less.
 
-You need x86-64 Linux with AVX2. This installs the compiler, builds the tests and runs them:
+## Use it
 
-```bash
-git clone https://github.com/shubhs650/netra-ocr && cd netra-ocr && tools/test.sh
-```
-
-The text of a PDF, as plain text, JSON or hOCR (this needs `pip install pypdfium2`):
-
-```bash
-./ocr file.pdf --format json --cores 4
-```
-
-JSON and hOCR say which lines are running heads, footers and page numbers. `--format body` gives plain
-text without them, and with words in one piece that a line's end splits.
-
-Speed of the kernels on your machine, with 1 thread and with 4:
+You need x86-64 Linux, a CPU with AVX2 (most since 2013), and Python 3.9 or later, which opens the PDFs
+with PDFium.
 
 ```bash
-bench/run.sh kernels 1
-bench/run.sh kernels 4
+pip install "pypdfium2>=4.30"
+curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.1/netra-ocr-0.1-x86_64-linux.tar.gz
+tar -xf netra-ocr-0.1-x86_64-linux.tar.gz
+netra-ocr-0.1-x86_64-linux/ocr file.pdf
 ```
 
-## Where things are
+| Option | What it does |
+| --- | --- |
+| `--format body` | Plain text without running heads, footers and page numbers, and with words in one piece that a line's end splits |
+| `--format json` or `--format hocr` | Gives each word with its place and confidence |
+| `--cores 4` | Uses this many cores. Without it, all of them |
+| `--pages 1-3,7` or `--pages 5-` | Reads only these pages |
+| `--ocr-all` | Reads the image of every page, even if the PDF has the page's text |
+
+`./ocr --help` lists the rest, and [OUTPUT.md](docs/OUTPUT.md) describes the formats and exit codes.
+Without `--ocr-all`, a page whose own text is sound isn't read from its image.
+
+## How it works
+
+1. PDFium opens the PDF in its own process and draws each page at 200 dpi.
+2. The engine straightens the page and evens out its contrast.
+3. A small network marks the lines of text, and each line is cut out, 32 pixels high.
+4. A second network reads each line. Lines with a doubtful character are read again by a larger one, and
+   a small language model helps to choose.
+5. The lines are put in reading order.
+
+Each core reads its own page. The networks are convolution-only, with 8-bit weights, and all models take
+2.5 MB together. The [model card](docs/MODEL_CARD.md) says what they learned from.
+[ARCHITECTURE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/ARCHITECTURE.md) and
+[PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) have the details.
+
+The matrix kernels are machine code with a proof that they compute the plain integer formula, which the
+compiler checks. The engine in the release is also proved memory safe as a whole: no page image or
+weights file, however damaged, can make it read or write out of bounds. The proofs don't cover PDFium,
+which is why it runs in a process of its own, and they say nothing about how good the text is.
+
+## Limits
+
+- Printed English only. Letters with accents are read too, but no other script and no handwriting.
+- Tables and formulas come out as lines of text, without their structure.
+- Running heads are left out by `--format body` in 80% of the benchmark's cases, and by Indra in 90%.
+- Very large print, with capitals over 0.6 inches high, is misread.
+- Linux on x86-64 only.
+- Rattle is a research preview that nobody maintains. The same source also builds with `rustc`.
+
+## Build it yourself
+
+```bash
+git clone https://github.com/shubhs650/netra-ocr && cd netra-ocr
+tools/test.sh            # installs the compiler, builds everything and runs all tests
+./ocr file.pdf           # the first run builds the engine
+tools/prove.sh engine    # makes the faster, proved engine in 6 to 10 minutes; needs 12 GB of memory
+```
 
 | Path | Contents |
 | --- | --- |
-| `src/` | The engine, in Rattle's Rust dialect. It also builds with `rustc`, as a check. |
-| `int8/` | The int8 matrix kernels in machine code, with a proof that they are correct |
-| `programs/` | The engine's command line |
-| `page-source/` | Opens PDFs with PDFium, in its own process |
-| `tests/` | Test programs, and fixtures that hold PyTorch's results |
-| `bench/` | Speed tests of our own code |
-| `benchmark/` | The comparison with other OCR engines on public pages |
-| `train/` | Python for model descriptions, training and export |
-| `tools/` | Compiler setup, build scripts and the test runner |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md), [benchmark](docs/BENCHMARK.md), [engine code](docs/ENGINE.md), [weights format](docs/WEIGHTS_FORMAT.md), [output formats](docs/OUTPUT.md), [page pipe](docs/PIPE.md), [speed log](docs/PERF_LOG.md) |
-| `DECISIONS.md` | Technical choices, with one line of reasoning each |
-| `DATA_LICENSES.md` | Every font, text and image source |
+| `src/`, `programs/` | The engine and its command line, in Rattle's Rust dialect |
+| `int8/` | The matrix kernels in machine code, with their proof |
+| `page-source/` | Opens PDFs with PDFium |
+| `train/` | Data, training and export of the models, in Python |
+| `benchmark/` | The comparison with other engines |
+| `tests/`, `bench/`, `tools/` | Tests, speed tests and build scripts |
+
+[PROGRESS.md](https://github.com/shubhs650/netra-ocr/blob/main/PROGRESS.md) says what is done and what
+comes next, and
+[DECISIONS.md](https://github.com/shubhs650/netra-ocr/blob/main/DECISIONS.md) why things are as they are.
+Every font, text and image that the models learned from is in [DATA_LICENSES.md](DATA_LICENSES.md).

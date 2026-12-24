@@ -27,8 +27,8 @@ These are results of 24 December 2026, with the engine and weights of commit `3b
 a cloud VM with 4 virtual cores of an Intel Xeon at 2.1 GHz, which has AVX-512 VNNI, and 15 GB of
 memory. Every engine may use what the CPU has, and "Netra on AVX2" shows ours without AVX-512.
 
-The scripts and how to run them are in [benchmark/](../benchmark/README.md), and the scores with all
-their digits in [benchmark/scores.json](../benchmark/scores.json). Every number that isn't marked as
+The scripts and how to run them are in [benchmark/](https://github.com/shubhs650/netra-ocr/tree/main/benchmark), and the scores with all
+their digits in [benchmark/scores.json](https://github.com/shubhs650/netra-ocr/blob/main/benchmark/scores.json). Every number that isn't marked as
 published was measured here.
 
 <!-- table engines -->

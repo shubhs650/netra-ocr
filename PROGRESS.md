@@ -12,7 +12,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | M4. PDF to text at full speed | Done |
 | M5. Public benchmark | Done with the final weights: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | M6. Int8 and proofs | Done |
-| M7. Win and release | Final weights and their benchmark are in. Next comes v0.1 |
+| M7. Win and release | [v0.1](https://github.com/shubhs650/netra-ocr/releases/tag/v0.1) is the first release. It meets all targets, but scaling was only measured on 4 virtual cores, not on physical ones |
 
 ## Start a session
 

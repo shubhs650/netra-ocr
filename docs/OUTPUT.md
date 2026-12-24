@@ -10,7 +10,7 @@ Messages go to standard error. All text is UTF-8. `ocr --help` explains the opti
 | `json` | The place, confidence and kind of each line, and the place and confidence of each word |
 | `hocr` | The same as [hOCR](https://kba.github.io/hocr-spec/1.2/), which many tools for scanned books read |
 
-Lines come in reading order. [PIPELINE.md](PIPELINE.md) says how that is found.
+Lines come in reading order. [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) says how that is found.
 
 ## JSON
 
