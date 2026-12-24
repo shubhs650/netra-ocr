@@ -10,7 +10,7 @@ import os
 import sys
 from ctypes import POINTER, c_char_p, c_double, c_float, c_int, c_uint, c_ulong, c_void_p
 
-GREY_BITMAP = 1  # FPDFBitmap_Gray
+GREY_BITMAP, COLOR_BITMAP = 1, 2  # FPDFBitmap_Gray and FPDFBitmap_BGR
 WITH_ANNOTATIONS = 1  # FPDF_ANNOT
 TEXT, IMAGE, FORM = 1, 3, 5  # kinds of objects on a page
 INVISIBLE = 3  # FPDF_TEXTRENDERMODE_INVISIBLE

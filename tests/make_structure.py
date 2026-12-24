@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Writes tests/fixtures/structure.z: some pages as the engine sees them, and the parts, rows and
-cells that the plain Python version finds on them. tests/structure.rs has to find the same.
+"""Writes tests/fixtures/structure.z: some pages as the engine sees them, and the parts, pictures, rows
+and cells that the plain Python version finds on them. tests/structure.rs has to find the same.
 
     python tests/make_structure.py LOOK_FILE:PAGE ..
 
@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "train"))
 
 from netra.forest import Forest  # noqa: E402
 from netra.format import read_tensors  # noqa: E402
+from netra.pictures import with_pictures  # noqa: E402
 from netra.structure import Sheet, find_units  # noqa: E402
 from netra.tables import find_grid, split_title  # noqa: E402
 from netra.truth import KINDS  # noqa: E402
@@ -62,14 +63,21 @@ def answers(look, forests) -> str:
     # The engine has these as 32-bit numbers.
     for line in look["lines"]:
         line["words"] = [word[:2] + [float(np.float32(v)) for v in word[2:]] for word in line["words"]]
-    out = []
+    parts, grids = [], {}
     for kind, unit in find_units(Sheet(look), forests):
         grid = find_grid(look, unit, forests) if KINDS[kind] == "table" else None
         if grid:
             title, unit = split_title(look, unit, grid)
             if title:
-                out.append("part caption " + " ".join(map(str, title)))
-        out.append(f"part {KINDS[kind]} " + " ".join(map(str, unit)))
+                parts.append(("caption", title))
+            grids[unit[0]] = grid
+        parts.append((KINDS[kind], unit))
+    out = []
+    for kind, unit, area in with_pictures(look, parts):
+        out.append(f"part {kind} " + " ".join(map(str, unit)))
+        if area:
+            out.append("area " + " ".join(f"{v:.3f}" for v in area))
+        grid = grids.get(unit[0]) if kind == "table" else None
         if grid:
             out.append(f"grid {grid.rows} {grid.columns}")
             for c in grid.cells:

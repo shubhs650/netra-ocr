@@ -23,7 +23,7 @@ import sys
 import termios
 import time
 
-from pdfium import GREY_BITMAP, WITH_ANNOTATIONS, Pdfium, PdfiumError
+from pdfium import COLOR_BITMAP, GREY_BITMAP, WITH_ANNOTATIONS, Pdfium, PdfiumError
 from scans import Scans
 from text_layer import sound_words
 
@@ -35,18 +35,18 @@ WAIT_MS = 200  # between looks at children that may hang
 PIPE_BYTES = 1 << 20
 # A page buffer up to this size is kept for the next page.
 KEPT_BYTES = 32 << 20
+MAX_COLOR_BYTES = 128 << 20
 WANTED = b"+"  # what a child tells the parent if the engine had to wait
 
 
 class Options:
     file = password = pages = list = None
-    dpi, jobs, ocr_all, with_pixels = 200, 1, False, False
+    dpi, jobs, ocr_all, with_pixels, with_colors = 200, 1, False, False, False
 
 
-def message(kind, turn, page=0, width=0, height=0, stride=0, dpi=0, length=0):
-    return struct.pack(
-        "<4sHHIIIIIIQ24x", b"NPG1", 1, kind, turn, page, width, height, stride, dpi, length
-    )
+def message(kind, turn, page=0, width=0, height=0, stride=0, dpi=0, length=0, has_colors=False):
+    sizes = (turn, page, width, height, stride, dpi, length, has_colors)
+    return struct.pack("<4sHHIIIIIIQB23x", b"NPG1", 1, kind, *sizes)
 
 
 def write_all(*parts):
@@ -116,7 +116,7 @@ class Board:
 class Child:
     def __init__(self, pdf, options, board, me, bell):
         self.pdf, self.options, self.board, self.me, self.bell = pdf, options, board, me, bell
-        self.pixels = None
+        self.pixels = [None, None]  # grey, and in color
         self.scans = Scans(pdf, options.file)
 
     def run(self):
@@ -176,18 +176,22 @@ class Child:
                 if payload is not None and options.with_pixels:
                     pixels = self.grey(page, width, height)
                     length = 4 + len(payload) + len(pixels)
-                    start = message(BOTH, turn, index, width, height, width, dpi, length)
-                    return start, struct.pack("<I", len(payload)), payload, pixels
+                    colors = self.colors(page, width, height)
+                    start = message(BOTH, turn, index, width, height, width, dpi, length, bool(colors))
+                    return start, struct.pack("<I", len(payload)), payload, pixels, *colors
                 if payload is not None:
                     return message(WORDS, turn, index, width, height, 0, dpi, len(payload)), payload
             scan = self.scans.find(page, size, dpi)
             if scan:
                 data, *sides = scan
                 (width, height), dpi = scan_size(sides, size, dpi)
-                return message(JPEG, turn, index, width, height, 0, dpi, len(data)), data
+                colors = self.colors(page, width, height)
+                start = message(JPEG, turn, index, width, height, 0, dpi, len(data), bool(colors))
+                return start, data, *colors
             width, height = drawn_size(size, dpi)
-            pixels = self.grey(page, width, height)
-            return message(GREY, turn, index, width, height, width, dpi, len(pixels)), pixels
+            pixels, colors = self.grey(page, width, height), self.colors(page, width, height)
+            start = message(GREY, turn, index, width, height, width, dpi, len(pixels), bool(colors))
+            return start, pixels, *colors
         finally:
             pdf.ClosePage(page)
 
@@ -203,20 +207,33 @@ class Child:
         return payload
 
     def grey(self, page, width, height):
-        """The page's image, in memory that the next page uses again."""
-        pdf, size = self.pdf, width * height
-        if self.pixels is None or not size <= len(self.pixels) <= max(size, KEPT_BYTES):
-            self.pixels = mmap.mmap(-1, max(size, 1))
-        address = ctypes.addressof(ctypes.c_char.from_buffer(self.pixels))
-        ctypes.memset(address, 255, size)
-        bitmap = pdf.bitmap_CreateEx(width, height, GREY_BITMAP, address, width)
-        if not bitmap:
-            raise PdfiumError("PDFium can't make an image of this size")
         # With FPDF_GRAYSCALE, PDFium would turn each color of an image to grey one by one, which
         # takes several times as long. Drawing into a grey image does the same.
+        return self.drawn(page, width, height, 0)
+
+    def colors(self, page, width, height):
+        """The page in color at half its size, if pictures are wanted, for the end of a message."""
+        width, height = (width + 1) // 2, (height + 1) // 2
+        if not self.options.with_colors or 3 * width * height > MAX_COLOR_BYTES:
+            return []
+        return [self.drawn(page, width, height, 1)]
+
+    def drawn(self, page, width, height, is_colored):
+        """The page's image, in memory that the next page uses again."""
+        row = width * (3 if is_colored else 1)
+        pdf, size = self.pdf, row * height
+        pixels = self.pixels[is_colored]
+        if pixels is None or not size <= len(pixels) <= max(size, KEPT_BYTES):
+            pixels = self.pixels[is_colored] = mmap.mmap(-1, max(size, 1))
+        address = ctypes.addressof(ctypes.c_char.from_buffer(pixels))
+        ctypes.memset(address, 255, size)
+        form = COLOR_BITMAP if is_colored else GREY_BITMAP
+        bitmap = pdf.bitmap_CreateEx(width, height, form, address, row)
+        if not bitmap:
+            raise PdfiumError("PDFium can't make an image of this size")
         pdf.RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, WITH_ANNOTATIONS)
         pdf.bitmap_Destroy(bitmap)
-        return memoryview(self.pixels)[:size]
+        return memoryview(pixels)[:size]
 
 
 def whole_size(size, dpi):
@@ -402,6 +419,8 @@ def options_from(arguments):
             files += rest
         elif argument == "--ocr-all":
             options.ocr_all = True
+        elif argument == "--with-colors":
+            options.with_colors = True
         elif argument == "--with-pixels":
             options.with_pixels = True
         elif argument in ("--dpi", "--jobs", "--password", "--pages", "--list"):
