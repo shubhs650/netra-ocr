@@ -60,7 +60,7 @@ def one(job):
     from netra.pagegen import PageMaker
 
     cv2.setNumThreads(1)
-    out, name, split, i, level, skew, kind, images, blocks = job
+    out, name, split, i, level, skew, kind, images, blocks, letters = job
     if split not in _maker:
         _maker[split] = PageMaker(split, 0)
     maker = _maker[split]
@@ -74,7 +74,7 @@ def one(job):
     if blocks:
         from netra.blocks import save as save_blocks
 
-        save_blocks(out / f"{i:05d}.npz", page, maker.rng, blocks)
+        save_blocks(out / f"{i:05d}.npz", page, maker.rng, blocks, letters)
     else:
         save(out / f"{i:05d}.npz", page, maker.rng)
     return i
@@ -92,11 +92,12 @@ def main():
     p.add_argument("--kind", help="one of PageMaker.MIXES, such as plain; mixed if left out")
     p.add_argument("--images", action="store_true")
     p.add_argument("--blocks", type=int, default=0, help="so many small parts of each page alone, in DATA/blocks")
+    p.add_argument("--letters", action="store_true", help="the small parts are single letters")
     a = p.parse_args()
     out = DATA / ("page-images" if a.images else "blocks" if a.blocks else "pages") / a.name
     out.mkdir(parents=True, exist_ok=True)
     suffix = ".json" if a.images else ".npz"
-    jobs = [(out, a.name, a.split, i, a.level, a.skew, a.kind, a.images, a.blocks) for i in range(a.first, a.first + a.pages)
+    jobs = [(out, a.name, a.split, i, a.level, a.skew, a.kind, a.images, a.blocks, a.letters) for i in range(a.first, a.first + a.pages)
             if not (out / f"{i:05d}{suffix}").exists()]
     start = time.time()
     with ProcessPoolExecutor(a.workers) as pool:

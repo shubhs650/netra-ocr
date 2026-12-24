@@ -75,7 +75,8 @@ first published in 2026, which is after the public benchmarks were made.
 - **Alone:** people often have only a title, a cell of a table or a page number as an image. With
   `--short`, `make_lines.py` and `make_pdf_lines.py` make lines of a few characters, cut with the
   larger mistakes that the finder makes there. With `--blocks`, `make_pages.py` and `make_pdf_pages.py`
-  give the finder small parts of pages, by the engine's own steps.
+  give the finder small parts of pages, by the engine's own steps. With `--letters` too, those are
+  single letters.
 
 A tenth of the documents are only for tests, as `pdf-test`, `pdf-short-test` and `pdf-val`. They are no
 benchmark. `train/read_blocks.py` reads single blocks of them, and counts errors by their length.
@@ -128,8 +129,10 @@ of lines have 1.29, 3.98, 1.50 and 2.95% errors.
 8 bits cost 0.01 points on the clean lines and 0.05 on the damaged ones, where 0.1 is allowed.
 
 **The finder** covers the middle half of each line. On real modern pages, what it finds and the truth
-share 89.7% of the area that either has, where the first weights had 87.7%, and on made pages 87.9%
-and 86.2%. It finds 97% of the lines of modern pages. Most of the rest are pieces of formulas.
+share 89.7% of the area that either has, where the first weights had 87.7%, and on made pages 88.3%
+and 86.2%. The last 4,600 steps were for small images that hold a number or a short word alone. Of
+612 such images from test PDFs, with 1 to 8 characters, the engine read 90.8% right before and
+93.3% after. Whole pages stayed the same. It finds 97% of the lines of modern pages. Most of the rest are pieces of formulas.
 
 **The reader** is the design `tall` of `train/netra/models.py`, which keeps the height of the letters for
 longer than `base`. Both cost the same. More steps no longer help it: from step 28,000 to 34,000 its
