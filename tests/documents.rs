@@ -272,6 +272,7 @@ fn check_dotted_columns() {
         line("2015 ........ 307", 100, 140, 30),
         line("2021 ........ 689", 100, 180, 30),
         line("Total 996", 100, 220, 30),
+        line("Estimates", 100, 260, 30),
     ];
     let cells = vec![
         cell(0, 0, 1, 0, (0, 1)),
@@ -284,13 +285,13 @@ fn check_dotted_columns() {
         cell(2, 2, 1, 2, (2, 3)),
         cell(3, 0, 1, 3, (0, 1)),
         cell(3, 2, 1, 3, (1, 2)),
+        cell(4, 1, 1, 4, (0, 1)),
     ];
-    let grid = Grid { rows: 4, columns: 3, cells };
+    let grid = Grid { rows: 5, columns: 3, cells };
     let mut document = Document { size: [595.0, 842.0], ..Document::default() };
     document.add(page(0, vec![(Role::Table, lines, Some(grid))]));
     document.finish();
-    let expected =
-        "| Fiscal Year | Number |\n| --- | --- |\n| 2015 | 307 |\n| 2021 | 689 |\n| Total | 996 |";
+    let expected = "| Fiscal Year | Number |\n| --- | --- |\n| 2015 | 307 |\n| 2021 | 689 |\n| Total | 996 |\n| Estimates |  |";
     assert_eq!(markdown::write(&document).trim(), expected);
 }
 
