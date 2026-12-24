@@ -3,10 +3,13 @@
 //! A matrix kernel for 8-bit weights that needs no assembly. It has the interface of the crate
 //! `int8` and gives the same sums, but multiplies numbers of 16 bits.
 
-use crate::gemm::{PANEL, ROWS};
+use crate::gemm::ROWS;
 use crate::tensor::LANES;
 use std::simd::num::SimdInt;
 use std::simd::{ToBytes, i16x16, i32x8, i32x16, simd_swizzle};
+
+/// Outputs that the kernel gives at once for each row.
+pub const OUTPUTS: usize = 16;
 
 /// An input: from 0 to 255, in as many bits as the kernel multiplies.
 pub type Number = i16;
@@ -15,48 +18,40 @@ const LARGEST: i8 = 64;
 /// Sums of this many products stay below 2^31.
 const MOST_INPUTS: usize = 1 << 15;
 const PAIRS: usize = LANES / 2;
-const SUMS: usize = ROWS * PANEL;
+const SUMS: usize = ROWS * OUTPUTS;
 
 /// The weights of 16 outputs for 8 inputs: for each two inputs, those of 8 outputs side by side.
 type Weights = [[i16x16; 2]; PAIRS];
 
-/// The weights and biases of 16 outputs.
+/// The weights of 16 outputs.
 pub struct Panel {
     weights: Vec<Weights>,
-    /// `None` if they are all 0.
-    biases: Option<[i32; PANEL]>,
 }
 
 impl Panel {
     /// Weight `i` of output `o` is at `64 * (i / 4) + 4 * o + i % 4`. It gives `None` unless there
     /// is a multiple of 8 inputs, at most 32,768, and no weight is beyond 64 either way.
-    pub fn new(weights: Vec<i8>, biases: &[i32; PANEL]) -> Option<Panel> {
-        let inputs = weights.len() / PANEL;
-        let is_whole = weights.len() % (LANES * PANEL) == 0 && inputs <= MOST_INPUTS;
+    pub fn new(weights: Vec<i8>) -> Option<Panel> {
+        let inputs = weights.len() / OUTPUTS;
+        let is_whole = weights.len() % (LANES * OUTPUTS) == 0 && inputs <= MOST_INPUTS;
         if !is_whole || weights.iter().any(|w| !(-LARGEST..=LARGEST).contains(w)) {
             return None;
         }
         let mut panel = vec![[[i16x16::splat(0); 2]; PAIRS]; inputs / LANES];
         for i in 0..inputs {
-            for o in 0..PANEL {
+            for o in 0..OUTPUTS {
                 let pair = &mut panel[i / LANES][i % LANES / 2][o / LANES];
-                let weight = weights[4 * PANEL * (i / 4) + 4 * o + i % 4];
+                let weight = weights[4 * OUTPUTS * (i / 4) + 4 * o + i % 4];
                 pair.as_mut_array()[2 * (o % LANES) + i % 2] = weight as i16;
             }
         }
-        let has_biases = biases.iter().any(|&b| b != 0);
-        Some(Panel { weights: panel, biases: has_biases.then_some(*biases) })
+        Some(Panel { weights: panel })
     }
 
-    /// The sums of 6 rows and 16 outputs, each from its bias: that of row `r` and output `o` is
-    /// number `16 r + o`. Input `8 b + i` of row `r` is `x[b * stride + 8 r + i]`.
+    /// The sums of 6 rows and 16 outputs. That of row `r` and output `o` is number `16 r + o`.
+    /// Input `8 b + i` of row `r` is `x[b * stride + 8 r + i]`.
     pub fn multiply(&self, x: &[Number], stride: usize, sums: &mut [i32; SUMS]) {
         multiply(x, stride, &self.weights, sums);
-        if let Some(biases) = &self.biases {
-            for (i, sum) in sums.iter_mut().enumerate() {
-                *sum += biases[i % PANEL];
-            }
-        }
     }
 }
 

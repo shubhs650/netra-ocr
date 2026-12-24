@@ -1,0 +1,85 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `wide::add_products` in AVX-512, for processors with VNNI.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from RattleAssembly.Body use Body
+from RattleAssembly.Notation use
+    Instruction, above_or_equal, add, at, below, cmp, imm, jcc, label, r8, r9, rcx, rdi, reg,
+    ret, rsi, size32, vaddress, vmov, vpbroadcast, vpsub, vreg, vstore, vzeroupper
+from RattleAssembly.WideNotation use vpdpbusd, wide
+from std.List use List, [], ◌∷◌
+
+abbrev pub blocks : ℕ
+blocks = 0
+
+abbrev pub finish : ℕ
+finish = 1
+
+-- Vectors 0 to 11 hold the sums, two for each row, and 12 and 13 hold weights. 14 is for work.
+abbrev pub clear : (vector : ℕ) → Instruction
+clear v = wide (vpsub size32 v v (vreg v))
+
+abbrev pub store_sums : (vector : ℕ) → Instruction
+store_sums v = wide (vstore (at rdi (64 * v)) v)
+
+-- Four inputs of row `r` times the weights in 12 and 13: the first four of the block or the last,
+-- by `q`. `vpdpbusd` adds four products to each sum.
+abbrev pub row : (q r : ℕ) → List Instruction → List Instruction
+row q r rest =
+    wide (vpbroadcast size32 14 (vaddress (at rsi (8 * r + 4 * q))))
+    ∷ vpdpbusd (2 * r) 14 (vreg 12)
+    ∷ vpdpbusd (2 * r + 1) 14 (vreg 13)
+    ∷ rest
+
+-- All six rows.
+abbrev pub group : (q : ℕ) → List Instruction → List Instruction
+group q rest =
+    wide (vmov 12 (vaddress (at r8 (128 * q))))
+    ∷ wide (vmov 13 (vaddress (at r8 (128 * q + 64))))
+    ∷ row q 0 (row q 1 (row q 2 (row q 3 (row q 4 (row q 5 rest)))))
+
+-- `sums` is in rdi, `x` in rsi and rdx, `stride` in rcx, and `w` in r8 and r9. rsi and r8 move on
+-- to the next block of eight inputs, until r8 comes to the end of the weights, which r9 holds.
+abbrev pub code : List Instruction
+code =
+    clear 0
+    ∷ clear 1
+    ∷ clear 2
+    ∷ clear 3
+    ∷ clear 4
+    ∷ clear 5
+    ∷ clear 6
+    ∷ clear 7
+    ∷ clear 8
+    ∷ clear 9
+    ∷ clear 10
+    ∷ clear 11
+    ∷ add r9 (reg r8)
+    ∷ cmp r8 (reg r9)
+    ∷ jcc above_or_equal finish
+    ∷ label blocks
+    ∷ group 0 (group 1 (
+        add rsi (reg rcx)
+        ∷ add r8 (imm 256)
+        ∷ cmp r8 (reg r9)
+        ∷ jcc below blocks
+        ∷ label finish
+        ∷ store_sums 0
+        ∷ store_sums 1
+        ∷ store_sums 2
+        ∷ store_sums 3
+        ∷ store_sums 4
+        ∷ store_sums 5
+        ∷ store_sums 6
+        ∷ store_sums 7
+        ∷ store_sums 8
+        ∷ store_sums 9
+        ∷ store_sums 10
+        ∷ store_sums 11
+        ∷ vzeroupper
+        ∷ ret
+        ∷ []))
+
+abbrev pub body : Body
+body = record { code = code; Claims = Unit }

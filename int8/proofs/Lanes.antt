@@ -3,27 +3,29 @@
 -- What the instructions for one row do to one vector of sums.
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.int8.crate.proofs.Numbers use pair_of_products, two, word, word-add
+from Rattle.int8.crate.proofs.Numbers use
+    extended8, four_products, pair_of_products, two, word, word-add
 from RattleAssembly.Operands use sign_extended
 from RattleAssembly.Proofs.Lanes use joined-lt, lane-first, lane-joined, lane-lane
 from RattleAssembly.State use joined, lane, size16, size32, size8
 from RattleAssembly.Vector use byte_products, on_integers, signed_products
+from RattleAssembly.Wide use byte_products as byte_products_of_four
 from RattleIntegers.Integer use magnitude, modulo, ℤ, ◌+ℤ◌
 from RattleIntegers.Proofs.Modulo use modulo-lt
 from native.Nat use mod-eq_of_lt
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- Four inputs, in each lane of 32 bits.
-abbrev pub spread : (a : ℕ → ℕ) → ℕ
-spread a = joined size32 8 λ _. lane size32 0 (joined size8 4 a)
+abbrev pub spread : (lanes : ℕ) (a : ℕ → ℕ) → ℕ
+spread lanes a = joined size32 lanes λ _. lane size32 0 (joined size8 4 a)
 
 -- Weights, four for each lane.
-abbrev pub weights : (u : ℕ → ℤ) → ℕ
-weights u = joined size8 32 λ j. modulo (u j) (2 ^ 8)
+abbrev pub weights : (lanes : ℕ) (u : ℕ → ℤ) → ℕ
+weights lanes u = joined size8 (4 * lanes) λ j. modulo (u j) (2 ^ 8)
 
 abbrev pub pairs : (a : ℕ → ℕ) (u : ℕ → ℤ) → ℕ
 pairs a u = joined size16 16 λ h.
-    on_integers byte_products size16 (lane size16 h (spread a)) (lane size16 h (weights u))
+    on_integers byte_products size16 (lane size16 h (spread 8 a)) (lane size16 h (weights 8 u))
 
 abbrev pub fours : (a : ℕ → ℕ) (u : ℕ → ℤ) (ones : ℕ) → ℕ
 fours a u ones = joined size32 8 λ k.
@@ -34,14 +36,14 @@ group_of a u k =
     two (a 0) (a 1) (u (4 * k + 0)) (u (4 * k + 1))
     +ℤ two (a 2) (a 3) (u (4 * k + 2)) (u (4 * k + 3))
 
-mod _ (a : ℕ → ℕ) (u : ℕ → ℤ)
+mod _ (lanes : ℕ) (a : ℕ → ℕ) (u : ℕ → ℤ)
     (are_bytes : (j : ℕ) → a j < 256)
     (are_small : (j : ℕ) → magnitude (u j) ≤ 64) where
-  input_at : (k i : ℕ) → k < 8 → i < 4 → lane size8 (4 * k + i) (spread a) ≡ a i
+  input_at : (k i : ℕ) → k < lanes → i < 4 → lane size8 (4 * k + i) (spread lanes a) ≡ a i
   input_at k i has_k has_i =
-      sym (lane-lane size8 size32 4 i k (spread a) refl has_i)
+      sym (lane-lane size8 size32 4 i k (spread lanes a) refl has_i)
       ∙ ap (lane size8 i)
-          (lane-joined size32 k 8 (λ _. lane size32 0 (joined size8 4 a)) has_k
+          (lane-joined size32 k lanes (λ _. lane size32 0 (joined size8 4 a)) has_k
             ∙ mod-eq_of_lt (modulo_small (joined size8 4 a))
             ∙ lane-first size32 0 (joined size8 4 a) omega
             ∙ mod-eq_of_lt (joined-lt size8 4 a))
@@ -51,11 +53,39 @@ mod _ (a : ℕ → ℕ) (u : ℕ → ℤ)
       modulo_small : (n : ℕ) → lane size32 0 n < 2 ^ 32
       modulo_small n = omega (lane-first size32 0 n omega)
 
-  weight_at : (i : ℕ) → i < 32 → lane size8 i (weights u) ≡ modulo (u i) (2 ^ 8)
+  weight_at : (i : ℕ) → i < 4 * lanes → lane size8 i (weights lanes u) ≡ modulo (u i) (2 ^ 8)
   weight_at i is_in =
-      lane-joined size8 i 32 (λ j. modulo (u j) (2 ^ 8)) is_in
+      lane-joined size8 i (4 * lanes) (λ j. modulo (u j) (2 ^ 8)) is_in
       ∙ mod-eq_of_lt (modulo-lt (2 ^ 8) omega (u i))
 
+  -- `vpdpbusd` adds four products at once.
+  pub added_at_once : {sums : ℕ} (f : ℕ → ℤ)
+      → ((k : ℕ) → k < lanes → lane size32 k sums ≡ word (f k))
+      → (k : ℕ)
+      → k < lanes
+      → lane size32 k
+          (joined size32 lanes λ k.
+            lane size32 k sums
+            + byte_products_of_four
+                (lane size32 k (spread lanes a)) (lane size32 k (weights lanes u)))
+        ≡ word (f k +ℤ group_of a u k)
+  added_at_once f before k has_k =
+      let input = λ (i : ℕ) (is_in : i < 4).
+        lane-lane size8 size32 4 i k (spread lanes a) refl is_in ∙ input_at k i has_k is_in in
+      let weight = λ (i : ℕ) (is_in : i < 4).
+        lane-lane size8 size32 4 i k (weights lanes u) refl is_in
+        ∙ weight_at (4 * k + i) omega in
+      lane-joined size32 k lanes _ has_k
+      ∙ rw (before k has_k, input 0 omega, input 1 omega, input 2 omega, input 3 omega,
+          weight 0 omega, weight 1 omega, weight 2 omega, weight 3 omega,
+          extended8 (u (4 * k + 0)) (are_small _), extended8 (u (4 * k + 1)) (are_small _),
+          extended8 (u (4 * k + 2)) (are_small _), extended8 (u (4 * k + 3)) (are_small _))
+        (four_products (f k) (a 0) (a 1) (a 2) (a 3) (u (4 * k + 0)) (u (4 * k + 1))
+          (u (4 * k + 2)) (u (4 * k + 3)) (are_bytes _) (are_bytes _) (are_bytes _) (are_bytes _))
+
+mod _ (a : ℕ → ℕ) (u : ℕ → ℤ)
+    (are_bytes : (j : ℕ) → a j < 256)
+    (are_small : (j : ℕ) → magnitude (u j) ≤ 64) where
   -- The pair `t` of lane `k`.
   pair_at : (k t : ℕ) → k < 8 → t < 2
       → sign_extended size16 size32 (lane size16 t (lane size32 k (pairs a u)))
@@ -66,11 +96,11 @@ mod _ (a : ℕ → ℕ) (u : ℕ → ℤ)
         let it : 2 * (2 * k + t) + i ≡ 4 * k + (2 * t + i) = omega in it in
       let zero_more : 2 * t + 0 ≡ 2 * t = omega in
       let input = λ (i : ℕ) (is_in : i < 2).
-        part (spread a) i is_in ∙ ap (λ n. lane size8 n (spread a)) (at i)
-        ∙ input_at k (2 * t + i) has_k omega in
+        part (spread 8 a) i is_in ∙ ap (λ n. lane size8 n (spread 8 a)) (at i)
+        ∙ input_at 8 a u are_bytes are_small k (2 * t + i) has_k omega in
       let weight = λ (i : ℕ) (is_in : i < 2).
-        part (weights u) i is_in ∙ ap (λ n. lane size8 n (weights u)) (at i)
-        ∙ weight_at (4 * k + (2 * t + i)) omega in
+        part (weights 8 u) i is_in ∙ ap (λ n. lane size8 n (weights 8 u)) (at i)
+        ∙ weight_at 8 a u are_bytes are_small (4 * k + (2 * t + i)) omega in
       rw (lane-lane size16 size32 2 t k (pairs a u) refl has_t,
           lane-joined size16 (2 * k + t) 16 _ omega, input 0 omega, input 1 omega, weight 0 omega,
           weight 1 omega, zero_more)

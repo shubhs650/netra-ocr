@@ -1,10 +1,22 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("//int8:processor.bzl", "WIDE")
 
 rattle_binary(
     name = "check",
     o3 = True,
     deps = [
         "//int8",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_binary(
+    name = "check.wide",
+    crate_features = ["wide"],
+    o3 = True,
+    processor = WIDE,
+    deps = [
+        "//int8:int8.wide",
         "@rattle//library/std",
     ],
 )
