@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Measures the models on made lines and pages with unseen fonts and texts, next to Tesseract.
 
-    python train/evaluate.py lines --reader models/reader.ntr --count 2000
+    python train/evaluate.py lines --finder models/finder.ntr --reader models/reader.ntr --count 2000
     python train/evaluate.py pages --finder models/finder.ntr --reader models/reader.ntr --count 40
 
 Both engines get the same pixels, at 200 dpi. Errors are in percent of the characters: `exact`
@@ -16,6 +16,7 @@ import random
 import subprocess
 import sys
 import tempfile
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -23,6 +24,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+from netra.charset import plain  # noqa: E402
 from netra.pipeline import Models, load, run  # noqa: E402
 from netra.score import best_path, error_rates  # noqa: E402
 
@@ -54,7 +56,7 @@ def make_lines(job):
         room = 0.125 * (bottom - top)
         rows = slice(max(0, round(top - room)), round(bottom + room))
         columns = slice(max(0, round(x0) - 8), round(x1) + 8)
-        out.append((maker.crop(grey, box, jitter=0.0), grey[rows, columns], text))
+        out.append((maker.crop(grey, box, jitter=0.0), grey[rows, columns], text, maker.style.font.family))
     return out
 
 
@@ -65,6 +67,26 @@ def read_lines(job):
     reader, crops = job
     net, _ = load(reader)
     return [best_path(run(net, crop)[:, 0].T) for crop in crops]
+
+
+class Cut:
+    """Stands in for a page, for lines that are cut out already."""
+
+    def __init__(self, crop):
+        self.crop = crop
+
+    def cut(self, _):
+        return self.crop
+
+
+def read_lines_whole(job):
+    """The same with the engine's other steps: the careful reader and the language model."""
+    import torch
+
+    torch.set_num_threads(1)
+    reader, finder, crops = job
+    models = Models(finder, reader)
+    return ["".join(char.char for char in models.read_line(Cut(crop), None).chars) for crop in crops]
 
 
 def tesseract(images: list[np.ndarray], mode: int, scale: float = 1.0) -> list[str]:
@@ -94,6 +116,23 @@ def show(name, engine, pairs):
     return rates
 
 
+def show_fonts(name, engine, families, pairs):
+    """A few fonts can hold most of the errors, and the mean over all lines doesn't say so."""
+    groups = defaultdict(list)
+    for family, pair in zip(families, pairs):
+        groups[family].append(pair)
+    rates = {family: error_rates(some)["plain"] for family, some in groups.items()}
+    chars = {family: sum(len(plain(truth)) for truth, _ in some) for family, some in groups.items()}
+    wrong = {family: rates[family] * chars[family] for family in groups}
+    worst = sorted(wrong, key=wrong.get, reverse=True)[:6]
+    print(json.dumps({
+        "set": name, "engine": engine, "font families": len(groups),
+        "median family": round(float(np.median([*rates.values()])), 2),
+        "most errors": {f: {"plain": round(rates[f], 1), "share of errors": round(100 * wrong[f] / sum(wrong.values()))} for f in worst},
+        "without these": round(sum(w for f, w in wrong.items() if f not in worst) / sum(c for f, c in chars.items() if f not in worst), 2),
+    }, ensure_ascii=False), flush=True)
+
+
 def lines(a, pool):
     for name in a.sets or SETS:
         parts = 8
@@ -103,7 +142,13 @@ def lines(a, pool):
         for i, some in enumerate(pool.map(read_lines, [(a.reader, c) for c in cuts])):
             read[i :: a.workers] = some
         pairs = [(m[2], text) for m, text in zip(made, read)]
-        show(name, "netra", pairs)
+        show(name, "the reader alone", pairs)
+        if a.finder:
+            for i, some in enumerate(pool.map(read_lines_whole, [(a.reader, a.finder, c) for c in cuts])):
+                read[i :: a.workers] = some
+            pairs = [(m[2], text) for m, text in zip(made, read)]
+            show(name, "netra", pairs)
+        show_fonts(name, "netra" if a.finder else "the reader alone", [m[3] for m in made], pairs)
         if a.worst:
             worst = [p for p in pairs if p[0] != p[1]]
             for truth, read in random.Random(0).sample(worst, min(a.worst, len(worst))):
@@ -162,7 +207,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("what", choices=["lines", "pages"])
     p.add_argument("--reader", required=True)
-    p.add_argument("--finder")
+    p.add_argument("--finder", help="for lines, this adds the engine's result with all of its steps")
     p.add_argument("--count", type=int, default=2000)
     p.add_argument("--sets", nargs="*", choices=list(SETS))
     p.add_argument("--workers", type=int, default=os.cpu_count())
