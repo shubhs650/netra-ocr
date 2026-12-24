@@ -680,6 +680,7 @@ Tried for the Huffman loop, on both pages:
 | A copy of the reader's state, so that it stays in registers | 12.7 → 12.4 ms, kept |
 | Loading new bits only when fewer than 31 are left | 12.4 → 12.3 ms, kept |
 | A table for 9 or 11 bits, not 10 | 13.9 and 13.0 ms |
+
 ## 2026-12-24: light text on dark boxes (machine A)
 
 More correct, for 0.5 ms more on most pages. Light text on a dark ground was read badly, above all
@@ -965,6 +966,19 @@ Tried on the pieces for tuning, first as they are and then at half the size:
 1.27 is what the height of longer text already uses. The one loss is images of nothing but a dot or an
 asterisk: a dozen more of the 76 for tuning are read as something else, or as nothing.
 
+Two more ideas for these images brought nothing, so they aren't in the engine:
+
+- **A lead for the upright reading.** Of the 1,217 pieces, 3 are read wrong because a digit reads better
+  as a letter on its side. A lead of 0.3 saves all 3, but of 469 pieces that really are turned, about 5
+  more are then read wrong.
+- **Rows of letters across two strips.** In a slanted stroke, as in a 7, two strips can each see only a
+  few rows, which makes it look like very small print. With the rows of neighboring strips together,
+  the height is off by more than 1.74 times on 0.5% of such pieces instead of 2.7%. But the finder of
+  PR 55 then leaves 17 pieces empty instead of 19, and the one after it (`runs/finder-mean2`) 11
+  instead of 12, with the same errors.
+
+With `runs/finder-mean2`, the scale by the rows with text takes the errors from 7.87 to 5.93%.
+
 ## 2026-12-24: averaged weights (machine A)
 
 All three networks are now the average of two training runs (docs/MODELS.md). `build/netra-proved` and
@@ -983,18 +997,6 @@ the third reading.
 
 The weights of the vote (`WEIGHT`, `BONUS`, `DOUBTFUL`) were fitted again on one half of the lines kept
 for tuning, and checked on the other. No other choice was better by more than 1% on both, so they stay.
-Two more ideas for these images brought nothing, so they aren't in the engine:
-
-- **A lead for the upright reading.** Of the 1,217 pieces, 3 are read wrong because a digit reads better
-  as a letter on its side. A lead of 0.3 saves all 3, but of 469 pieces that really are turned, about 5
-  more are then read wrong.
-- **Rows of letters across two strips.** In a slanted stroke, as in a 7, two strips can each see only a
-  few rows, which makes it look like very small print. With the rows of neighboring strips together,
-  the height is off by more than 1.74 times on 0.5% of such pieces instead of 2.7%. But the finder of
-  PR 55 then leaves 17 pieces empty instead of 19, and the one after it (`runs/finder-mean2`) 11
-  instead of 12, with the same errors.
-
-With `runs/finder-mean2`, the scale by the rows with text takes the errors from 7.87 to 5.93%.
 
 ## 2026-12-24: indexes and columns on old scans (machine A)
 
@@ -1026,6 +1028,7 @@ Things that didn't help enough to stay:
   nothing. The new finder does this better.
 - Straightening columns that lean, before looking for gutters: no difference on these pages.
 - The narrowest gap between columns: 0.1, 0.2, 0.3 or 0.5 heights give 214, 211, 213 and 228 steps back.
+
 ## 2026-12-24: pictures for Word and HTML, and whole folders
 
 Cutting a picture of 1,400 × 1,400 px in color out of its page and writing it as JPEG, one AVX2 core, best
@@ -1049,3 +1052,37 @@ files are the same as those of the plain version, byte for byte (`tests/jpeg.rs`
 | `--ocr-all`, Word | 36.1 s | 17 |
 | Text that the PDFs have | 7.4 s | 83 |
 | All pages in one PDF, `--ocr-all`, text | 25.3 s | 24 |
+
+## 2026-12-24: rules that turned pages upside down (machine A)
+
+The finder of PR 68 gives thin rules as lines more often, such as those of a chart. The reader is sure of
+their rows of dashes, and as sure upside down. On one of 1,111 test pages, a chart's rules decided the
+turn, and the page was read from its foot to its head. The rules also came out as text.
+
+- **Only lines with a letter or a digit tell which way is up.** Leaving out single marks instead, also
+  in lines with letters, took errors on 469 turned small pieces from 29.0 to 31 or 32%: a full stop or a
+  hyphen in a word does help.
+- **Lines of nothing but dashes are left out**, unless the words come from the PDF itself. On 1,350 pages
+  of the training documents there were 351 of them, where the PDFs have dashes at 7 places. With the
+  finder of PR 63 there were 39. About 30 lines of dashes with a few other characters stay, since some
+  are real, as in "------- 2024-25".
+
+1,155 pieces of a few words from the training documents, on which I drew rules, a box or a row of dots,
+the mean of the pieces' own error rates:
+
+| Drawn on them | Finder of PR 63 | of PR 68, before | after |
+| --- | --- | --- | --- |
+| one rule below | 1.9% | 1.5% | 1.5% |
+| one above | 2.9% | 2.6% | 2.6% |
+| above and below | 2.0% | 3.2% | 2.2% |
+| two below | 2.6% | 2.8% | 2.4% |
+| six below | 3.0% | 55.9% | 3.4% |
+| a box | 10.8% | 11.4% | 11.5% |
+| a row of dots, which is read as text | 25.0% | 25.4% | 25.4% |
+
+Other small pieces stay the same or get slightly better (469 turned ones 29.0 to 28.7%). Of the pairs of
+lines in `train/read_order.py --split test --pages 12`, 727 of 35,801 are torn and 33 in the wrong order,
+where it was 733 and 40.
+
+Whole pages stay the same: 0.441% errors on 125 modern pages and 0.205% on 95 of old books, and in
+`train/read_columns.py` 211 steps back, and 1.50% on 147 pairs, where main (0e0e69d) has 1.48% on the same.
