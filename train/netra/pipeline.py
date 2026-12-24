@@ -1147,20 +1147,22 @@ class Models:
 
         words = [split_words(readings[i].chars, readings[i].crop) for i in range(len(fits))]
         kept = [i for i in range(len(fits)) if words[i] and readings[i].is_text()]
-        spans = [word_spans(words[i], upright_box(fits[i], attempt.is_flipped), places[i]) for i in kept]
+        whole = [upright_box(fits[i], attempt.is_flipped) for i in kept]
+        spans = [word_spans(words[i], box, places[i]) for i, box in zip(kept, whole)]
 
-        def box_of(k: int, a: int, b: int) -> Box:
+        def part(k: int, a: int, b: int) -> Box:
             """From the first word to the last. The finder's box may reach into the space between
-            columns."""
+            columns, so it doesn't count for the order."""
             return part_of_box(fits[kept[k]], attempt.is_flipped, (spans[k][a][0], spans[k][b - 1][1]))
 
-        pieces = split_lines([box_of(k, 0, len(spans[k])) for k in range(len(kept))], spans)
-        boxes = [box_of(*piece) for piece in pieces]
+        pieces = split_lines([part(k, 0, len(spans[k])) for k in range(len(kept))], spans)
+        tight = [part(*piece) for piece in pieces]
+        boxes = [whole[k] if b - a == len(spans[k]) else box for (k, a, b), box in zip(pieces, tight)]
         texts = [" ".join(word.text for word in words[kept[k]][a:b]) for k, a, b in pieces]
         seen = [Seen(b.x0, b.x1, b.y, b.height, text) for b, text in zip(boxes, texts)]
         kinds = find_kinds(seen, *attempt.ends)
         lines, uprights = [], []
-        for number, block in enumerate(order(boxes)):
+        for number, block in enumerate(order(tight)):
             for row in block:
                 for at, piece in enumerate(row):
                     k, a, b = pieces[piece]
