@@ -184,6 +184,8 @@ Each rival got the fastest setup found that costs no accuracy, with one thread p
   the repository. The books that training takes its scanned lines from
   (`train/data_sources/scans.tsv`) were checked against these sets, and none is in both.
 - OmniDocBench is for research only, so its pages and text aren't passed on, and only scores are.
+- `benchmark/run.py` keeps every engine's **raw output** under `~/netra-bench/results`. It isn't in this
+  repository, so that nothing here can lead it into training.
 
 ## What this doesn't show
 
