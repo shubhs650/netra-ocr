@@ -118,9 +118,9 @@ alone, so it can be off for a single page. We compared it with the true text on 
 | --- | ---: |
 | 0.98 or more | 99.4% |
 | 0.95 to 0.98 | 96.9% |
-| 0.90 to 0.95 | 93.0% |
-| 0.80 to 0.90 | 85.9% |
-| less than 0.80 | 57.8% |
+| 0.90 to 0.95 | 92.4% |
+| 0.80 to 0.90 | 86.3% |
+| less than 0.80 | 58.1% |
 
 It counts only words that were read. Text that was missed altogether doesn't show in it, but in another
 test, on 370 pages, all 30 that missed over a tenth of their text had a quality below 0.95. A page in Russian

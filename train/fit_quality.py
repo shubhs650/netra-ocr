@@ -14,7 +14,7 @@ import random
 import struct
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -93,7 +93,7 @@ def main():
     rows = [row.split("\t") for row in (SOURCES / "pdfs_2026.tsv").read_text().splitlines()[1:]]
     files = [file for row in rows if row[2] == "test" and (file := a.data / "pdfs" / f"{row[0]}.pdf").exists()]
     jobs = [(file, engine, LEVELS[(i + k) % len(LEVELS)], k) for i, file in enumerate(files) for k in range(a.each)]
-    with ThreadPoolExecutor(a.jobs) as pool:
+    with ProcessPoolExecutor(a.jobs) as pool:
         pages = list(pool.map(read, jobs))
     fit, check = ([np.array(page, float) for page, job in zip(pages, jobs) if page and files.index(job[0]) % 2 == k] for k in (0, 1))
     words = np.vstack(fit)

@@ -258,4 +258,4 @@ lines in the picture as always, but doesn't read them. It puts the PDF's words i
 quality is the mean of that. A table of 12 numbers is enough, because words with the same confidence
 are right about equally often on clean and on badly damaged pages. `train/fit_quality.py` finds the numbers on
 documents that no model was trained on, and checks them on others: over 235 pages, quality and the true
-share of right words have a correlation of 0.97 and differ by 0.028 on average.
+share of right words have a correlation of 0.96 and differ by 0.03 on average.
