@@ -17,6 +17,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .boxes import repaint
+
 TILE = 32  # side of a tile that has one paper level
 DARKEST_PAPER = 64
 LEVELS = 5  # the page at full size, half size and so on
@@ -193,7 +195,7 @@ class Page:
         if np.median(grey[::8, ::8]) < 96:
             grey = 255 - grey  # a page of light text on black
         self.dpi = float(dpi)
-        self.levels = [ink_of(grey)]
+        self.levels = [ink_of(repaint(grey))]
         while len(self.levels) < LEVELS:
             self.levels.append(halve(self.levels[-1]))
 

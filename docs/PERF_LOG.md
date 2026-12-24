@@ -619,3 +619,32 @@ What changed:
 
 What drawing still takes, per page: 4 ms for plain digital text, 9 for the grey scan, 13 for the fax,
 47 for the color scan, and 60 to 70 for the books, of which decoding JPEG 2000 is more than half.
+
+## 2026-12-24: light text on dark boxes (machine A)
+
+More correct, for 0.5 ms more on most pages. Light text on a dark ground was read badly, above all
+on middle shades, because the paper's level there came from the letters, and because the line finder
+missed such lines. Now `src/boxes.rs` paints dark boxes over before the page is cleaned.
+
+`train/read_light.py`, with the engine before (8d27fd8) and after:
+
+| Text | Before | After |
+| --- | --- | --- |
+| Light text on 100 pages of the training documents, used for tuning, 12,477 characters | 8.74% wrong | 1.15% |
+| Dark text of the same pages, 306,255 characters | 0.74% | 0.72% |
+| Light text on 11 pages of the test documents, 394 characters | 27.41% | 5.58% |
+| Dark text of the same pages, 34,553 characters | 0.47% | 0.47% |
+
+The other sets stay as they were: scans 0.384% on page 1, modern PDFs 0.765% → 0.764%, with 0.53%
+missed. 434 blocks of text, all turned into white text on a middle grey, had 8.0% errors, and now
+have as many as in black on white.
+
+A shadow on a page is dark paper with lighter paper beside it, and the first version took it for a
+box: it changed 38 of 80 pages with made-up shadows, and on those, 13,982 instead of 1,826
+characters came out wrong. Since then the ground has to end sharply. With shadows on 251 pages
+(`read_light.py --shadows`), 6.27% of the characters change, and 6.21% did before.
+
+Time of `repaint` alone, on one thread: 0.54 ms for the median of 138 whole pages, half of which
+were chosen because they have light text, 1.2 ms on average, and 12.7 ms for the worst page of a
+usual size, a poster with photos. It takes 1 MB more memory for a page without boxes, and a copy of
+the page for one with them.

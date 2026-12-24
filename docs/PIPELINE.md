@@ -44,6 +44,24 @@ and the crops are sampled, so the reader gets pixels that were resampled once.
 - If the output has `k` times as many channels as there are classes, each column holds `k` steps, from
   left to right.
 
+## Dark boxes
+
+The head of a table is often light text on a dark box. Such text is turned into dark text on paper
+before anything else sees the page (`src/boxes.rs`):
+
+1. Each cell of 16 px gets one shade: the mean of its brighter or of its darker pixels, whichever
+   are more, if 45% of its pixels are near that. Most pages have no dark cells next to each other,
+   and are done here.
+2. Dark cells that touch, and whose shades differ by 12 at most, form an area. It takes at least one
+   block of 2 by 2 cells. The pixels near its middle shade that hang together are the ground.
+3. What the ground encloses is on the box, unless it is a panel of its own: a large light area that
+   fills its bounds, or a long one.
+4. It is a box if something on it is light, and if the ground ends sharply where it gets lighter. In
+   the shadow of a page's fold, paper gets lighter bit by bit. A small area also has to fill its
+   bounds, or it might be the strokes of thick letters.
+5. The ground turns into white, and all that is on it into ink, by how far it is from the ground's
+   shade. So black text on a box in color gets full contrast too.
+
 ## Cleaning
 
 1. Each tile of 32 px has one paper level: the mean of its pixels that are at least as bright as the
