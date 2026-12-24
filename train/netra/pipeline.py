@@ -19,7 +19,7 @@ import numpy as np
 from .heads import BODY, Seen, find_kinds
 from .hyphens import Joint, Split, find_joints
 from .language import Language, best_text, choose, find_steps, whole_scores
-from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, Frame, Line, Page, halve
+from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, WIDER, Frame, Line, Page, halve, widen
 
 # ---------------------------------------------------------------------------------------------
 # Which way is up, and how much the page is skewed
@@ -1007,6 +1007,9 @@ class Attempt:
 
 # A line with a character of less confidence than this goes to the careful reader too.
 UNSURE = 0.9
+# Where the careful reader's mean confidence is less than this, and the first reader disagrees, it
+# also reads the line a little wider.
+HARD = 0.95
 
 
 class Models:
@@ -1043,21 +1046,25 @@ class Models:
         # What is no text stays out anyway.
         if self.language and certainty >= LEAST_CERTAIN * count:
             texts = []
+            # The careful reader is as good at a wider line, but makes other mistakes.
+            differ = len({"".join(char.char for char in each) for each, _, _ in found}) > 1
+            if differ and certainty < HARD * count:
+                found.insert(1, self.decoded(self.careful, widen(crop), 1 / WIDER))
             for each, scores, width in found:
                 texts += [each, improve(each, scores, self.charset, width, self.language)]
             chars = texts[1]
             if len(found) > 1:
                 numbers = [[self.charset.index(char.char) + 1 for char in text] for text in texts]
                 scores = [whole_scores(scores) for _, scores, _ in found]
-                chars = texts[choose(numbers, scores, self.charset, self.language)]
+                chars = [texts[k][i] for k, i in choose(numbers, scores, self.charset, self.language)]
         return Reading(chars, crop, certainty, count)
 
-    def decoded(self, reader, crop: np.ndarray) -> tuple[list[Char], np.ndarray, float]:
-        """What a reader alone says, its scores as [steps, classes], and how many of the crop's
-        columns belong to a step."""
+    def decoded(self, reader, crop: np.ndarray, scale=1.0) -> tuple[list[Char], np.ndarray, float]:
+        """What a reader alone says, its scores as [steps, classes], and how many of the line's
+        columns belong to a step. The line is `scale` times as wide as the crop."""
         scores = run(reader, crop)[:, 0]
         classes = len(self.charset) + 1
-        width = 4.0 * classes / scores.shape[0]
+        width = 4.0 * classes / scores.shape[0] * scale
         scores = scores.T.reshape(-1, classes)
         return decode(scores, self.charset, width), scores, width
 

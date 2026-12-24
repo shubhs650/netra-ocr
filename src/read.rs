@@ -5,7 +5,7 @@
 use crate::choose::Chooser;
 use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
-use crate::cut::{Cutter, Frame, LINE_HEIGHT, Place, finder_scale};
+use crate::cut::{Cutter, Frame, LINE_HEIGHT, Place, finder_scale, widen};
 use crate::heads::{find_kinds, mark_heads, upright_boxes};
 use crate::hyphens::mark_joints;
 use crate::language::{Classes, Language};
@@ -14,7 +14,7 @@ use crate::net::{Net, Workspace};
 use crate::order::{Box, Extent, LONGEST_LABEL, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
 use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
-use crate::tensor::Plane;
+use crate::tensor::{Plane, Tensor};
 use crate::weights::{Error, File};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -52,6 +52,11 @@ const MANY: usize = 20;
 const LEAST_CERTAIN: f32 = 0.6;
 /// A line with a character of less confidence than this goes to the careful reader too.
 const UNSURE: f32 = 0.9;
+/// Where the careful reader's mean confidence is less than this, and the first reader disagrees, it
+/// also reads the line a little wider.
+const HARD: f32 = 0.95;
+/// `widen` makes a line this much wider.
+const WIDER: f32 = 9.0 / 8.0;
 
 /// All models. The threads share them.
 pub struct Models {
@@ -132,9 +137,13 @@ pub struct PageWork {
     lines: Lines,
     reader: Workspace,
     careful: Workspace,
+    /// The careful reader's first scores, while it reads the line again, and the wider line.
+    kept: Tensor,
+    wide: Plane,
     decoder: Decoder,
-    /// For what the careful reader gives.
+    /// For what the careful reader gives, and for its second reading.
     second: Decoder,
+    third: Decoder,
     chooser: Chooser,
     /// Nanoseconds in each of `STAGES`, over all pages.
     pub nanos: [u64; STAGES.len()],
@@ -154,8 +163,11 @@ impl PageWork {
             + self.lines.bytes()
             + self.reader.bytes()
             + self.careful.bytes()
+            + self.kept.bytes()
+            + self.wide.data.capacity() * size_of::<f32>()
             + self.decoder.bytes()
             + self.second.bytes()
+            + self.third.bytes()
             + self.chooser.bytes()
     }
 }
@@ -592,7 +604,7 @@ fn read_line(
     let scores = models.reader.run(&work.plane, &mut work.reader);
     watch.lap(&mut work.nanos, 6);
     let Ok(scores) = scores else { return Reading::default() };
-    let PageWork { decoder, second, chooser, .. } = work;
+    let PageWork { decoder, second, third, chooser, .. } = work;
     decoder.decode(scores, &models.charset);
     let is_doubtful = decoder.least_confidence() < UNSURE;
     let mut again = None;
@@ -610,19 +622,47 @@ fn read_line(
     // What is no text stays out anyway.
     let is_text = certainty >= LEAST_CERTAIN * count as f32;
     let language = models.language.as_ref().filter(|_| is_text);
+    // The careful reader is as good at a wider line, but makes other mistakes.
+    let mut wider = None;
+    let is_hard = certainty < HARD * count as f32;
+    if let (Some(careful), Some(first), Some(_)) = (&models.careful, again, language)
+        && is_hard
+        && !decoder.agrees_with(second)
+    {
+        work.kept.copy_from(first);
+        again = Some(&work.kept);
+        widen(&work.plane, &mut work.wide);
+        watch.lap(&mut work.nanos, 7);
+        wider = careful.run(&work.wide, &mut work.careful).ok();
+        watch.lap(&mut work.nanos, 6);
+        if let Some(wider) = wider {
+            third.decode(wider, &models.charset);
+        }
+    }
     if let Some(again) = again {
-        // The careful reader comes first, and so it wins if two texts are as likely.
         chooser.clear();
-        for (reader, scores) in [(&mut *second, again), (&mut *decoder, scores)] {
-            chooser.offer(&reader.chars);
+        let mut offer = |reader: &mut Decoder, scores: &Tensor, scale: f32| {
+            chooser.offer(&reader.chars, scale);
             if let Some(language) = language {
                 reader.improve(scores, &models.charset, &models.classes, language);
-                chooser.offer(&reader.chars);
+                chooser.offer(&reader.chars, scale);
             }
+        };
+        // The careful reader comes first, and so it wins if two texts are as likely.
+        offer(second, again, 1.0);
+        if let Some(wider) = wider {
+            offer(third, wider, 1.0 / WIDER);
         }
+        offer(decoder, scores, 1.0);
         if let Some(language) = language {
-            let readers = [(again, &second.tops[..]), (scores, &decoder.tops[..])];
-            let chosen = chooser.choose(readers, &models.classes, language);
+            let (careful, fast) = ((again, &second.tops[..]), (scores, &decoder.tops[..]));
+            let chosen = match wider {
+                Some(wider) => {
+                    let readings = [careful, (wider, &third.tops[..]), fast];
+                    chooser.choose(&readings, &models.classes, language)
+                }
+                None => chooser.choose(&[careful, fast], &models.classes, language),
+            };
             decoder.chars.clear();
             decoder.chars.extend_from_slice(chosen);
         } else {

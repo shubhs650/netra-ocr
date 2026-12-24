@@ -22,18 +22,23 @@ journal articles and issues of the Federal Register, which `train/fetch_text.py`
 A text's score is that of its best path, not the sum over all its paths. So there are no
 logarithms to add up, and every step is integer arithmetic.
 
-## Choosing between two readers' texts
+## Choosing between several readings
 
-A doubtful line is read by two readers, if there is a `careful.ntr`. Each gives the text that it finds
-likeliest alone, and one with the language model's help. `src/choose.rs` takes the text with the
-largest sum of:
+A doubtful line is read by two readers, if there is a `careful.ntr`, and a hard one also a third time
+([docs/PIPELINE.md](PIPELINE.md#from-scores-to-text)). Each reading gives the text that it finds likeliest
+alone, and one with the language model's help. `src/choose.rs` takes the text with the largest sum of:
 
-- the score of the best path that gives the text, in the first reader's scores,
-- the same in the careful reader's scores,
-- 1638 for each character, minus 32 times the language model's cost of the text.
+- the score of the best path that gives the text, in each reading's scores,
+- for each reading, 819 for each character, minus 16 times the language model's cost of the text.
 
 If two texts have the same sum, the careful reader's text wins, and then the one without the
-language model. Mixing both readers' scores step by step is worse than either reader, because the two
+language model.
+
+The best text can still have a word wrong that another one has right. So `choose` goes through the
+other texts, finds the parts where they differ from the best one, and swaps in each part that makes
+the sum larger. This takes 1 to 3% more errors off, and costs 3% of the time on a page of formulas.
+
+Mixing both readers' scores step by step is worse than either reader, because the two
 often see the same character one step apart. A whole text's score doesn't mind that.
 
 ## What it knows
