@@ -140,3 +140,5 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Columns of running text may have wider spaces in them than tables | Typed letters need it: on pairs of pages with wide line spacing, text out of place fell from 8.5 to 1.8%. For tables, the same rule joins what doesn't belong together |
 | 2026-12-24 | One page buffer more than workers, not two | It saves 3.5 MB and no time is lost |
 | 2026-12-24 | The careful reader still reads whole lines, not only their doubtful words | Reading less would save 10% of the time, but clean lines get slightly worse, and that gate is met by a hair |
+| 2026-12-24 | Made pages for the finder also have charts, separators and dashed rules, and few rows of dashes | Of the indexes added before, a quarter had rows of dashes, and no page had a chart. The finder then took 165 rules on 462 test pages for dashes, where the one before took 9. Now it is 39, and columns stay as well apart |
+| 2026-12-24 | The missed text of `read_scans.py` doesn't decide between finders | One page with short lines that repeat made up all of a difference of 0.46 points, though all its text was read |

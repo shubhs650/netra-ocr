@@ -12,6 +12,7 @@ import random
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
 import torch
 from torch.nn import functional as F
@@ -118,6 +119,14 @@ def count_tears(truth, found, counts):
     return pieces, torn
 
 
+def count_strays(truth, found, counts):
+    """The pieces that the finder takes for text where there is none, such as the rules of a chart."""
+    some, labels, boxes, _ = cv2.connectedComponentsWithStats(found.astype(np.uint8), connectivity=8)
+    real = np.zeros(some, bool)
+    real[np.unique(labels[truth | ~counts])] = True
+    return int(((boxes[:, cv2.CC_STAT_WIDTH] >= 4) & ~real)[1:].sum())
+
+
 def losses(maps, core, size, counts, image):
     """The score's loss, the overlap's, and the height's."""
     truth = core.float() / 255
@@ -174,7 +183,7 @@ class FinderTraining(Training):
 
     def measure(self, images):
         both = either = inside = off = 0.0
-        gaps = closed = pieces = torn = 0
+        gaps = closed = pieces = torn = strays = pages = 0
         for image, core, size, counts in images:
             x = torch.from_numpy(image)[None, None].to(self.device).float() / 255
             maps = self.net(x)[0].float().cpu().numpy()
@@ -186,12 +195,14 @@ class FinderTraining(Training):
             gaps, closed = gaps + some, closed + joined
             some, apart = count_tears(cells, found.any(0), counts > 0)
             pieces, torn = pieces + some, torn + apart
+            strays, pages = strays + count_strays(cells, (maps[:2] > 0).any(0), counts > 0), pages + 1
             inside, off = inside + cells.sum(), off + np.abs(maps[2] - size)[cells].sum()
         # Plain numbers, because a checkpoint with NumPy's doesn't load again.
         return {"core_iou": round(float(100 * both / either), 3),
                 "height_off_percent": round(float(100 * (2 ** (off / inside) - 1)), 3),
                 "gaps_closed_percent": round(100 * closed / max(1, gaps), 1),
-                "lines_torn_percent": round(100 * torn / max(1, pieces), 2)}
+                "lines_torn_percent": round(100 * torn / max(1, pieces), 2),
+                "strays_per_page": round(strays / max(1, pages), 2)}
 
     texts = {"model": "finder"}
 
