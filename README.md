@@ -25,14 +25,15 @@ with PDFium.
 
 ```bash
 pip install "pypdfium2>=4.30"
-curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.1/netra-ocr-0.1-x86_64-linux.tar.gz
-tar -xf netra-ocr-0.1-x86_64-linux.tar.gz
-netra-ocr-0.1-x86_64-linux/ocr file.pdf
+curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.2/netra-ocr-0.2-x86_64-linux.tar.gz
+tar -xf netra-ocr-0.2-x86_64-linux.tar.gz
+cd netra-ocr-0.2-x86_64-linux
+./ocr file.pdf
 ```
 
-Newer than v0.1 is reading a whole archive. This makes a Word file for each PDF in `scans` and in the
-folders inside it, and `texts/report.csv` says how well each page was read. After a stop, the same
-command goes on where it was.
+It also reads a whole archive. This makes a Word file for each PDF in `scans` and in the folders inside
+it, and `texts/report.csv` says how well each page was read. After a stop, the same command goes on
+where it was.
 
 ```bash
 ./ocr scans --format word --output texts
@@ -76,11 +77,10 @@ which is why it runs in a process of its own, and they say nothing about how goo
 ## Limits
 
 - Printed English only. Letters with accents are read too, but no other script and no handwriting.
-- v0.1 gives lines of text only. The newest source finds headings, lists and tables too, though not
-  always rightly, above all in tables with cells of several lines. Formulas come out as plain characters.
+- Headings, lists and tables aren't always found rightly, above all tables with cells of several lines.
+  Formulas come out as plain characters.
 - Running heads are left out by `--format body` in 80% of the benchmark's cases, and by Indra in 90%.
-- v0.1 misreads print with capitals over 0.6 inches high. The newest source reads it, but may still
-  miss a huge title on a page of small text.
+- A huge title on a page of small text may be missed.
 - Linux on x86-64 only.
 - Rattle is a research preview that nobody maintains. The same source also builds with `rustc`.
 

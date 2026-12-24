@@ -1132,3 +1132,7 @@ Tried and left out:
   takes 3% more time.
 - Reading only the doubtful words of a line again, and not all of it. It saves 10% of a page's time, but
   the errors on clean made lines go from 0.72 to 0.73% or more, and that gate is only just met.
+- A better choice of the lines that the careful reader gets. Now a line needs one character below 0.9, and
+  that is 30% of modern print. Rules that also use all doubtful characters, how unusual the letters
+  around them are, and a model of boosted trees on 21 such numbers need 25% for the same errors, or 20%
+  for 1% more of them. That is 3 to 4% of a page's time, too little for another rule.
