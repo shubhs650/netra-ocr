@@ -23,9 +23,10 @@ import termios
 import time
 
 from pdfium import GREY_BITMAP, WITH_ANNOTATIONS, Pdfium, PdfiumError
+from scans import Scans
 from text_layer import codes_of, is_sound, words_of
 
-GREY, WORDS, FAILED, END = 1, 2, 3, 4
+GREY, WORDS, FAILED, END, JPEG = 1, 2, 3, 4, 5
 MAX_SIDE = 20_000
 MAX_PIXELS = 100_000_000
 PAGE_SECONDS = 60
@@ -106,6 +107,7 @@ class Child:
     def __init__(self, pdf, options, board, me, bell):
         self.pdf, self.options, self.board, self.me, self.bell = pdf, options, board, me, bell
         self.pixels = None
+        self.scans = Scans(pdf, options.file)
 
     def run(self):
         """Sends pages until none is left. Returns the exit code."""
@@ -158,7 +160,12 @@ class Child:
                 if payload is not None:
                     width, height = whole_size(size, dpi)
                     return message(WORDS, turn, index, width, height, 0, dpi, len(payload)), payload
-            width, height = (math.ceil(side * dpi / 72) for side in size)
+            scan = self.scans.find(page, size, dpi)
+            if scan:
+                data, *sides = scan
+                (width, height), dpi = scan_size(sides, size, dpi)
+                return message(JPEG, turn, index, width, height, 0, dpi, len(data)), data
+            width, height = drawn_size(size, dpi)
             pixels = self.grey(page, width, height)
             return message(GREY, turn, index, width, height, width, dpi, len(pixels)), pixels
         finally:
@@ -202,6 +209,21 @@ class Child:
 
 def whole_size(size, dpi):
     return [min(MAX_SIDE, max(1, round(side * dpi / 72))) for side in size]
+
+
+def drawn_size(size, dpi):
+    return [math.ceil(side * dpi / 72) for side in size]
+
+
+def scan_size(sides, size, dpi):
+    """The width, height and dots per inch for a page that is an image with these sides. More than
+    the image has would only be slower."""
+    own = max(side / inches * 72 for side, inches in zip(sides, size))
+    if own >= dpi:
+        return drawn_size(size, dpi), dpi
+    has_square_pixels = min(side / inches * 72 for side, inches in zip(sides, size)) > 0.98 * own
+    dpi = max(1, round(own))
+    return sides if has_square_pixels else drawn_size(size, own), dpi
 
 
 def failure(turn, page, reason):

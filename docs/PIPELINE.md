@@ -151,6 +151,24 @@ lines of small print set close together would run into each other.
 4. The rest is read column by column, each by these same rules. A narrow column of numbers or marks
    that stand beside the next column's lines belongs to those lines.
 5. A column is cut into blocks where the space between lines or the size of the text changes.
+6. An entry of a contents table becomes one line. A piece that ends in a row of four or more dots
+   takes in the next one of its row, and a piece with such dots takes in a short number to its left.
+
+## Words that a line's end splits
+
+In "repre-" and "sentatives" the hyphen goes, and in "long-" and "term" it stays. Only the format
+`body` puts such words together, at the end of the first line (`src/hyphens.rs`). The other formats
+show the lines as they are printed.
+
+1. The other half stands in the next line of the block that is further down. If there is none, it is
+   the first line of the next block, but only if that starts with a small letter.
+2. Nothing is joined before "and", "or" and "to", as in "pre- and post-war".
+3. Before a digit or a capital the hyphen stays, as in "COVID-19", but not in lines of capitals.
+4. Before a small letter the language model decides, by what the second half costs after the first
+   one: without anything between them, after a hyphen, and after a space. The hyphen goes if
+   4 × hyphen + 2 × space - 5 × nothing is above 16 nats.
+
+`train/test_hyphens.py` measures this on pairs whose usual form is known from counting.
 
 ## Running heads, footers and page numbers
 

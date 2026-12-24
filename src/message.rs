@@ -21,6 +21,8 @@ const PART: usize = 1 << 20;
 pub enum Message {
     /// The pixels are in the buffer that was passed in.
     Grey,
+    /// A JPEG file is in the buffer, in place of the pixels.
+    Jpeg,
     /// The page's text layer.
     Words(PageText),
     /// The page couldn't be opened, and this is why.
@@ -57,11 +59,11 @@ pub fn receive(input: &mut impl Read, page: &mut GreyPage) -> Result<Received, &
     }
     let header = parse(&bytes)?;
     let message = match header.kind {
-        1 => {
+        1 | 5 => {
             read_payload(input, header.len, &mut page.pixels)?;
             (page.width, page.height) = (header.width, header.height);
             (page.stride, page.dpi) = (header.stride, header.dpi);
-            Message::Grey
+            if header.kind == 1 { Message::Grey } else { Message::Jpeg }
         }
         2 => {
             let mut payload = Vec::new();
@@ -120,7 +122,7 @@ fn parse(bytes: &[u8; HEADER]) -> Result<Header, &'static str> {
                 return Err("a page's size doesn't add up");
             }
         }
-        2 => {
+        2 | 5 => {
             if !has_size || header.stride != 0 {
                 return Err("a page's size doesn't add up");
             }

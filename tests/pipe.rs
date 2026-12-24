@@ -49,12 +49,29 @@ fn message(kind: u16, fields: [usize; 6], payload: &[u8]) -> Vec<u8> {
     bytes
 }
 
+/// A JPEG file with nothing but codes for "the same as before", so all of its page is grey.
+fn grey_jpeg(width: usize, height: usize) -> Vec<u8> {
+    let mut file = vec![0xFF, 0xD8, 0xFF, 0xDB, 0, 67, 0];
+    file.resize(file.len() + 64, 1);
+    let (high, wide) = ((height as u16).to_be_bytes(), (width as u16).to_be_bytes());
+    file.extend_from_slice(&[0xFF, 0xC0, 0, 11, 8, high[0], high[1], wide[0], wide[1]]);
+    file.extend_from_slice(&[1, 1, 0x11, 0]);
+    for kind in [0, 0x10] {
+        file.extend_from_slice(&[0xFF, 0xC4, 0, 20, kind, 1]);
+        file.resize(file.len() + 16, 0);
+    }
+    file.extend_from_slice(&[0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0]);
+    file.resize(file.len() + width.div_ceil(8) * height.div_ceil(8) / 4 + 1, 0);
+    file.extend_from_slice(&[0xFF, 0xD9]);
+    file
+}
+
 /// Pages of all kinds, in an order of their own, as several processes may send them.
 fn stream(random: &mut Random, pages: usize) -> Vec<Vec<u8>> {
     let mut messages = Vec::new();
     for turn in 0..pages {
         let (page, width, height) = (turn * 2, 20 + random.below(90), 10 + random.below(70));
-        messages.push(match random.below(8) {
+        messages.push(match random.below(9) {
             0 => message(3, [turn, page, 0, 0, 0, 0], "it's <broken> -- \"badly\"".as_bytes()),
             1 | 2 => {
                 let mut payload = Vec::new();
@@ -67,6 +84,7 @@ fn stream(random: &mut Random, pages: usize) -> Vec<Vec<u8>> {
                 }
                 message(2, [turn, page, width, height, 0, 200], &payload)
             }
+            3 => message(5, [turn, page, width, height, 0, 200], &grey_jpeg(2 * width, height)),
             _ => {
                 let stride = width + random.below(5);
                 let pixels: Vec<u8> =
@@ -160,7 +178,8 @@ impl Reader for Hasher {
         let mut text = PageText { width: page.width, height: page.height, lines: Vec::new() };
         for (y, hash) in hashes {
             let bounds = [0, y as i32, page.width as i32, y as i32 + 1];
-            let word = format!("{:08x}", hash);
+            let is_grey = page.row(y).iter().all(|&pixel| pixel == 128);
+            let word = if is_grey { String::from("only grey") } else { format!("{:08x}", hash) };
             let words = vec![Word { text: word.clone(), confidence: 0.5, bounds }];
             text.lines.push(Line {
                 text: word,
@@ -207,6 +226,9 @@ fn main() {
     for (format, name) in FORMATS {
         let (result, expected) = run(&good, format, 1);
         let Ok(totals) = result else { fail("a good stream is refused") };
+        if !expected.contains("only grey") {
+            fail("no page came from a JPEG file");
+        }
         if totals.pages != PAGES || totals.read == 0 || totals.failed == 0 {
             fail("the totals are wrong");
         }

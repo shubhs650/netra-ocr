@@ -13,13 +13,14 @@ if grep -rIi "netra[-_]bench" train; then
 fi
 tools/setup.sh
 mkdir -p build/tests
-tests=(parity malformed pipe reading odd_pages)
+tests=(parity malformed pipe reading odd_pages jpeg)
 declare -A builds
 arguments() {
   case $1 in
     pipe) echo build/tests ;;
     reading) echo tests/fixtures/reading.txt ;;
     odd_pages) echo tests/fixtures/models ;;
+    jpeg) echo tests/fixtures/jpeg ;;
     *) echo tests/fixtures/*.ntr ;;
   esac
 }
@@ -73,5 +74,10 @@ json.load(open("build/tests/sample.json", encoding="utf-8"))
 xml.dom.minidom.parse("build/tests/sample.hocr")'
   echo "the JSON and hOCR samples are well-formed"
   python3 tests/page_source.py
+  if python3 -c 'import pypdfium2_raw' 2>/dev/null; then
+    python3 tests/scans.py
+  else
+    echo "SKIPPED the search for pages that are one image, which needs pypdfium2"
+  fi
 fi
 echo "all tests passed"
