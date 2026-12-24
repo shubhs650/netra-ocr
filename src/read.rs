@@ -11,7 +11,7 @@ use crate::hyphens::mark_joints;
 use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
 use crate::net::{Net, Workspace};
-use crate::order::{Box, Extent, LONGEST_LABEL, order, split_lines};
+use crate::order::{Box, Extent, LONGEST_LABEL, Piece, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
 use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
 use crate::tensor::Plane;
@@ -383,21 +383,20 @@ fn read_whole(
     }
 
     let kept: Vec<usize> = (0..fits.len()).filter(|&i| readings[i].is_text()).collect();
-    let boxes: Vec<Box> = kept.iter().map(|&i| upright_box(&fits[i], is_flipped)).collect();
-    let extents: Vec<Vec<Extent>> =
-        kept.iter().zip(&boxes).map(|(&i, b)| extents(&readings[i].words, b, &places[i])).collect();
-    let pieces = split_lines(&boxes, &extents);
-    let mut parts = Vec::new();
-    for piece in &pieces {
+    let extents: Vec<Vec<Extent>> = kept
+        .iter()
+        .map(|&i| extents(&readings[i].words, &upright_box(&fits[i], is_flipped), &places[i]))
+        .collect();
+    // From the first word to the last. The finder's box may reach into the space between columns.
+    let part = |piece: &Piece| {
         let words = &extents[piece.line][piece.from..piece.to];
-        let is_whole = words.len() == extents[piece.line].len();
-        parts.push(if is_whole {
-            boxes[piece.line]
-        } else {
-            let span = (words[0].0, words[words.len() - 1].1);
-            part_of_box(&fits[kept[piece.line]], is_flipped, span)
-        });
-    }
+        let span = (words[0].0, words[words.len() - 1].1);
+        part_of_box(&fits[kept[piece.line]], is_flipped, span)
+    };
+    let whole = |line: usize| part(&Piece { line, from: 0, to: extents[line].len() });
+    let boxes: Vec<Box> = (0..kept.len()).map(whole).collect();
+    let pieces = split_lines(&boxes, &extents);
+    let parts: Vec<Box> = pieces.iter().map(part).collect();
     let texts: Vec<String> = pieces
         .iter()
         .map(|piece| {

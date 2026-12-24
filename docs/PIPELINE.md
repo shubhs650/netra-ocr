@@ -160,6 +160,11 @@ lines of small print set close together would run into each other.
    rows above and the four below need lines on both sides of the space, the right one starting
    about where the line goes on, and no row between may have a word in it. Then the pieces can show
    the gutter to other lines, so this is repeated until no line has to be cut.
+   Where all lines around run across too, none shows two sides. Then the gap has to be at least 0.8
+   heights wide, with 8 heights of text on both sides, and four of the eight rows have to leave it
+   free and have a word that starts within 0.3 heights of where the line goes on.
+   For all of this and for the order, a line reaches from its first word to its last. The finder's
+   box can be longer and then closes the gutter for the whole page.
 2. Bands are groups of lines with a clear horizontal cut between them. A gutter is a gap from top to
    bottom of at least half a line's height. The tallest stretch of bands with a gutter through all of
    it comes first, and then the bands above and below it by the same rule. A running head doesn't

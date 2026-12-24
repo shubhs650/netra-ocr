@@ -212,6 +212,13 @@ def two_columns():
     pieces = p.split_lines(boxes, words)
     assert len(pieces) == 24, pieces
     yield f"across {' '.join(f'{i},{a},{b}' for i, a, b in pieces)}"
+    # All lines run across. Then the text to the right starts at another place in each.
+    for moved in (0.0, 9.0):
+        words = [[(0.0, 180.0), (186.0, 380.0), (400.0 + moved * (r % 3), 780.0)] for r in range(9)]
+        boxes = [p.Box(0.0, 780.0, 15.0 * r, 12.0) for r in range(9)]
+        pieces = p.split_lines(boxes, words)
+        assert len(pieces) == (9 if moved else 18), pieces
+        yield f"aligned {' '.join(f'{i},{a},{b}' for i, a, b in pieces)}"
 
 
 def layouts():

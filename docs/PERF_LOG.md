@@ -849,3 +849,34 @@ language model's weight and its limit for doubtful characters, the best height f
 the range around it, and the confidence at which a page is sure. A lower limit for junk finds 143
 more characters and adds 841 that aren't text. The rule for running heads, fitted again, finds no more
 of them on the test pages.
+
+## 2026-12-24: the order with the finder of PR 55 (machine A)
+
+The new finder reads more single characters, but its lines run on into the next column more often,
+and its boxes reach further into the space between. `train/read_order.py`, before (951063f) and after:
+
+| Pages | Finder, program | Pairs of lines | Torn | Wrong order |
+| --- | --- | --- | --- | --- |
+| 1,111 of the test documents (`--split test --pages 12`) | old, before | 35,790 | 730 | 32 |
+| | new, before | 35,763 | 800 | 46 |
+| | new, after | 35,776 | 726 | 32 |
+| 1,797 of the training documents, for tuning | old, before | 61,805 | 1,139 | 55 |
+| | new, before | 61,768 | 1,199 | 71 |
+| | new, after | 61,781 | 1,130 | 55 |
+
+- **Boxes from word to word.** This alone brings the tuning pages to 1,157 torn pairs.
+- **Gaps that stand above each other.** On some pages nearly all lines ran across, so none was left to
+  show the gutter. Compared with the first change alone, 1,150 other pages have 7 more lines cut, on
+  two pages, all of them rightly. With three rows instead of four, it also cut two lines of old books
+  at a wide space. With two rows, 1,190 pairs were torn.
+
+The rest stays as it was. On 125 modern pages (`--first 2`), 0.452% of the characters are wrong, and
+0.448% with the old finder. On 95 pages of old books it is 0.200% with both. There 1.74% of the text
+counts as missed instead of 1.19%, nearly all of it on one page, where the back page's print shows through
+and confuses the matching. Both finders read all of that page's own lines. The order takes 0.41 ms a
+page, where it took 0.39.
+
+Of 32,347 lines on the first four pages of 120 PDFs, 3 changed between body and head. Of blocks from 10
+to 700 px a line (`train/read_sizes.py --split test`), about as many are bad as with the old finder,
+and at 700 px 3 of 92 instead of 7. Pieces of 1 to 8 characters have a mean error rate of 13.8%
+instead of 14.6% on the test documents.
