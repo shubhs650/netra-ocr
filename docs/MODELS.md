@@ -1,6 +1,6 @@
 # Models
 
-What the two models are, what they learn from, and how well they do.
+What the three networks are, what they learn from, and how well they do.
 [PIPELINE.md](PIPELINE.md) says what goes in and comes out of each, and
 [DATA_LICENSES.md](../DATA_LICENSES.md) lists every font and text.
 
@@ -12,7 +12,7 @@ pip install -r train/requirements.txt
 train/run_all.sh full      # with a GPU; or `small` for 4 CPU cores and a night
 ```
 
-The one command downloads the fonts and texts, makes the data, trains both models, measures them,
+The one command downloads the fonts and texts, makes the data, trains all three, measures them,
 and puts them into `models/`. After a stop, the same command goes on where it was. Everything else
 that it makes is in `../netra-data`, or where `NETRA_DATA` points.
 
@@ -28,7 +28,7 @@ that it makes is in `../netra-data`, or where `NETRA_DATA` points.
 
 ## Made data
 
-Both models start from pages and lines that `train/netra` prints:
+All of them start from pages and lines that `train/netra` prints:
 
 - **Text** (`textgen.py`): 62% comes from books, regulations and science abstracts. The rest is made
   up: quantities, tolerances, tag numbers, part lists, dates, references, formulas, and characters

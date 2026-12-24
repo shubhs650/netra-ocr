@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # usage: train/run_all.sh [full | small]
 #
-# Trains both models from nothing: downloads the fonts and texts, makes the data, trains, and
+# Trains all three networks from nothing: downloads the fonts and texts, makes the data, trains, and
 # measures the result. Run the same command again after a stop, and it goes on where it was.
 #
 #   full    for a computer with a GPU: about 12 million lines, each seen about 4 times
@@ -64,10 +64,14 @@ done
 python train/train_finder.py --run "$size-finder" --data train,pdf --check val pdf-val "${finder[@]}"
 python train/train_reader.py --run "$size-reader" --arch "${ARCH:-tall}" --real 2 --modern 3 \
   --check val-clean val-mixed real-test pdf-test "${reader[@]}"
+# The larger one, which reads doubtful lines again.
+python train/train_reader.py --run "$size-careful" --arch large --real 2 --modern 2 \
+  --check val-clean val-mixed real-test pdf-test "${reader[@]}"
 
 # The engine runs most layers with 8-bit weights. The runs' own folders keep the floats.
 python train/quantize.py --finder "$data/runs/$size-finder/finder.ntr" \
-  --reader "$data/runs/$size-reader/reader.ntr" --out models --workers "$cores"
+  --reader "$data/runs/$size-reader/reader.ntr" \
+  --careful "$data/runs/$size-careful/reader.ntr" --out models --workers "$cores"
 python train/evaluate.py lines --finder models/finder.ntr --reader models/reader.ntr
 python train/evaluate.py pages --finder models/finder.ntr --reader models/reader.ntr
 echo "Done. The new models are in models/."
