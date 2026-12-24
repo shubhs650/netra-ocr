@@ -73,7 +73,7 @@ PP-OCRv6 small and OCRia-nano-1.5 ran once.
   244 MB on the pages of olmOCR-bench.
 - Tesseract is much closer to Indra here than in Indra's own test. Here its model is loaded only
   once, and not for every page.
-- An engine's three runs differed by up to 20%, so differences of that size in the scaling column
+- An engine's three runs differed by up to 25%, so differences of that size in the scaling column
   mean little.
 
 ## Text blocks: OmniDocBench
@@ -209,8 +209,8 @@ Each rival got the fastest setup found that costs no accuracy, with one thread p
 - The machine has 4 virtual cores. Scaling to more, and on physical cores, isn't measured.
 - It is a shared cloud machine, and the same run can be 20% slower in another hour. All speeds in the
   table come from one go of 40 minutes, in which the engines took turns. Netra and
-  Tesseract were measured again an hour and a half later, Netra in its final version, with Indra Tiny beside
-  them. On one core that was as fast as before, and on four 12% faster.
+  Tesseract were measured again an hour and a half later, Netra in its final version, with Indra Tiny
+  beside them. On one core that was as fast as before, and on four 12% faster.
 - PDF rendering isn't in these times. It takes the same time for every engine.
 - Tables, formulas, handwriting and other languages than English aren't goals of Phase 0. Over half of
   the BHL pages aren't English.
