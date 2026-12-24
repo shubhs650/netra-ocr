@@ -1,0 +1,298 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `wide::add_products`'s code gives the formula.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.int8.crate.proofs.Dot use dot-group, dot-none, dot_within
+from Rattle.int8.crate.proofs.Lanes use added_at_once, group_of, spread, weights
+from Rattle.int8.crate.proofs.Numbers use word
+from Rattle.int8.crate.proofs.Steps use decide, each
+from Rattle.int8.crate.proofs.Table use get_or-table, is_table, length-table, table
+from Rattle.int8.specs use AddsProducts, IsInReach, MOST_INPUTS, dot
+from Rattle.int8.specs.Wide use blocks, body, code, finish
+from RattleAssembly.Body use
+    Argument, Implements, by_value, passed, shared_slice, signed, unique, unsigned, array
+from RattleAssembly.Calls use Entry, Passed, found_in, registers_at, saved
+from RattleAssembly.Proofs.Filling use IsFilled, fills, unfilled
+from RattleAssembly.Proofs.Lanes use lane-joined
+from RattleAssembly.Proofs.Running use Branches, From, Job, begin, job, run, within
+from RattleAssembly.State use
+    Registers, joined, lane, r8, r9, rcx, rdi, rsi, size16, size32, size64, size8
+from RattleAssembly.Scalar use opposite
+from RattleAssembly.Vector use difference, on_integers
+from RattleAssembly.Wide use byte_products
+from RattleIntegers.Integer use magnitude, pos, ℤ, ◌+ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.Bool use ltb
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (sums : List ℤ) (x : List ℕ) (stride : ℕ) (w : List ℤ)
+    (whole : length w % 256 ≡ 0)
+    (are_bytes : (i : ℕ) → get_or x i 0 < 256)
+    (are_small : (i : ℕ) → magnitude (get_or w i (pos 0)) ≤ 64)
+    (in_reach : IsInReach 32 stride (length w) (length x)) where
+  abbrev count : ℕ
+  count = length w / 256
+
+  -- A sum after so many groups of four inputs.
+  abbrev partial : (g slot : ℕ) → ℤ
+  partial g slot = dot 32 x w stride (slot / 32) (slot % 32) (4 * g)
+
+  abbrev pub wanted : ℕ → ℤ
+  wanted = partial (2 * count)
+
+  abbrev arguments : List Argument
+  arguments = [ unique (array (signed size32) 192) sums, shared_slice (unsigned size8) x,
+      by_value (unsigned size64) stride, shared_slice (signed size8) w ]
+
+  abbrev call : List Passed
+  call = passed arguments (table 192 wanted, tt)
+
+  -- After `b` blocks of eight inputs.
+  abbrev HoldsSums : (b : ℕ) (s : Registers) (v : ℕ) → Type 0
+  HoldsSums b s v =
+      (k : ℕ) → k < 16 → lane size32 k (s.vector v) ≡ word (partial (2 * b) (16 * v + k))
+
+  abbrev inputs : (r b q : ℕ) → ℕ → ℕ
+  inputs r b q j = get_or x (stride * b + 8 * r + 4 * q + j) 0
+
+  abbrev some_weights : (h b q : ℕ) → ℕ → ℤ
+  some_weights h b q j = get_or w (256 * b + 128 * q + 64 * h + j) (pos 0)
+
+  -- One more group, for half `h` of row `r`'s sums. It is the first or the second of block `b`.
+  mod _ (r h b q g : ℕ) (has_h : h < 2) (is : g ≡ 2 * b + q) (has_q : q < 2) where
+    partial-next : (k : ℕ)
+        → k < 16
+        → partial (suc g) (16 * (2 * r + h) + k)
+          ≡ partial g (16 * (2 * r + h) + k) +ℤ group_of (inputs r b q) (some_weights h b q) k
+    partial-next k has_k =
+        let slot : ℕ = 16 * (2 * r + h) + k in
+        let row : slot / 32 ≡ r = omega in
+        let output : slot % 32 ≡ 16 * h + k = omega in
+        let at = λ (j : ℕ).
+          let it : 4 * 32 * g + 4 * (16 * h + k) + j ≡ 256 * b + 128 * q + 64 * h + (4 * k + j) =
+            omega in
+          ap (λ i. get_or w i (pos 0)) it in
+        let next : 4 * suc g ≡ 4 * (g + 1) = omega in
+        rw (next, row, output, dot-group 32 x w stride r (16 * h + k) b q g is has_q, at 0, at 1,
+            at 2, at 3)
+          (omega integers)
+
+    next : {acc : ℕ}
+        → ((k : ℕ) → k < 16 → lane size32 k acc ≡ word (partial g (16 * (2 * r + h) + k)))
+        → (k : ℕ)
+        → k < 16
+        → lane size32 k
+            (joined size32 16 λ k.
+              lane size32 k acc
+              + byte_products (lane size32 k (spread 16 (inputs r b q)))
+                  (lane size32 k (weights 16 (some_weights h b q))))
+          ≡ word (partial (suc g) (16 * (2 * r + h) + k))
+    next before k has_k =
+        added_at_once 16 (inputs r b q) (some_weights h b q) (λ _. are_bytes _) (λ _. are_small _)
+          (λ k. partial g (16 * (2 * r + h) + k)) before k has_k
+        ∙ ap word (sym (partial-next k has_k))
+
+  -- A whole block.
+  both : (r h b : ℕ) {acc : ℕ}
+      → h < 2
+      → ((k : ℕ) → k < 16 → lane size32 k acc ≡ word (partial (2 * b) (16 * (2 * r + h) + k)))
+      → (k : ℕ)
+      → k < 16
+      → lane size32 k
+          (joined size32 16 λ k.
+            lane size32 k
+              (joined size32 16 λ k.
+                lane size32 k acc
+                + byte_products (lane size32 k (spread 16 (inputs r b 0)))
+                    (lane size32 k (weights 16 (some_weights h b 0))))
+            + byte_products (lane size32 k (spread 16 (inputs r b 1)))
+                (lane size32 k (weights 16 (some_weights h b 1))))
+        ≡ word (partial (2 * suc b) (16 * (2 * r + h) + k))
+  both r h b has_h before k has_k =
+      let groups : suc (suc (2 * b)) ≡ 2 * suc b = omega in
+      next r h b 1 (suc (2 * b)) has_h omega omega
+          (next r h b 0 (2 * b) has_h omega omega before) k has_k
+      ∙ ap (λ g. word (partial g (16 * (2 * r + h) + k))) groups
+
+  -- A vector less itself holds the sums of no groups.
+  cleared : (a v : ℕ) → v < 12 → (k : ℕ) → k < 16
+      → lane size32 k
+          (joined size32 16 λ k.
+            on_integers difference size32 (lane size32 k a) (lane size32 k a))
+        ≡ word (partial 0 (16 * v + k))
+  cleared a v _ k has_k =
+      let slot : ℕ = 16 * v + k in
+      lane-joined size32 k 16 _ has_k
+      ∙ rw (dot-none 32 x w stride (slot / 32) (slot % 32)) omega
+
+  abbrev final : ℕ → ℕ
+  final i = word (wanted i)
+
+  mod _ (entry : Entry)
+      (bounds : entry.general rdi + 4 * 192 < 2 ^ 64
+        × entry.general rsi + length x < 2 ^ 64
+        × entry.general r8 + length w < 2 ^ 64) where
+    abbrev this : Job
+    this = job code call none entry
+
+    -- It holds after `b` blocks.
+    record Progress (b : ℕ) (s : Registers) : Type 0 where
+      kept : saved s ≡ saved (registers_at entry)
+      registers :
+          (s.general rdi ≡ entry.general rdi)
+          × (s.general rsi ≡ (entry.general rsi + stride * b) % 2 ^ 64)
+          × (s.general rcx ≡ stride)
+          × (s.general r8 ≡ entry.general r8 + 256 * b)
+          × (s.general r9 ≡ entry.general r8 + length w)
+      so_far : (v : ℕ) → v < 12 → HoldsSums b s v
+
+    by_finish : (b : ℕ) (s : Registers)
+        → b ≡ count
+        → Progress b s
+        → From this finish s (found_in entry call)
+    by_finish b s is_all now =
+        let registers = now.registers in
+        let lanes = λ (v : ℕ) (is_in : v < 12) (k : ℕ) (has_k : k < 16).
+          let same : partial (2 * b) (16 * v + k) ≡ wanted (16 * v + k) = rw is_all refl in
+          now.so_far v is_in k has_k ∙ ap word same in
+        let filled : IsFilled 192 (found_in entry call 0) final _ =
+          (fills {after = final} (fills (fills (fills (fills (fills (fills (fills (fills (fills
+            (fills (fills unfilled (lanes 0 omega)) (lanes 1 omega)) (lanes 2 omega))
+            (lanes 3 omega)) (lanes 4 omega)) (lanes 5 omega)) (lanes 6 omega)) (lanes 7 omega))
+            (lanes 8 omega)) (lanes 9 omega)) (lanes 10 omega)) (lanes 11 omega)) in
+        run (
+          within 0 (16 * 0) omega (
+          within 0 (16 * 1) omega (
+          within 0 (16 * 2) omega (
+          within 0 (16 * 3) omega (
+          within 0 (16 * 4) omega (
+          within 0 (16 * 5) omega (
+          within 0 (16 * 6) omega (
+          within 0 (16 * 7) omega (
+          within 0 (16 * 8) omega (
+          within 0 (16 * 9) omega (
+          within 0 (16 * 10) omega (
+          within 0 (16 * 11) omega (
+          (now.kept, tt, (λ i is_in. filled.below i is_in
+              ∙ ap word (sym (get_or-table (pos 0) 192 wanted i is_in)), tt))
+          )))))))))))))
+
+    onward : (b : ℕ) (s : Registers)
+        → Progress (suc b) s
+        → b < count
+        → s.flags.carry ≡ some (ltb (s.general r8) (s.general r9))
+        → (Progress (suc b) s → suc b < count → From this blocks s (found_in entry call))
+        → Branches s.flags.carry
+            (From this blocks s (found_in entry call))
+            (From this finish s (found_in entry call))
+    onward b s after more carry again =
+        let registers = after.registers in
+        decide carry
+          (λ is_more. let more : suc b < count = grind_qf in again after more)
+          (λ is_done. let all : suc b ≡ count = grind_qf in by_finish (suc b) s all after)
+
+    by_blocks : (left b : ℕ) (s : Registers)
+        → count < b + left
+        → b < count
+        → Progress b s
+        → From this blocks s (found_in entry call)
+    by_blocks zero b s enough more now = absurd omega
+    by_blocks (suc left) b s enough more now =
+        let registers = now.registers in
+        let reach : stride * b + 48 ≤ length x = in_reach b omega in
+        let at = now.so_far in
+        run (
+            within 2 (256 * b + 128 * 0 + 64 * 0) omega (
+            within 2 (256 * b + 128 * 0 + 64 * 1) omega (
+            within 1 (stride * b + 8 * 0 + 4 * 0) omega (
+            within 1 (stride * b + 8 * 1 + 4 * 0) omega (
+            within 1 (stride * b + 8 * 2 + 4 * 0) omega (
+            within 1 (stride * b + 8 * 3 + 4 * 0) omega (
+            within 1 (stride * b + 8 * 4 + 4 * 0) omega (
+            within 1 (stride * b + 8 * 5 + 4 * 0) omega (
+            within 2 (256 * b + 128 * 1 + 64 * 0) omega (
+            within 2 (256 * b + 128 * 1 + 64 * 1) omega (
+            within 1 (stride * b + 8 * 0 + 4 * 1) omega (
+            within 1 (stride * b + 8 * 1 + 4 * 1) omega (
+            within 1 (stride * b + 8 * 2 + 4 * 1) omega (
+            within 1 (stride * b + 8 * 3 + 4 * 1) omega (
+            within 1 (stride * b + 8 * 4 + 4 * 1) omega (
+            within 1 (stride * b + 8 * 5 + 4 * 1) omega (
+          onward b _
+            (record {
+              kept = now.kept;
+              registers = omega;
+              so_far = each 12 _
+                (both 0 0 b omega (at 0 omega), (both 0 1 b omega (at 1 omega),
+                (both 1 0 b omega (at 2 omega), (both 1 1 b omega (at 3 omega),
+                (both 2 0 b omega (at 4 omega), (both 2 1 b omega (at 5 omega),
+                (both 3 0 b omega (at 6 omega), (both 3 1 b omega (at 7 omega),
+                (both 4 0 b omega (at 8 omega), (both 4 1 b omega (at 9 omega),
+                (both 5 0 b omega (at 10 omega), (both 5 1 b omega (at 11 omega),
+                tt))))))))))));
+            })
+            more refl
+            λ after more. by_blocks left (suc b) _ omega more after
+          )))))))))))))))))
+
+    starts : (s : Registers)
+        → Progress 0 s
+        → s.flags.carry ≡ some (ltb (s.general r8) (s.general r9))
+        → Branches (opposite s.flags.carry)
+            (From this finish s (found_in entry call))
+            (From this blocks s (found_in entry call))
+    starts s now carry =
+        let registers = now.registers in
+        decide (ap opposite carry)
+          (λ is_done. let none : 0 ≡ count = grind_qf in by_finish 0 s none now)
+          (λ is_more. let more : 0 < count = grind_qf in by_blocks (suc count) 0 s omega more now)
+
+  wanted_within :
+      length w ≤ 32 * MOST_INPUTS → (i : ℕ) → magnitude (wanted i) ≤ 16320 * MOST_INPUTS
+  wanted_within short i =
+      omega (short, dot_within 32 x w stride (i / 32) (i % 32) are_bytes are_small
+        (4 * (2 * count)))
+
+  pub implements : length w ≤ 32 * MOST_INPUTS
+      → Implements body arguments none λ _ left. AddsProducts 32 x stride w left.0
+  implements short = record {
+    result = tt;
+    left = (table 192 wanted, tt);
+    is_valid =
+        (tt, ((length-table 192 wanted, λ i is_in.
+            let within = wanted_within short i in
+            rw (get_or-table (pos 0) 192 wanted i is_in) (omega (integers, within))), tt));
+    is_allowed = λ i is_in. get_or-table (pos 0) 192 wanted i is_in ∙ by_inputs i;
+    is_only = λ _ others valid each.
+        let same = is_table (pos 0) 192 wanted others.0 valid.1.0.0
+          λ i is_in. each i is_in ∙ sym (by_inputs i) in
+        (refl, λ i. (same i, tt));
+    computes = begin omega λ entry known.
+        let passes = known.passes in
+        let bounds : entry.general rdi + 4 * 192 < 2 ^ 64
+            × entry.general rsi + length x < 2 ^ 64
+            × entry.general r8 + length w < 2 ^ 64 = omega in
+          starts entry bounds _
+            (record {
+              kept = refl;
+              registers = omega;
+              so_far = each 12 _
+                  (cleared _ 0 omega, (cleared _ 1 omega, (cleared _ 2 omega, (cleared _ 3 omega,
+                  (cleared _ 4 omega, (cleared _ 5 omega, (cleared _ 6 omega, (cleared _ 7 omega,
+                  (cleared _ 8 omega, (cleared _ 9 omega, (cleared _ 10 omega,
+                  (cleared _ 11 omega, tt))))))))))));
+            })
+            refl
+          ;
+  }
+    where
+      by_inputs : (i : ℕ)
+          → wanted i
+            ≡ dot 32 x w stride (i / 32) (i % 32) (length w / 32)
+      by_inputs i =
+          ap (λ k. dot 32 x w stride (i / 32) (i % 32) k)
+            (let it : 4 * (2 * (length w / 256)) ≡ length w / 32 = omega in it)

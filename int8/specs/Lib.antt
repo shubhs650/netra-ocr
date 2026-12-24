@@ -3,7 +3,9 @@
 -- What the kernel computes, as a plain sum of products in the mathematical integers.
 
 pub mod Kernel
+pub mod Wide
 pub from Kernel use body as in_avx2
+pub from Wide use body as in_avx512
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from RattleIntegers.Integer use magnitude, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
@@ -15,23 +17,24 @@ from std.Path use ◌≡◌
 abbrev pub input : (x : List ℕ) (stride r i : ℕ) → ℕ
 input x stride r i = get_or x (stride * (i / 8) + 8 * r + i % 8) 0
 
--- What output `o` takes of input `i`.
-abbrev pub weight : (w : List ℤ) (o i : ℕ) → ℤ
-weight w o i = get_or w (64 * (i / 4) + 4 * o + i % 4) (pos 0)
+-- What output `o` takes of input `i`. The weights are for so many outputs.
+abbrev pub weight : (outputs : ℕ) (w : List ℤ) (o i : ℕ) → ℤ
+weight outputs w o i = get_or w (4 * outputs * (i / 4) + 4 * o + i % 4) (pos 0)
 
 -- The products of the first `k` inputs of row `r` with the weights of output `o`, added up.
-unfoldable pub dot : (x : List ℕ) (w : List ℤ) (stride r o k : ℕ) → ℤ
-dot x w stride r o zero = pos 0
-dot x w stride r o (suc i) = dot x w stride r o i +ℤ pos (input x stride r i) *ℤ weight w o i
+unfoldable pub dot : (outputs : ℕ) (x : List ℕ) (w : List ℤ) (stride r o k : ℕ) → ℤ
+dot outputs x w stride r o zero = pos 0
+dot outputs x w stride r o (suc i) =
+    dot outputs x w stride r o i +ℤ pos (input x stride r i) *ℤ weight outputs w o i
 
--- Each input of a row has 16 weights, one for each output.
-abbrev pub AddsProducts :
-    (old : List ℤ) (x : List ℕ) (stride : ℕ) (w : List ℤ) (new : List ℤ) → Type 0
-AddsProducts old x stride w new =
+-- The sums of 6 rows. Each input of a row has one weight for each output.
+abbrev pub AddsProducts : (outputs : ℕ)
+    (x : List ℕ) (stride : ℕ) (w : List ℤ) (sums : List ℤ) → Type 0
+AddsProducts outputs x stride w sums =
     (slot : ℕ)
-    → slot < 96
-    → get_or new slot (pos 0)
-      ≡ get_or old slot (pos 0) +ℤ dot x w stride (slot / 16) (slot % 16) (length w / 16)
+    → slot < 6 * outputs
+    → get_or sums slot (pos 0)
+      ≡ dot outputs x w stride (slot / outputs) (slot % outputs) (length w / outputs)
 
 -- ## What it asks for
 
@@ -41,23 +44,11 @@ IsWithin limit a = magnitude a ≤ limit
 abbrev pub AreWithin : (limit : ℕ) → List ℤ → Type 0
 AreWithin limit all = (i : ℕ) → i < length all → IsWithin limit (get_or all i (pos 0))
 
--- For 32,768 inputs a row, whose products add up to less than 2 ^ 29.
-abbrev pub MOST_WEIGHTS : ℕ
-MOST_WEIGHTS = 524288
+-- Inputs in a row. Their products add up to less than 2 ^ 29.
+abbrev pub MOST_INPUTS : ℕ
+MOST_INPUTS = 32768
 
 -- Every block that has weights has 48 inputs, eight for each row.
-abbrev pub IsInReach : (stride weights inputs : ℕ) → Type 0
-IsInReach stride weights inputs =
-    (block : ℕ) → 128 * block < weights → stride * block + 48 ≤ inputs
-
--- ## Weights that were checked once
-
-pub record Panel : Type 0 where
-  pub weights : List ℤ
-  pub start : List ℤ
-
--- Every row starts from the biases.
-abbrev pub IsMadeOf : (weights biases : List ℤ) → Panel → Type 0
-IsMadeOf weights biases panel =
-    (panel.weights ≡ weights)
-    × ((slot : ℕ) → slot < 96 → get_or panel.start slot (pos 0) ≡ get_or biases (slot % 16) (pos 0))
+abbrev pub IsInReach : (outputs stride weights inputs : ℕ) → Type 0
+IsInReach outputs stride weights inputs =
+    (block : ℕ) → 8 * outputs * block < weights → stride * block + 48 ≤ inputs

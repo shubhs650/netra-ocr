@@ -1,0 +1,3 @@
+# Threads add rows to these at the same time. Keep the rows of both.
+DECISIONS.md merge=union
+docs/PERF_LOG.md merge=union

@@ -7,7 +7,7 @@ from RattleAssembly.Body use Body
 from RattleAssembly.Notation use
     Instruction, above_or_equal, add, at, below, cmp, imm, jcc, label, r8, r9, rcx, rdi, reg,
     ret, rsi, size16, size32, vaddress, vmov, vpadd, vpbroadcast, vpcmpeq, vpmaddubsw, vpmaddwd,
-    vpsrl, vreg, vstore, vzeroupper
+    vpsrl, vpsub, vreg, vstore, vzeroupper
 from std.List use List, [], ◌∷◌
 
 abbrev pub blocks : ℕ
@@ -18,8 +18,8 @@ finish = 1
 
 -- Vectors 0 to 11 hold the sums, two for each row, and 14 holds weights. In 15, each number of 16
 -- bits is 1. 12 is for work.
-abbrev pub load_sums : (vector : ℕ) → Instruction
-load_sums v = vmov v (vaddress (at rdi (32 * v)))
+abbrev pub clear : (vector : ℕ) → Instruction
+clear v = vpsub size32 v v (vreg v)
 
 abbrev pub store_sums : (vector : ℕ) → Instruction
 store_sums v = vstore (at rdi (32 * v)) v
@@ -45,18 +45,18 @@ half q h rest =
 -- to the next block of eight inputs, until r8 comes to the end of the weights, which r9 holds.
 abbrev pub code : List Instruction
 code =
-    load_sums 0
-    ∷ load_sums 1
-    ∷ load_sums 2
-    ∷ load_sums 3
-    ∷ load_sums 4
-    ∷ load_sums 5
-    ∷ load_sums 6
-    ∷ load_sums 7
-    ∷ load_sums 8
-    ∷ load_sums 9
-    ∷ load_sums 10
-    ∷ load_sums 11
+    clear 0
+    ∷ clear 1
+    ∷ clear 2
+    ∷ clear 3
+    ∷ clear 4
+    ∷ clear 5
+    ∷ clear 6
+    ∷ clear 7
+    ∷ clear 8
+    ∷ clear 9
+    ∷ clear 10
+    ∷ clear 11
     ∷ vpcmpeq size16 15 15 (vreg 15)
     ∷ vpsrl size16 15 15 15
     ∷ add r9 (reg r8)

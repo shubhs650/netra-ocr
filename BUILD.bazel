@@ -1,39 +1,45 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+load("//int8:processor.bzl", "WIDE")
 
-rattle_library(
-    name = "netra",
-    const_eval = True,
-    # Only here does `src/` use the crate `int8`. Its machine code doesn't run without a proof.
-    crate_features = ["int8"],
-    deps = [
-        "//int8",
-        "@rattle//library/std",
-    ],
-)
+# Everything that uses the proved int8 kernels, twice: for any CPU with AVX2, and as `NAME.wide` for
+# one with AVX-512 VNNI. The part of a name after its dot isn't in the crate's name.
+VARIANTS = [
+    ("", ["int8"], ""),
+    (".wide", ["int8", "wide"], WIDE),
+]
 
-rattle_binary(
-    name = "engine",
-    srcs = ["programs/netra.rs"],
-    o3 = True,
-    root = "programs/netra.rs",
-    deps = [
-        ":netra",
-        "@rattle//library/std",
-    ],
-)
-
-# Two of the benchmarks with the proved kernel, for `tools/prove.sh bench`.
 [
-    rattle_binary(
-        name = "bench_" + name,
+    rattle_library(
+        name = "netra" + suffix,
         const_eval = True,
-        srcs = ["bench/%s.rs" % name],
-        o3 = True,
-        root = "bench/%s.rs" % name,
+        # Only here does `src/` use the crate `int8`. Its machine code doesn't run without a proof.
+        crate_features = features,
         deps = [
-            ":netra",
+            "//int8:int8" + suffix,
             "@rattle//library/std",
         ],
     )
-    for name in ("network", "page")
+    for suffix, features, _ in VARIANTS
+]
+
+# `engine` is the command line, and the others are benchmarks for `tools/prove.sh bench`.
+[
+    rattle_binary(
+        name = name + suffix,
+        const_eval = True,
+        srcs = [root],
+        o3 = True,
+        processor = processor,
+        root = root,
+        deps = [
+            ":netra" + suffix,
+            "@rattle//library/std",
+        ],
+    )
+    for name, root in [
+        ("engine", "programs/netra.rs"),
+        ("bench_network", "bench/network.rs"),
+        ("bench_page", "bench/page.rs"),
+    ]
+    for suffix, _, processor in VARIANTS
 ]

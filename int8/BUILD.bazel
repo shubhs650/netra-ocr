@@ -1,6 +1,15 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
+load(":processor.bzl", "WIDE")
 
 rattle_library(
     name = "int8",
+    deps = ["@rattle//library/std"],
+)
+
+# The same crate, for programs where the code of `wide` runs. A name's part after a dot isn't part of
+# the crate's name.
+rattle_library(
+    name = "int8.wide",
+    processor = WIDE,
     deps = ["@rattle//library/std"],
 )

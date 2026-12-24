@@ -13,14 +13,17 @@
 //! the speed.
 
 use crate::act::Act;
-use crate::gemm::{PANEL, ROWS, Runs, RunsMut};
+use crate::gemm::{ROWS, Runs, RunsMut};
 #[cfg(not(feature = "int8"))]
 pub use crate::pairs::Number;
 #[cfg(not(feature = "int8"))]
-use crate::pairs::Panel;
+use crate::pairs::{OUTPUTS, Panel};
 use crate::tensor::{LANES, V, blocks, zero};
-#[cfg(feature = "int8")]
-use int8::Panel;
+#[cfg(feature = "wide")]
+use int8::wide::{OUTPUTS, Panel};
+#[cfg(all(feature = "int8", not(feature = "wide")))]
+use int8::{OUTPUTS, Panel};
+use std::ops::Range;
 use std::simd::num::SimdFloat;
 use std::simd::{Simd, StdFloat, ToBytes, simd_swizzle, u32x8};
 
@@ -31,17 +34,23 @@ pub type Number = u8;
 /// The inputs of one tile fill at most this many bytes, as in `gemm`.
 const TILE_BYTES: usize = 16 * 1024;
 /// Sums that one call of the kernel gives.
-const SUMS: usize = ROWS * PANEL;
+const SUMS: usize = ROWS * OUTPUTS;
+/// Vectors for the outputs of one row that the kernel gives.
+const VECTORS: usize = OUTPUTS / LANES;
 /// Floats from 2^23 to 2^24 are whole numbers. So adding this one rounds, and the number is then in
 /// the float's lowest bits.
 const ZERO: f32 = 8_388_608.0;
 const MOST: f32 = ZERO + 255.0;
 
-/// Sixteen outputs.
+/// The kernel for AVX-512 is faster if it stores whole cache lines.
+#[repr(align(64))]
+struct Sums([i32; SUMS]);
+
+/// As many outputs as the kernel gives at once.
 struct Outputs {
     kernel: Panel,
-    scale: [V; 2],
-    bias: [V; 2],
+    scale: [V; VECTORS],
+    bias: [V; VECTORS],
 }
 
 pub struct Quantized {
@@ -70,19 +79,19 @@ impl Quantized {
         for i in 0..k {
             steps[i / LANES].as_mut_array()[i % LANES] = step(i);
         }
-        let mut panels = Vec::with_capacity(cout.div_ceil(PANEL));
-        for first in (0..cout).step_by(PANEL) {
-            let mut weights = vec![0; kb * LANES * PANEL];
-            let (mut scales, mut biases) = ([zero(); 2], [zero(); 2]);
-            for o in first..cout.min(first + PANEL) {
+        let mut panels = Vec::with_capacity(cout.div_ceil(OUTPUTS));
+        for first in (0..cout).step_by(OUTPUTS) {
+            let mut weights = vec![0; kb * LANES * OUTPUTS];
+            let (mut scales, mut biases) = ([zero(); VECTORS], [zero(); VECTORS]);
+            for o in first..cout.min(first + OUTPUTS) {
                 let at = o - first;
                 for i in 0..k {
-                    weights[4 * PANEL * (i / 4) + 4 * at + i % 4] = weight(o, i);
+                    weights[4 * OUTPUTS * (i / 4) + 4 * at + i % 4] = weight(o, i);
                 }
                 scales[at / LANES].as_mut_array()[at % LANES] = scale[o];
                 biases[at / LANES].as_mut_array()[at % LANES] = bias[o];
             }
-            let kernel = Panel::new(weights, &[0; PANEL])?;
+            let kernel = Panel::new(weights)?;
             panels.push(Outputs { kernel, scale: scales, bias: biases });
         }
         let tile = (TILE_BYTES / (kb * LANES * size_of::<Number>()) / ROWS).max(1) * ROWS;
@@ -110,12 +119,9 @@ impl Quantized {
             // The kernel always takes 6 rows. Sums of those past the last are not used.
             let rows = len.next_multiple_of(ROWS);
             self.quantize(x, first, len, rows, inputs);
-            for (panel, pair) in self.panels.iter().zip(out.data.chunks_mut(2 * out.stride)) {
-                let start = out.first + first;
-                let (low, high) = pair.split_at_mut(out.stride);
-                let low = &mut low[start..start + len];
-                let high = if high.is_empty() { high } else { &mut high[start..start + len] };
-                panel.run(inputs, rows * LANES, act, low, high);
+            let place = out.first + first..out.first + first + len;
+            for (panel, runs) in self.panels.iter().zip(out.data.chunks_mut(VECTORS * out.stride)) {
+                panel.run(inputs, rows * LANES, act, runs, out.stride, place.clone());
             }
             first += len;
         }
@@ -177,27 +183,37 @@ fn number(x: V, step: V) -> u32x8 {
 }
 
 impl Outputs {
-    /// Multiplies the rows of one tile. `high` is empty if there are at most 8 outputs.
-    fn run(&self, inputs: &[Number], stride: usize, act: Act, low: &mut [V], high: &mut [V]) {
-        let (mut sums, mut floats) = ([0; SUMS], [0.0; SUMS]);
-        for (i, low) in low.chunks_mut(ROWS).enumerate() {
-            self.kernel.multiply(&inputs[i * ROWS * LANES..], stride, &mut sums);
+    /// Multiplies the rows of one tile. `out` has a run of `out_stride` vectors for each 8 outputs,
+    /// and the rows go to the `place` in each run. The last panel may have fewer runs.
+    fn run(
+        &self,
+        inputs: &[Number],
+        stride: usize,
+        act: Act,
+        out: &mut [V],
+        out_stride: usize,
+        place: Range<usize>,
+    ) {
+        let (mut sums, mut floats) = (Sums([0; SUMS]), [0.0; SUMS]);
+        for (i, first) in place.clone().step_by(ROWS).enumerate() {
+            self.kernel.multiply(&inputs[i * ROWS * LANES..], stride, &mut sums.0);
             // As one loop over all of them, this becomes vector instructions.
-            for (float, &sum) in floats.iter_mut().zip(&sums) {
+            for (float, &sum) in floats.iter_mut().zip(&sums.0) {
                 *float = sum as f32;
             }
-            store(&floats, 0, self, act, low);
-            if !high.is_empty() {
-                store(&floats, 1, self, act, &mut high[i * ROWS..][..low.len()]);
+            let rows = first..place.end.min(first + ROWS);
+            for (k, run) in out.chunks_mut(out_stride).enumerate() {
+                store(&floats, k, self, act, &mut run[rows.clone()]);
             }
         }
     }
 }
 
-/// Turns sums into outputs. `half` says which 8 of the 16.
+/// Turns sums into outputs. `k` says which 8 of a row's.
 #[inline(always)]
-fn store(sums: &[f32; SUMS], half: usize, panel: &Outputs, act: Act, out: &mut [V]) {
-    let (scale, bias) = (panel.scale[half], panel.bias[half]);
-    let rows: &[[[f32; LANES]; 2]; ROWS] = sums.as_chunks().0.as_chunks().0.try_into().unwrap();
-    act.fill(out, |i| V::from_array(rows[i][half]).mul_add(scale, bias));
+fn store(sums: &[f32; SUMS], k: usize, panel: &Outputs, act: Act, out: &mut [V]) {
+    let (scale, bias) = (panel.scale[k], panel.bias[k]);
+    let rows: &[[[f32; LANES]; VECTORS]; ROWS] =
+        sums.as_chunks().0.as_chunks().0.try_into().unwrap();
+    act.fill(out, |i| V::from_array(rows[i][k]).mul_add(scale, bias));
 }

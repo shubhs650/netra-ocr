@@ -267,6 +267,62 @@ the same code in both, so its differences show what the other tenants of the mac
   instead of 32 single loads. Rattle turns a cast from 32 to 8 bits into single moves, and one from 32
   to 16 and then to 8 bits into packing, which took a quarter off the time for lines that aren't level.
 
+## 2026-12-24: int8 kernel for AVX-512 VNNI (machine B)
+
+Machine B is the one of "int8 matrix kernel" above, and it has AVX-512 VNNI. Both columns are from
+`tools/prove.sh kernel THREADS` at the commit that added this section, in G/s:
+
+| Kernel | AVX2, 1 thread | 4 threads | AVX-512 VNNI, 1 thread | 4 threads |
+| --- | --- | --- | --- | --- |
+| 64 inputs, 6 rows | 102 | 410 | 344 | 1373 |
+| 128 inputs, 6 rows | 106 | 422 | 363 | 1450 |
+| 256 inputs, 6 rows | 111 | 443 | 364 | 1457 |
+| 512 inputs, 6 rows | 111 | 446 | 367 | 1468 |
+| 64 to 64, 396 rows | 95 | 380 | 309 | 1240 |
+| 128 to 128, 396 rows | 96 | 386 | 322 | 1288 |
+| 256 to 256, 126 rows | 103 | 413 | 348 | 1391 |
+
+Tile shapes, tried in C with intrinsics and `gcc`, on one thread, by the number of inputs:
+
+| Rows x outputs | 64 | 128 | 256 | 512 |
+| --- | --- | --- | --- | --- |
+| 6x16 | 235 | 250 | 248 | 251 |
+| 12x16 | 311 | 331 | 343 | 348 |
+| 24x16 | 329 | 351 | 359 | 368 |
+| **6x32** | 345 | 362 | 377 | 397 |
+| 12x32 | 350 | 383 | 404 | 415 |
+| 14x32 | 360 | 406 | 420 | 428 |
+| 8x48 | 355 | 400 | 423 | 429 |
+
+What changed the speed of the kernel, on one thread:
+
+| Change | 64 inputs | 128 inputs | 512 inputs |
+| --- | --- | --- | --- |
+| With a bias for each output, copied into the sums before each call | 256 | 304 | 361 |
+| Sums start from 0 | 344 | 363 | 367 |
+
+The same page on one thread: page 2 of "Attention Is All You Need" at 200 dpi, 50 lines. This is
+`build/page-proved` and `build/page-proved-wide`, best of 15:
+
+| Step | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| Find lines | 12.2 ms | 9.9 ms |
+| Read lines | 60.4 ms | 31.0 ms |
+| All others | 14.3 ms | 14.4 ms |
+| Whole page | 87.3 ms | 55.8 ms |
+
+`build/netra-proved --cores N --stats` and the same with `-wide`, on all 15 pages of the paper, best
+of 3:
+
+| Workers | AVX2, pages/s | AVX-512 VNNI, pages/s |
+| --- | --- | --- |
+| 1 | 15.2 | 22.3 |
+| 2 | 29.7 | 42.8 |
+| 4 | 55.7 | 76.2 |
+
+The text, JSON and hOCR of these pages are the same bytes from both, and from the unproved build. A
+192 to 192 layer of the reader went from 93 to 249 G/s.
+
 ## 2026-12-24: the finder's scale follows the text (machine A)
 
 Before is commit e4c2fea. Made pages, one thread, best of 3 rounds of 5 runs, with the two programs in
