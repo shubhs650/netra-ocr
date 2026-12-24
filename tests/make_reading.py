@@ -18,7 +18,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "train"))
 from make_language import Counts, choose_nodes, choose_symbols, weigh_backoffs  # noqa: E402
 from make_language import write as write_language  # noqa: E402
 from netra import pipeline as p  # noqa: E402
+from netra.boxes import repaint  # noqa: E402
 from netra.heads import Seen, find_kinds  # noqa: E402
+from netra.hyphens import Split, body_lines, find_joints, gain  # noqa: E402
 from netra.language import Language, choose, whole_scores  # noqa: E402
 from netra.page import Frame, Line, Page  # noqa: E402
 
@@ -70,6 +72,22 @@ PLACES = [  # shares of the page's size, then the direction, and sizes in pixels
 ]
 
 
+# For each image the boxes on it: left, top, right, bottom, the shade, and the shade of the text.
+BOXES = [
+    [(0, 0, 700, 500, 130, 255)],
+    [
+        (60, 60, 500, 150, 40, 250),
+        (60, 180, 150, 215, 90, 240),
+        (300, 300, 330, 345, 60, 255),
+        (400, 200, 660, 460, 100, 250),
+        (450, 260, 600, 380, 235, 60),  # a panel on a box
+    ],
+    [(0, 0, 120, 500, 70, 250), (0, 0, 700, 90, 78, 250), (0, 420, 700, 500, 150, 20)],
+    [(43, 45, 91, 77, 199, 255), (131, 45, 333, 270, 199, 252), (340, 50, 341, 400, 0, 0)],
+    [],
+]
+
+
 def bits(*values):
     return " ".join(struct.pack(">d", value + 0.0).hex() for value in values)
 
@@ -97,6 +115,16 @@ def pages():
         for x, y, ux, uy, length, height, bend in PLACES:
             crop = page.cut(Line(x * w, y * h, ux, uy, length, height, bend))
             yield f"crop {crop.shape[1]} {crc(crop)}"
+
+
+def boxes():
+    for n, shapes in enumerate(BOXES):
+        plain = made_page(701, 503, 0, False, 0, 8, False)
+        grey = plain.copy()
+        for left, top, right, bottom, shade, text in shapes:
+            ink = 235 - plain[top:bottom, left:right].astype(np.int64)
+            grey[top:bottom, left:right] = np.clip(shade + ink * (text - shade) // 170, 0, 255)
+        yield f"boxes {n} {crc(grey)} {crc(repaint(grey))}"
 
 
 def made_maps(n, h, w):
@@ -239,6 +267,48 @@ def head_rows():
         yield f"heads {len(seen)} {' '.join(kind[0] for kind in kinds)}"
 
 
+# Lines, whose ends split words or not: the block, the left and the right end, the row and the text.
+SPLIT = [
+    (0, 0, 500, 0, "they repre-"),
+    (0, 0, 500, 1, "sentatives of long-"),
+    (0, 0, 500, 2, "term plans, pre-"),
+    (0, 0, 500, 3, "and post-war, and COVID-"),
+    (0, 0, 500, 4, "19 in 2026-"),
+    (0, 0, 500, 5, "based (R)-"),
+    (0, 0, 500, 6, "[2-amino] https://a.b/c-"),
+    (0, 0, 500, 7, "d-e and Smith-"),
+    (0, 0, 500, 8, "Jones -"),
+    (0, 0, 500, 9, "THE REPRE-"),
+    (0, 0, 500, 10, "SENTATIVES' words are ma-"),
+    (0, 0, 500, 11, "de-"),
+    (0, 0, 500, 12, "up"),
+    (1, 0, 200, 14, "left cor-"),
+    (1, 250, 500, 14, "right bor-"),
+    (1, 0, 200, 15, "ner"),
+    (1, 250, 500, 15, "der of a col-"),
+    (2, 600, 900, 0, "umn, which ends in Eu-"),
+    (3, 600, 900, 2, "Rope or 10-"),
+    (3, 600, 900, 3, "20 and x-"),
+]
+HALVES = [("ecii", "jg "), ("a gja", "beje "), ("cba iig dfj", "iµ."), ("f", "h")]
+LEADERS = ["1 Words .... 7", "Words ....", ". . . .", "Words ... 7", "a . . . .", "b.·•. c .."]
+
+
+def joints():
+    language = Language(MODELS / "language.nlm")
+    lines = [Split(x0, x1, 40.0 * row, 30.0, text, block) for block, x0, x1, row, text in SPLIT]
+    lines[5].kind = "header"
+    for some in (language, None):
+        found = find_joints(lines, some)
+        yield " ".join(f"{j.line}{'-' if j.keeps_hyphen else '+'}" if j else "." for j in found)
+        for block, text in body_lines(lines, found):
+            yield f"body {block} {text}"
+    for first, second in HALVES:
+        yield f"gain {gain(first, second, language)}"
+    for text in LEADERS:
+        yield f"leader {' '.join(str(int(x)) for x in p.leader(text))}"
+
+
 def scores():
     language = Language(MODELS / "language.nlm")
     for n, (steps, per_column) in enumerate(((40, 1), (64, 2), (1, 1), (90, 1))):
@@ -322,7 +392,7 @@ if __name__ == "__main__":
     MODELS.mkdir(exist_ok=True)
     write_models(MODELS)
     write_made_up_language(MODELS / "language.nlm")
-    lines = [line for part in (pages, maps, layouts, head_rows, scores) for line in part()]
+    lines = [line for part in (pages, boxes, maps, layouts, head_rows, joints, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")

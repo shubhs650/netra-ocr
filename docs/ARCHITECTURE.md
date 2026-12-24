@@ -58,7 +58,7 @@ Rattle can carry the engine core, but not a Windows, Mac or browser product yet.
 *Diagram: Only the page image crosses into the Rattle engine (system architecture · 2 processes, 8 engine steps)*
 
 + Launcher · picks the AVX2 or AVX-512 build and starts both processes
-+ Page source · C++ and PDFium
++ Page source · Python and PDFium
   + Open PDF · password, page list
   + Check text layer · skip OCR if sound
   + Render to grey · 200 dpi by default
@@ -89,7 +89,7 @@ Rattle can carry the engine core, but not a Windows, Mac or browser product yet.
 + Output files → Benchmark harness
 + Training, offline → Int8 kernels · memory arenas · weight loader: weights file
 
-PDF files are complex and often malformed, so PDFium handles them in a separate process and passes on only pixels. The message is a fixed header (page number, width, height, row length, dpi) followed by grey bytes. Pages with a sound text layer skip OCR, unless the user forces it.
+PDF files are complex and often malformed, so PDFium handles them in a separate process and passes on only pixels, or a scan's own JPEG file, which the engine decodes. The message is a fixed header (page number, width, height, row length, dpi) followed by grey bytes; [PIPE.md](PIPE.md) has all of it. Pages with a sound text layer skip OCR, unless the user forces it.
 
 ## Page pipeline
 
@@ -98,7 +98,7 @@ Reading the lines takes about half of the 250 ms budget, so that model’s size 
 | Step | Method | Budget, ms |
 | --- | --- | --- |
 | Open and check | PDFium; test whether the text layer is usable | 5 |
-| Decode and render | Grey image at 200 dpi; scanned images are used directly where possible | 45 |
+| Decode and render | Grey image at 200 dpi; a scan that is one JPEG image goes to the engine as it is | 45 |
 | Clean | Quarter-turn detection, deskew, local contrast; no black-and-white conversion | 15 |
 | Find lines | CNN at about 100 dpi gives a text map; connected regions become line boxes | 25 |
 | Cut lines | Straighten and scale each line to 32 px high; group by width | 10 |

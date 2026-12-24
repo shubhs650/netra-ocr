@@ -8,13 +8,13 @@ little-endian. A message is a header of 64 bytes and then its payload.
 | --- | --- | --- |
 | 0 | 4 bytes | `NPG1` |
 | 4 | u16 | Version, 1 |
-| 6 | u16 | Kind: 1 grey pixels, 2 words, 3 failed, 4 end |
+| 6 | u16 | Kind: 1 grey pixels, 2 words, 3 failed, 4 end, 5 a JPEG file |
 | 8 | u32 | Turn: the page's place in the output, from 0. For the end, the number of pages. |
 | 12 | u32 | Page: its place in the document, from 0 |
 | 16 | u32 | Width in pixels, 1 to 20,000 |
 | 20 | u32 | Height in pixels, 1 to 20,000 |
-| 24 | u32 | Row length in bytes: the width and up to 4,096 more |
-| 28 | u32 | Dots per inch, 1 to 10,000 |
+| 24 | u32 | Row length in bytes: the width and up to 4,096 more. 0 if there are no pixels. |
+| 28 | u32 | Dots per inch, 1 to 10,000. Less than asked for if a scan has less. |
 | 32 | u64 | Payload length in bytes, at most 128 MiB |
 | 40 | 24 bytes | Zeros |
 
@@ -25,6 +25,7 @@ refused at that point, and the pages before it are still written.
 | Kind | Payload |
 | --- | --- |
 | Grey pixels | Height times row length bytes, where 0 is black |
-| Words | The page's text layer. For each word seven u32 (block, line, left, top, right, bottom, text length), then its text in UTF-8. Blocks and lines never go down, and boxes lie inside the page. The row length is 0. |
+| Words | The page's text layer. For each word seven u32 (block, line, left, top, right, bottom, text length), then its text in UTF-8. Blocks and lines never go down, and boxes lie inside the page. |
+| JPEG file | The file in which a scanner put the whole page. `src/jpeg.rs` decodes its grey component and scales it to the width and height above. `page-source/scans.py` decides which pages can be sent like this. |
 | Failed | Why the page couldn't be opened, in UTF-8, at most 4,096 bytes. Sizes are 0. |
 | End | Nothing. Sizes are 0. |

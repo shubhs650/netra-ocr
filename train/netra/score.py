@@ -4,7 +4,7 @@
 import numba
 import numpy as np
 
-from .charset import CHARSET, plain
+from .charset import CHARSET, plain, short_leaders
 
 
 def best_path(scores: np.ndarray) -> str:
@@ -33,9 +33,11 @@ def distance(a: str, b: str) -> int:
 
 def error_rates(pairs) -> dict[str, float]:
     """In percent, over pairs of the true text and what was read. `exact` counts every character
-    as it is; `plain` has one form for quotes, dashes and raised digits, as benchmarks do."""
+    as it is, but for rows of dots; `plain` has one form for quotes, dashes and raised digits, as
+    benchmarks do."""
     exact = plain_ = length = plain_length = right = 0
     for truth, read in pairs:
+        truth, read = short_leaders(truth), short_leaders(read)
         exact += distance(truth, read)
         length += len(truth)
         a, b = plain(truth), plain(read)

@@ -7,6 +7,7 @@
 
 pub mod act;
 pub mod beam;
+pub mod boxes;
 pub mod choose;
 pub mod clean;
 pub mod conv;
@@ -18,6 +19,8 @@ pub mod dwconv;
 pub mod elementwise;
 pub mod gemm;
 pub mod heads;
+pub mod hyphens;
+pub mod jpeg;
 pub mod language;
 pub mod lines;
 pub mod message;

@@ -3,17 +3,19 @@
 //! Runs each step of reading a page on made-up pages, maps and scores, and compares the results
 //! with those of the plain Python version, which `tests/make_reading.py` wrote to a file.
 
+use netra::boxes::Boxes;
 use netra::choose::Chooser;
 use netra::clean::Ink;
 use netra::crc::Crc;
 use netra::ctc::{Char, Decoder};
-use netra::cut::{finder_scale, Cutter, Frame, Place};
+use netra::cut::{Cutter, Frame, Place, finder_scale};
 use netra::heads::find_kinds;
+use netra::hyphens::{body_lines, gain, mark_joints};
 use netra::language::Language;
 use netra::lines::Lines;
-use netra::order::{order, split_lines, Block, Box, Extent};
-use netra::page::{GreyPage, Kind};
-use netra::skew::{find_turn, Skew, SLOPE_UNITS};
+use netra::order::{Block, Box, Extent, order, split_lines};
+use netra::page::{GreyPage, Kind, Line};
+use netra::skew::{SLOPE_UNITS, Skew, find_turn};
 use netra::tensor::{Plane, Tensor};
 use std::fmt::Write;
 
@@ -33,9 +35,11 @@ fn main() {
     };
     let mut out = String::new();
     pages(&mut out);
+    boxes(&mut out);
     maps(&mut out);
     layouts(&mut out);
     head_rows(&mut out);
+    joints(&mut out, &language);
     scores(&mut out, &language);
 
     let (mut failures, mut count) = (0, 0);
@@ -106,11 +110,7 @@ impl Made {
         if x > w - 30 && y < h / 2 {
             grey = 20;
         }
-        if self.flip {
-            255 - grey as u8
-        } else {
-            grey as u8
-        }
+        if self.flip { 255 - grey as u8 } else { grey as u8 }
     }
 }
 
@@ -124,6 +124,20 @@ const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 9] = [
     (33, 500, 0, false, 0, 5, false, 72),
     (150, 125, 0, false, 0, 5, false, 200),
     (125, 700, 0, false, 0, 5, false, 200),
+];
+/// For each image the boxes on it: left, top, right, bottom, the shade, and that of the text.
+const BOXES: [&[[i64; 6]]; 5] = [
+    &[[0, 0, 700, 500, 130, 255]],
+    &[
+        [60, 60, 500, 150, 40, 250],
+        [60, 180, 150, 215, 90, 240],
+        [300, 300, 330, 345, 60, 255],
+        [400, 200, 660, 460, 100, 250],
+        [450, 260, 600, 380, 235, 60], // a panel on a box
+    ],
+    &[[0, 0, 120, 500, 70, 250], [0, 0, 700, 90, 78, 250], [0, 420, 700, 500, 150, 20]],
+    &[[43, 45, 91, 77, 199, 255], [131, 45, 333, 270, 199, 252], [340, 50, 341, 400, 0, 0]],
+    &[],
 ];
 const PLACES: [[f64; 7]; 8] = [
     [0.5, 0.5, 1.0, 0.0, 400.0, 25.0, 0.0],
@@ -193,6 +207,54 @@ fn pages(out: &mut String) {
         }
     }
     assert!(SLOPE_UNITS == 512.0);
+}
+
+fn boxes(out: &mut String) {
+    let crc = Crc::new();
+    let crc_of_page = |page: &GreyPage| {
+        let rows: Vec<u8> = (0..page.height).flat_map(|y| page.row(y).to_vec()).collect();
+        crc.of(&rows)
+    };
+    let mut boxes = Boxes::default();
+    let made = Made {
+        w: 701,
+        h: 503,
+        slope: 0,
+        is_turned: false,
+        shade: 0,
+        noise: 8,
+        flip: false,
+        dpi: 200,
+    };
+    let plain = made.page();
+    for (n, shapes) in BOXES.iter().enumerate() {
+        let mut page = plain.clone();
+        for &[left, top, right, bottom, shade, text] in *shapes {
+            for y in top..bottom {
+                for at in y as usize * page.stride + left as usize
+                    ..y as usize * page.stride + right as usize
+                {
+                    let ink = 235 - plain.pixels[at] as i64;
+                    let grey = shade + (ink * (text - shade)).div_euclid(170);
+                    page.pixels[at] = grey.clamp(0, 255) as u8;
+                }
+            }
+        }
+        let mut other = page.clone();
+        other.pixels.iter_mut().for_each(|v| *v ^= 255);
+        let is_painted = !shapes.is_empty();
+        for (page, flip) in [(&page, 0), (&other, 255)] {
+            let painted = boxes.repaint(page, flip);
+            assert!(painted.is_some() == is_painted);
+            let result = painted.map_or(crc_of_page(&plain), &crc_of_page);
+            if flip == 0 {
+                let _ = write!(out, "boxes {} {:08x} {:08x}", n, crc_of_page(page), result);
+            } else {
+                assert!(out.ends_with(&format!("{:08x}", result)));
+            }
+        }
+        out.push('\n');
+    }
 }
 
 /// Lines of text cores with gaps, slopes and bends, some of which touch, and noise.
@@ -343,6 +405,65 @@ fn layouts(out: &mut String) {
 }
 
 const CHARSET: &str = " abcdefghij°µ";
+
+/// Lines, whose ends split words or not: the block, the left and the right end, the row and the
+/// text.
+const SPLIT: [(usize, f64, f64, f64, &str); 20] = [
+    (0, 0.0, 500.0, 0.0, "they repre-"),
+    (0, 0.0, 500.0, 1.0, "sentatives of long-"),
+    (0, 0.0, 500.0, 2.0, "term plans, pre-"),
+    (0, 0.0, 500.0, 3.0, "and post-war, and COVID-"),
+    (0, 0.0, 500.0, 4.0, "19 in 2026-"),
+    (0, 0.0, 500.0, 5.0, "based (R)-"),
+    (0, 0.0, 500.0, 6.0, "[2-amino] https://a.b/c-"),
+    (0, 0.0, 500.0, 7.0, "d-e and Smith-"),
+    (0, 0.0, 500.0, 8.0, "Jones -"),
+    (0, 0.0, 500.0, 9.0, "THE REPRE-"),
+    (0, 0.0, 500.0, 10.0, "SENTATIVES' words are ma-"),
+    (0, 0.0, 500.0, 11.0, "de-"),
+    (0, 0.0, 500.0, 12.0, "up"),
+    (1, 0.0, 200.0, 14.0, "left cor-"),
+    (1, 250.0, 500.0, 14.0, "right bor-"),
+    (1, 0.0, 200.0, 15.0, "ner"),
+    (1, 250.0, 500.0, 15.0, "der of a col-"),
+    (2, 600.0, 900.0, 0.0, "umn, which ends in Eu-"),
+    (3, 600.0, 900.0, 2.0, "Rope or 10-"),
+    (3, 600.0, 900.0, 3.0, "20 and x-"),
+];
+const HALVES: [(&str, &str); 4] =
+    [("ecii", "jg "), ("a gja", "beje "), ("cba iig dfj", "iµ."), ("f", "h")];
+const LEADERS: [&str; 6] =
+    ["1 Words .... 7", "Words ....", ". . . .", "Words ... 7", "a . . . .", "b.·•. c .."];
+
+fn joints(out: &mut String, language: &Language) {
+    let mut lines = Vec::new();
+    let mut boxes = Vec::new();
+    for (i, (block, x0, x1, row, text)) in SPLIT.into_iter().enumerate() {
+        let kind = if i == 5 { Kind::Header } else { Kind::Body };
+        lines.push(Line { text: String::from(text), block, kind, ..Line::default() });
+        boxes.push(Box { x0, x1, y: 40.0 * row, height: 30.0 });
+    }
+    for language in [Some(language), None] {
+        let mut lines = lines.clone();
+        mark_joints(&mut lines, &boxes, language);
+        let show = |line: &Line| match line.joint {
+            Some(joint) => format!("{}{}", joint.line, if joint.keeps_hyphen { '-' } else { '+' }),
+            None => String::from("."),
+        };
+        let _ = writeln!(out, "{}", lines.iter().map(show).collect::<Vec<String>>().join(" "));
+        for (block, text) in body_lines(&lines) {
+            let _ = writeln!(out, "body {} {}", block, text);
+        }
+    }
+    for (first, second) in HALVES {
+        let _ = writeln!(out, "gain {}", gain(first, second, language));
+    }
+    for text in LEADERS {
+        let line = Line { text: String::from(text), ..Line::default() };
+        let (has_row, is_open) = line.leader();
+        let _ = writeln!(out, "leader {} {}", has_row as u8, is_open as u8);
+    }
+}
 
 fn scores(out: &mut String, language: &Language) {
     let charset: Vec<char> = CHARSET.chars().collect();

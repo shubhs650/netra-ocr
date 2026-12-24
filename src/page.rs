@@ -41,6 +41,15 @@ pub enum Kind {
     PageNumber,
 }
 
+/// Where a word goes on that a line's end splits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Joint {
+    /// The number of the line on its page whose first word is the other half.
+    pub line: usize,
+    /// "long-" and "term" keep it, and "repre-" and "sentatives" don't.
+    pub keeps_hyphen: bool,
+}
+
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Line {
     /// The words, with one space between each two.
@@ -51,6 +60,38 @@ pub struct Line {
     pub block: usize,
     pub kind: Kind,
     pub words: Vec<Word>,
+    /// If the line's end splits its last word.
+    pub joint: Option<Joint>,
+}
+
+/// Dots that lead to what is right of them.
+const LEADER: usize = 4;
+
+impl Line {
+    /// Whether the text has a row of dots, as in a table of contents before a page's number, and
+    /// whether it ends in one. Dots alone are an empty cell of a table.
+    pub fn leader(&self) -> (bool, bool) {
+        let (mut dots, mut has_text, mut has_row) = (0, false, false);
+        for char in self.text.chars() {
+            if matches!(char, '.' | '·' | '•') {
+                dots += 1;
+                has_row |= has_text && dots >= LEADER;
+            } else if char != ' ' {
+                (has_text, dots) = (true, 0);
+            }
+        }
+        (has_row, has_text && dots >= LEADER)
+    }
+
+    /// Adds a line that stands right of this one.
+    pub fn append(&mut self, other: Line) {
+        let (a, b) = (self.words.len() as f32, other.words.len() as f32);
+        self.confidence = (self.confidence * a + other.confidence * b) / (a + b);
+        self.text.push(' ');
+        self.text.push_str(&other.text);
+        self.bounds = join(self.bounds, other.bounds);
+        self.words.extend(other.words);
+    }
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]

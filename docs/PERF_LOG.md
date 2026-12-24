@@ -579,3 +579,155 @@ Tried, and not kept:
 What is left with VNNI: each call of the kernel for 6 rows costs about 10 ns of 75 before and after
 its loop. One call for a whole tile would save most of that, by estimate 5% of a line with VNNI and
 1.5% with AVX2.
+
+## 2026-12-24: from PDF to text, a cheaper page source (machine B)
+
+Before is commit 800684b, and after is the commit that added this section. The time of the whole
+`./ocr FILE.pdf --ocr-all`, in seconds, with starting it, best of 7 runs in turns. "One CPU" is
+`taskset -c 1 ./ocr ... --cores 1`, which keeps all processes on one CPU. `ocr` ran
+`build/netra-proved-wide`, the engine for AVX-512 VNNI.
+
+| File | One CPU | `--cores 4` |
+| --- | --- | --- |
+| Digital paper, 15 pages | 1.068 → 0.920 | 0.489 → 0.329 |
+| The same without `--ocr-all`, so from its text layer | 0.352 → 0.210 | 0.346 → 0.112 |
+| Page 2 of it | 0.212 → 0.114 | 0.175 → 0.072 |
+| Scan in color, JPEG, 300 dpi, 15 pages | 1.923 → 1.461 | 1.310 → 0.457 |
+| Scan in grey, JPEG, 200 dpi, 15 pages | 1.320 → 0.843 | 0.716 → 0.259 |
+| Fax, CCITT, 300 dpi, 15 pages | 1.012 → 0.873 | 0.408 → 0.281 |
+| Book from archive.org, JPEG 2000 in color, 20 pages | 2.079 → 1.920 | 1.613 → 0.599 |
+| Book from archive.org, JPEG 2000 in grey, 20 pages | 2.124 → 1.710 | 1.745 → 0.583 |
+
+The paper is "Attention Is All You Need". The first three scans are its pages, drawn and packed into
+PDFs like those of an office scanner. The books are pages 41 to 60 of `serpentstooth00crok.pdf` and
+`brandtaleofflath00brodrich_bw.pdf`.
+
+What changed:
+
+- PDFium draws into a grey image without `FPDF_GRAYSCALE`. With that flag it turns each color of an
+  image to grey one by one. A 200 dpi grey scan took 30 ms a page to draw, and now takes 9. A color
+  one at 300 dpi took 66 and takes 47. The pixels are the same, or differ by 1 or 2 of 255 in under
+  0.4% of them.
+- With `--cores 4`, only one process drew. That is enough for digital pages, but a scan takes longer
+  to draw than to read. Now there are as many as the engine can use, up to `--cores`. The first one
+  starts alone, and another is added whenever the engine has read all that was sent. Starting 2 or 4
+  at once was not faster beyond the noise.
+- Starting takes about 0.1 s less. The check for `pypdfium2`, which imported it once more, is gone.
+  `pdfium.py` declares the 24 functions that we need in 3 ms, where importing the package takes 35.
+  `multiprocessing` and `argparse` took 15. The engine is chosen while the PDF already opens.
+- The process that counted the pages now also draws them.
+
+What drawing still takes, per page: 4 ms for plain digital text, 9 for the grey scan, 13 for the fax,
+47 for the color scan, and 60 to 70 for the books, of which decoding JPEG 2000 is more than half.
+
+## 2026-12-24: from PDF to text, scans go to the engine as JPEG files (machine B)
+
+A page that is nothing but one JPEG image now goes to the engine as that file, and `src/jpeg.rs`
+decodes it. Before is commit 3a03642, and after is the commit that added this section. Measured like
+the section above, best of 7.
+
+| File | One CPU | `--cores 4` |
+| --- | --- | --- |
+| Scan in color, JPEG, 300 dpi, 15 pages | 1.459 → 0.823 | 0.474 → 0.265 |
+| Scan in grey, JPEG, 200 dpi, 15 pages | 0.837 → 0.724 | 0.270 → 0.218 |
+| Digital paper, 15 pages | 0.918 → 0.925 | 0.278 → 0.295 |
+| The same from its text layer | 0.204 → 0.207 | 0.096 → 0.099 |
+| Fax, CCITT, 300 dpi, 15 pages | 0.863 → 0.864 | 0.272 → 0.277 |
+| Books in JPEG 2000, 20 pages | 1.777 → 1.764, 1.769 → 1.769 | 0.603 → 0.603, 0.565 → 0.571 |
+
+Files without such pages gain nothing. Looking for them costs 2 to 3 ms a run, mostly to load the
+module. The digital paper's 17 ms with `--cores 4` are more than that, and in another comparison it
+was 7 ms faster, so most of it is noise. On one CPU, 25 more runs in turns gave 0.911 and 0.912.
+
+Other kinds of scans, 15 pages with `--cores 4`, best of 5:
+
+| Scan in color, JPEG | Before → after |
+| --- | --- |
+| 100 dpi | 0.238 → 0.177 |
+| 150 dpi | 0.244 → 0.191 |
+| 600 dpi | 0.998 → 0.337 |
+| 200 dpi, in a PDF that gives each pixel a point, as if it had 72 dpi | 1.077 → 0.244 |
+| 300 dpi, 4:4:4 with restarts | 0.475 → 0.246 |
+| 300 dpi, 4:2:2 | 0.434 → 0.235 |
+| 300 dpi, progressive, which PDFium still draws | 0.661 → 0.684 |
+
+The programs above are for AVX-512 VNNI. With the AVX2 one, `build/netra-proved`, on the same
+machine, best of 5:
+
+| File | One CPU | `--cores 4` |
+| --- | --- | --- |
+| Digital paper, 15 pages | 1.216 | 0.369 |
+| Scan in color, JPEG, 300 dpi, 15 pages | 1.118 | 0.321 |
+| Scan in grey, JPEG, 200 dpi, 15 pages | 1.030 | 0.293 |
+| Fax, CCITT, 300 dpi, 15 pages | 1.164 | 0.359 |
+| Books in JPEG 2000, 20 pages | 2.074, 2.024 | 0.694, 0.637 |
+
+The decoder alone takes 12.3 ms for the color page at 300 dpi, a file of 1 MB, and 6.1 ms for the
+grey one. PDFium takes 47 and 9. Three quarters of the 12.3 ms are Huffman codes and the transform,
+and most of the rest is scaling to 200 dpi. It gets there so fast because it skips the two color
+components, and because most blocks of a page are flat: 93% on that one.
+
+The decoded page is at most 1 level of 255 from libjpeg's grey component. Scaled, it is on average
+0.2 levels from PDFium's page, and at most 2, except for a few strongly colored pixels. Compared with
+the PDF's own text, the pages have as many errors as before within the noise, 6.1 to 6.3% of the
+characters with all figures and tables. The one that changed is the scan
+that seems to have 72 dpi: from 7.2 to 6.6%, since it is no longer enlarged almost three times.
+
+Tried for the Huffman loop, on both pages:
+
+| Trial | Result |
+| --- | --- |
+| A copy of the reader's state, so that it stays in registers | 12.7 → 12.4 ms, kept |
+| Loading new bits only when fewer than 31 are left | 12.4 → 12.3 ms, kept |
+| A table for 9 or 11 bits, not 10 | 13.9 and 13.0 ms |
+## 2026-12-24: light text on dark boxes (machine A)
+
+More correct, for 0.5 ms more on most pages. Light text on a dark ground was read badly, above all
+on middle shades, because the paper's level there came from the letters, and because the line finder
+missed such lines. Now `src/boxes.rs` paints dark boxes over before the page is cleaned.
+
+`train/read_light.py`, with the engine before (8d27fd8) and after:
+
+| Text | Before | After |
+| --- | --- | --- |
+| Light text on 100 pages of the training documents, used for tuning, 12,477 characters | 8.74% wrong | 1.15% |
+| Dark text of the same pages, 306,255 characters | 0.74% | 0.72% |
+| Light text on 11 pages of the test documents, 394 characters | 27.41% | 5.58% |
+| Dark text of the same pages, 34,553 characters | 0.47% | 0.47% |
+
+The other sets stay as they were: scans 0.384% on page 1, modern PDFs 0.765% → 0.764%, with 0.53%
+missed. 434 blocks of text, all turned into white text on a middle grey, had 8.0% errors, and now
+have as many as in black on white.
+
+A shadow on a page is dark paper with lighter paper beside it, and the first version took it for a
+box: it changed 38 of 80 pages with made-up shadows, and on those, 13,982 instead of 1,826
+characters came out wrong. Since then the ground has to end sharply. With shadows on 251 pages
+(`read_light.py --shadows`), 6.27% of the characters change, and 6.21% did before.
+
+Time of `repaint` alone, on one thread: 0.54 ms for the median of 138 whole pages, half of which
+were chosen because they have light text, 1.2 ms on average, and 12.7 ms for the worst page of a
+usual size, a poster with photos. It takes 1 MB more memory for a page without boxes, and a copy of
+the page for one with them.
+
+## 2026-12-24: contents pages, and words that a line's end splits (machine A)
+
+More useful text, for less than 0.1 ms a page.
+
+On 105 contents pages of the 2026 documents, 1,915 of 2,186 lines with a row of dots ended in the
+dots, and the page's number was a line of its own. Now 933 of 2,031 do. In most of those, the reader
+gives nothing for the number after dense dots, which new weights should mend. Lines that are only a
+number went from 674 to 132.
+
+`--format body` now joins split words. `train/test_hyphens.py`, on 822 documents:
+
+| Words | Joined wrongly | If all lost their hyphens |
+| --- | --- | --- |
+| 11,107 from pages of the training documents, which the rule was made with | 1.49% | 8.32% |
+| 2,387 from pages of the test documents | 1.93% | 7.75% |
+
+What is right was not checked by hand but by counting which form is more frequent, and some of the
+mistakes are words that are written both ways, such as "post-operative".
+
+The four numbers of the rule come from a logistic regression, rounded. With only two of the three
+costs, 2.0% of the test words were wrong. Six more properties, such as the lengths of the halves,
+brought it from 1.5% to 1.35%, which is not worth the code.
