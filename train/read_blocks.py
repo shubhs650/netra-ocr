@@ -20,7 +20,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_pdfs import LIST, PDFS  # noqa: E402
-from netra.charset import plain  # noqa: E402
+from netra.charset import CLASS, plain  # noqa: E402
 from netra.score import distance  # noqa: E402
 
 BLOCKS = 4  # of one page
@@ -34,9 +34,13 @@ def is_printed(grey, box):
 
 
 def blocks(page):
-    """The page's lines, with those together that stand right below each other in one size."""
+    """The page's lines, with those together that stand right below each other in one size. Blocks
+    with anything between their lines whose text isn't sure, such as a formula, are left out."""
+    lines, others = page.layout()
+    sure = {id(line) for line in lines if all(c in CLASS for c in line.text) and is_printed(page.grey, line.box)}
+    others = others + [line.box for line in lines if id(line) not in sure]
     out = []
-    for b in sorted((line for line in page.lines() if is_printed(page.grey, line.box)), key=lambda line: line.box[2]):
+    for b in sorted((line for line in lines if id(line) in sure), key=lambda line: line.box[2]):
         for block in reversed(out):
             a = block[-1]
             high = a.box[3] - a.box[2]
@@ -47,7 +51,14 @@ def blocks(page):
                 break
         else:
             out.append([b])
-    return [block for block in out if sum(len(line.text) for line in block) > 8]
+    others += [line.box for block in out if len(block) == 1 for line in block]
+    return [block for block in out if sum(len(line.text) for line in block) > 8 and is_whole(block, others)]
+
+
+def is_whole(block, others) -> bool:
+    boxes = np.array([line.box for line in block])
+    x0, x1, top, bottom = boxes[:, 0].min(), boxes[:, 1].max(), boxes[:, 2].min(), boxes[:, 3].max()
+    return not any(a < x1 and b > x0 and c < bottom and d > top for a, b, c, d in others if (a, b, c, d) not in {line.box for line in block})
 
 
 def document(job):

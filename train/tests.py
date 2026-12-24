@@ -48,6 +48,7 @@ def test_targets():
 def test_scoring():
     assert distance("kitten", "sitting") == 3 and distance("", "ab") == 2
     assert plain("“Ø 5 mm” — 10⁻³") == '"Ø 5 mm" - 10-3'
+    assert plain("Index ........ 12") == plain("Index . . . . . 12") == "Index .... 12"
     assert to_charset("ﬁt −5 μm") == "fit -5 µm"
     scores = np.zeros((7, len(CHARSET) + 1))
     for t, c in enumerate([0, 5, 5, 0, 5, 7, 0]):
