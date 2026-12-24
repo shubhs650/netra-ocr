@@ -135,6 +135,17 @@ def test_letters():
         assert abs(letter.cy - (rows[0] + rows[-1]) / 2) < 1.5 and letter.height == line.height and not ignore
 
 
+def test_gaps():
+    """A gap counts as closed only if all of it is, and a narrow one or one of unknown cells never."""
+    from train_finder import count_gaps
+
+    truth, found, counts = np.zeros((4, 30), bool), np.zeros((4, 30), bool), np.ones((4, 30), bool)
+    truth[:, 2:8] = truth[:, 12:20] = truth[:, 22:25] = True
+    found[0, 2:25] = found[1, 2:11] = found[3, 2:25] = True
+    counts[3, 9] = False
+    assert count_gaps(truth, found, counts) == (3, 1)
+
+
 def test_average():
     """The average of two runs gives what the middle of their weights gives."""
     import torch
