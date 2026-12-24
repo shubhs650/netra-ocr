@@ -1014,11 +1014,26 @@ class Reading:
     def is_text(self) -> bool:
         return self.certainty >= LEAST_CERTAIN * self.count
 
+    def has_letters(self) -> bool:
+        """Whether it can tell which way is up. A rule in a chart reads as a sure row of dashes, and also
+        upside down."""
+        return any(char.char.isalnum() for char in self.chars)
+
+    def has_only_dashes(self) -> bool:
+        """Then it is a rule on the page, or a part of one. Text rarely has dashes alone."""
+        return all(char.char in "-–—_" for char in self.chars)
+
+
+def count_telling(readings: list[Reading]) -> int:
+    """The characters in lines with letters."""
+    return sum(reading.count for reading in readings if reading.has_letters())
+
 
 def sum_up(readings: list[Reading]) -> tuple[float, float]:
-    """How far the characters' confidences are above those of junk, summed up, and their mean."""
-    total = sum(reading.certainty for reading in readings)
-    count = sum(reading.count for reading in readings)
+    """How far the confidences of characters in lines with letters are above those of junk, summed up,
+    and their mean."""
+    total = sum(reading.certainty for reading in readings if reading.has_letters())
+    count = count_telling(readings)
     return total - LEAST_CERTAIN * count, total / max(count, 1)
 
 
@@ -1135,7 +1150,7 @@ class Models:
         # The other turn may have read fewer lines.
         certainty, _ = sum_up([readings[i] for i in sequence[:PROBES]])
         ends = page_ends(frame, page.levels[0].shape, is_flipped)
-        read = sum(reading.count for reading in readings.values())
+        read = count_telling(list(readings.values()))
         return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE, ends, read)
 
     def try_page(self, page: Page) -> Attempt:
@@ -1166,7 +1181,7 @@ class Models:
                 readings[i] = self.read_line(page, places[i])
 
         words = [split_words(readings[i].chars, readings[i].crop) for i in range(len(fits))]
-        kept = [i for i in range(len(fits)) if words[i] and readings[i].is_text()]
+        kept = [i for i in range(len(fits)) if words[i] and readings[i].is_text() and not readings[i].has_only_dashes()]
         whole = [upright_box(fits[i], attempt.is_flipped) for i in kept]
         spans = [word_spans(words[i], box, places[i]) for i, box in zip(kept, whole)]
 

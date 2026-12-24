@@ -297,12 +297,31 @@ impl Reading {
     fn is_text(&self) -> bool {
         !self.words.is_empty() && self.certainty >= LEAST_CERTAIN * self.count as f32
     }
+
+    /// Whether it can tell which way is up. A rule in a chart reads as a sure row of dashes, and also
+    /// upside down.
+    fn has_letters(&self) -> bool {
+        self.chars.iter().any(|char| char.char.is_alphanumeric())
+    }
 }
 
-/// How far the characters' confidences are above those of junk, summed up, and their mean.
+/// Whether a line of these is a rule on the page, or a part of one. Text rarely has dashes alone.
+fn has_only_dashes(chars: &[Char]) -> bool {
+    chars.iter().all(|char| matches!(char.char, '-' | '–' | '—' | '_'))
+}
+
+/// The characters in lines with letters.
+fn count_telling(readings: &[Reading]) -> usize {
+    let some = readings.iter().filter(|reading| reading.has_letters());
+    some.map(|reading| reading.count).sum()
+}
+
+/// How far the confidences of characters in lines with letters are above those of junk, summed up, and
+/// their mean.
 fn sum_up(readings: &[Reading]) -> (f32, f32) {
-    let sum: f32 = readings.iter().map(|reading| reading.certainty).sum();
-    let count = readings.iter().map(|reading| reading.count).sum::<usize>() as f32;
+    let some = readings.iter().filter(|reading| reading.has_letters());
+    let sum: f32 = some.map(|reading| reading.certainty).sum();
+    let count = count_telling(readings) as f32;
     (sum - LEAST_CERTAIN * count, sum / count.max(1.0))
 }
 
@@ -451,7 +470,10 @@ fn read_whole(
         }
     }
 
-    let kept: Vec<usize> = (0..fits.len()).filter(|&i| readings[i].is_text()).collect();
+    let is_kept = |reading: &Reading| {
+        reading.is_text() && (known.is_some() || !has_only_dashes(&reading.chars))
+    };
+    let kept: Vec<usize> = (0..fits.len()).filter(|&i| is_kept(&readings[i])).collect();
     let boxes: Vec<Box> = kept.iter().map(|&i| upright_box(&fits[i], is_flipped)).collect();
     let extents: Vec<Vec<Extent>> =
         kept.iter().zip(&boxes).map(|(&i, b)| extents(&readings[i].words, b, &places[i])).collect();
@@ -586,13 +608,8 @@ impl Attempt {
         heights.sort_by(|a, b| a.total_cmp(b));
         let height = heights.get(heights.len() / 2).copied().unwrap_or(0.0);
         height * USUAL_DPI as f64 > LARGE * dpi.max(USUAL_DPI) as f64
-            || self.count() < FEW
+            || count_telling(&self.probed) < FEW
             || !self.is_sure && heights.len() < MANY
-    }
-
-    /// The characters in the probes.
-    fn count(&self) -> usize {
-        self.probed.iter().map(|reading| reading.count).sum()
     }
 }
 
@@ -617,7 +634,7 @@ fn try_page(
     let size = [page.width as f64, page.height as f64];
     let first = try_turn(models, share, turn, (dpi, size), work, call, watch);
     // A single O that reads well may be a letter of a line that is turned.
-    let is_certain = first.is_sure && first.count() >= FEW;
+    let is_certain = first.is_sure && count_telling(&first.probed) >= FEW;
     let Some(other) = other.filter(|_| !is_certain) else { return first };
     let second = try_turn(models, share, other, (dpi, size), work, call, watch);
     let more = if first.is_sure { FLIPPED } else { 0.0 };
