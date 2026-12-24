@@ -7,6 +7,7 @@ import numba
 import numpy as np
 
 from . import page
+from .boxes import repaint
 from .page import LEVELS, MOST_REDUCED, TILE, _between, _fixed
 
 
@@ -75,7 +76,7 @@ class FastPage(page.Page):
         if np.median(grey[::8, ::8]) < 96:
             grey = 255 - grey
         self.dpi = float(dpi)
-        self.levels = [ink_of(np.ascontiguousarray(grey))]
+        self.levels = [ink_of(np.ascontiguousarray(repaint(grey)))]
         while len(self.levels) < levels:
             self.levels.append(halve(self.levels[-1]))
 

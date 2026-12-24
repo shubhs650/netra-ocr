@@ -16,6 +16,7 @@ has the design and its reasons.
 | `message.rs` | Reads and checks the [pages](PIPE.md) that the page source sends |
 | `page.rs` | A page's image, and the lines and words read from it |
 | `read.rs` | Reads a page, by the steps in [PIPELINE.md](PIPELINE.md) |
+| `boxes.rs` | Light text on dark boxes becomes dark text on paper |
 | `clean.rs`, `skew.rs`, `cut.rs` | From grey to ink, the page's turn and slope, and sampling from it |
 | `lines.rs`, `ctc.rs`, `order.rs` | Line boxes, decoding, and reading order |
 | `heads.rs` | Which lines are running heads, footers and page numbers |
