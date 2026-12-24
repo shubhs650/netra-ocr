@@ -260,7 +260,7 @@ which add up integers, so any build gives the same result. They take about 3 ms 
 | Describe | 67 numbers for each line, such as its size and weight against the rest of the page, the room around it, its indent, bullets, numbers and digits, the columns that it shares with its neighbors, and dark tiles above and below, where pictures are |
 | Kinds | The first trees score nine kinds for each line. The second trees see these scores for the line and its neighbors, too |
 | Units | Another group of trees says for each two lines that follow each other whether they are in one paragraph, item, heading or table. The next group decides that again, and sees the whole units that end and start between the two lines |
-| Kinds again | The last trees say what each unit is, from the scores of all its lines, its first line, its size and the units around it |
+| Kinds again | The last trees say what each unit is, from the scores of all its lines, its first line, its size and the units around it. Two tables in a row become one if the step before nearly joined them |
 | Tables | Trees say for each gap between two words whether a column ends in it, and the fewest cuts that part all of these gaps are the columns. Others say whether a line of text starts a new row, and look twice, so that they see what was said of the lines around it. The last ones say how many rows at the top are heads |
 | Wide cells | Where the table has lines, `src/spans.rs` follows them: an upright line that is missing in one row joins two columns there, a level line under some columns belongs to the title above them, and one that leaves out a column lets that cell go on in the next row. Without lines, a title in the head reaches over the free columns beside it if it stands in the middle of them all |
 | Pictures | `src/pictures.rs` takes the dark tiles that no text covers, puts those near each other together, and adds parts that lie close by with hardly any text between them, such as the panels of a figure. A frame around text, or a colored field below it, is no picture. Labels inside belong to the picture |
@@ -268,7 +268,9 @@ which add up integers, so any build gives the same result. They take about 3 ms 
 
 `train/train_structure.py` trains the trees on PDFs that say themselves what their parts are: papers
 from PubMed Central, which come with their text in XML, tagged PDFs, and documents in many layouts
-that `train/make_documents.py` prints with the papers' text. All of it takes about an hour on 4 cores:
+that `train/make_documents.py` prints with the papers' text. The documents from number 2,000 on mostly
+have tables as governments print them, with dots between labels and numbers. Since most documents are
+made, a page of a real paper counts twice. All of it takes about an hour and a half on 4 cores:
 
 ```bash
 python train/fetch_fonts.py && python train/fetch_text.py && python train/fetch_pdfs.py
