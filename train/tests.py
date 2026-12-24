@@ -114,6 +114,26 @@ def test_blocks():
         assert np.ptp(size[core.max(0) > 127]) < 0.01
 
 
+def test_letters():
+    """A letter cut out of a line stands alone, and its line's box is around it."""
+    import cv2
+
+    from netra import blocks
+    from netra.pagegen import MadePage
+
+    grey = np.full((900, 700), 255, np.uint8)
+    cv2.putText(grey, "HILFE", (100, 500), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 0, 2, cv2.LINE_AA)
+    rows, columns = np.flatnonzero(grey.min(1) < 128), np.flatnonzero(grey.min(0) < 128)
+    line = Line((columns[0] + columns[-1]) / 2, (rows[0] + rows[-1]) / 2, 1, 0, columns[-1] - columns[0], 1.2 * (rows[-1] - rows[0]))
+    made = list(blocks.alone(MadePage(grey, [line], ["HILFE"]), random.Random(0), 5))
+    assert len(made) == 5
+    for image, (letter,), ignore in made:
+        ink = np.flatnonzero(image.min(0) < 128)
+        assert abs(letter.cx - (ink[0] + ink[-1] + 1) / 2) < 1.5 and abs(letter.length - len(range(ink[0], ink[-1] + 1))) < 3
+        rows = np.flatnonzero(image.min(1) < 128)
+        assert abs(letter.cy - (rows[0] + rows[-1]) / 2) < 1.5 and letter.height == line.height and not ignore
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):
