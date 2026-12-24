@@ -2,7 +2,7 @@
 """Reads a whole page with PyTorch, step by step as the engine does. docs/PIPELINE.md explains it.
 
     models = Models("models/finder.ntr", "models/reader.ntr")
-    for line in models.read(grey, dpi=200).lines: print(line.text)
+    for line in models.read(grey, dpi=200): print(line.text)
 
 This is the plain version of `src/skew.rs`, `src/lines.rs`, `src/ctc.rs` and `src/order.rs`. Sums
 are of integers and in the same order as there, so both give the same boxes for the same maps.
@@ -11,9 +11,11 @@ are of integers and in the same order as there, so both give the same boxes for 
 import math
 import struct
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 
+from .language import Language, align, best_text, whole_scores
 from .page import FINDER_DPI, FINDER_LIMIT, Frame, Line, Page
 
 # ---------------------------------------------------------------------------------------------
@@ -56,18 +58,23 @@ def _best_slope(image: np.ndarray) -> tuple[int, int]:
     return score, slope
 
 
-def find_turn(page: Page) -> tuple[int, int]:
-    """Quarter turns to the left (0 or 1) that make the lines level, and the slope that they then
-    have, in units.
+CLEAR = 3  # a quarter turn that scores this many times as much as the other one is right
 
-    It can't tell a page from the same page upside down.
+
+def find_turns(page: Page) -> list[tuple[int, int]]:
+    """Quarter turns to the left (0 or 1) that make the lines level, and the slope that they then
+    have, in units. If the other turn is not much worse, that comes second.
+
+    This can't tell a page from the same page upside down.
     """
     image = page.levels[1]
     score, slope = _best_slope(image)
     turned_score, turned_slope = _best_slope(image.T)
+    turns = [(0, slope), (1, -turned_slope)]
     if turned_score > score:
-        return 1, -turned_slope
-    return 0, slope
+        turns.reverse()
+    is_clear = CLEAR * min(score, turned_score) <= max(score, turned_score)
+    return turns[:1] if is_clear else turns
 
 
 # ---------------------------------------------------------------------------------------------
@@ -351,6 +358,29 @@ def decode(scores: np.ndarray, charset: str, step_width: float) -> list[Char]:
         else:
             chars.append(Char(charset[c - 1], confidence, t * step_width, (t + 1) * step_width))
     return chars
+
+
+DOUBTFUL = 0.7  # a line with a character below this is read again with the language model
+
+
+def improve(
+    chars: list[Char], scores: np.ndarray, charset: str, step_width: float, language: Language
+) -> list[Char]:
+    """Reads the line again with the language model's help, if a character is doubtful."""
+    if all(char.confidence >= DOUBTFUL for char in chars):
+        return chars
+    whole = whole_scores(scores)
+    classes = best_text(whole, charset, language)
+    if [charset[c - 1] for c in classes] == [char.char for char in chars]:
+        return chars
+    improved = []
+    for c, (first, last) in zip(classes, align(whole, classes)):
+        some = scores[first : last + 1]
+        shares = np.exp(np.maximum(some - some.max(1, keepdims=True), -40.0))
+        confidence = float((shares[:, c] / shares.sum(1)).max())
+        x0, x1 = first * step_width, (last + 1) * step_width
+        improved.append(Char(charset[c - 1], confidence, x0, x1))
+    return improved
 
 
 @dataclass
@@ -665,50 +695,80 @@ class TextLine:
     words: list[Word] = field(default_factory=list)
 
 
-PROBES = 6  # lines that tell whether the page is upside down
+PROBES = 6  # lines that tell whether the page is turned right
 PROBE_LENGTH = 15.0  # in heights, if there is a choice
 SURE = 0.9  # upright text reads with at least this mean confidence
+LEAST_CERTAIN = 0.6  # lines with less than this are mostly specks, pictures or the page behind
 
 
 def turn_over(place: Line) -> Line:
     return replace(place, ux=-place.ux, uy=-place.uy, bend=-place.bend)
 
 
-def _confidence(readings) -> float:
-    each = [char.confidence for chars, _ in readings for char in chars]
-    return sum(each) / len(each) if each else 0.0
+@dataclass
+class Reading:
+    chars: list[Char]
+    crop: np.ndarray
+    # The sum of the characters' confidences before the language model's help, and how many.
+    certainty: float
+    count: int
+
+    def is_text(self) -> bool:
+        return self.certainty >= LEAST_CERTAIN * self.count
+
+
+def sum_up(readings: list[Reading]) -> tuple[float, float]:
+    """The sum of the characters' confidences, and their mean."""
+    total = sum(reading.certainty for reading in readings)
+    return total, total / max(sum(reading.count for reading in readings), 1)
+
+
+@dataclass
+class Attempt:
+    """The page's lines after one of the turns, of which only a few are read."""
+
+    fits: list[Fit]
+    places: list[Line]
+    readings: dict[int, Reading]
+    is_flipped: bool
+    certainty: float
+    is_sure: bool
 
 
 class Models:
-    def __init__(self, finder: str, reader: str):
+    def __init__(self, finder: str, reader: str, language: str | None = None):
+        """Without a language model given, takes the one next to the reader, if there is one."""
         self.finder, _ = load(finder)
         self.reader, texts = load(reader)
         self.charset = texts["charset"]
+        beside = Path(reader).parent / "language.nlm"
+        path = language or (beside if beside.exists() else None)
+        self.language = Language(path) if path else None
 
-    def lines(self, page: Page) -> tuple[list[Fit], Frame]:
-        turns, slope = find_turn(page)
+    def lines(self, page: Page, turns: int, slope: int) -> tuple[list[Fit], Frame]:
         # A tenth of a degree isn't worth sampling the whole page at an angle.
-        slope = 0.0 if abs(slope) < 2 else slope / SLOPE_UNITS
-        image, frame = page.finder_input(turns, slope)
+        image, frame = page.finder_input(turns, 0.0 if abs(slope) < 2 else slope / SLOPE_UNITS)
         cropped = crop_to_ink(image, frame)
         if cropped is None:
             return [], frame
         image, frame = cropped
         return find_lines(run(self.finder, image)), frame
 
-    def read_line(self, page: Page, place: Line) -> tuple[list[Char], np.ndarray]:
+    def read_line(self, page: Page, place: Line) -> Reading:
         crop = page.cut(place)
         scores = run(self.reader, crop)[:, 0]
         classes = len(self.charset) + 1
-        steps = scores.shape[0] // classes
+        width = 4.0 * classes / scores.shape[0]
         scores = scores.T.reshape(-1, classes)
-        return decode(scores, self.charset, 4.0 / steps), crop
+        chars = decode(scores, self.charset, width)
+        certainty, count = sum(char.confidence for char in chars), len(chars)
+        if self.language:
+            chars = improve(chars, scores, self.charset, width, self.language)
+        return Reading(chars, crop, certainty, count)
 
-    def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:
-        """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""
-        dpi = 200 if dpi < 50 else dpi
-        page = Page(grey, max(dpi, max(grey.shape) * 1.2 / FINDER_LIMIT * FINDER_DPI))
-        fits, frame = self.lines(page)
+    def try_turn(self, page: Page, turns: int, slope: int) -> Attempt:
+        """Finds the lines after a turn, and reads a few of them, also upside down if need be."""
+        fits, frame = self.lines(page, turns, slope)
         places = [on_page(line, frame) for line in fits]
 
         # Lines of middling length tell whether the page is upside down.
@@ -716,21 +776,36 @@ class Models:
             return abs((fits[i].x1 - fits[i].x0) / fits[i].height - PROBE_LENGTH)
 
         probes = sorted(range(len(fits)), key=lambda i: (far(i), i))[:PROBES]
-        read = {i: self.read_line(page, places[i]) for i in probes}
+        readings = {i: self.read_line(page, places[i]) for i in probes}
+        certainty, mean = sum_up(list(readings.values()))
         is_flipped = False
-        if probes and _confidence(read.values()) < SURE:
+        if probes and mean < SURE:
             turned = {i: self.read_line(page, turn_over(places[i])) for i in probes}
-            if _confidence(turned.values()) > _confidence(read.values()):
-                is_flipped, read = True, turned
+            other_certainty, other_mean = sum_up(list(turned.values()))
+            if other_mean > mean:
+                certainty, mean, readings, is_flipped = other_certainty, other_mean, turned, True
                 places = [turn_over(place) for place in places]
-        for i in range(len(fits)):
-            if i not in read:
-                read[i] = self.read_line(page, places[i])
+        return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE)
 
-        words = [split_words(*read[i]) for i in range(len(fits))]
-        kept = [i for i in range(len(fits)) if words[i]]
+    def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:
+        """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""
+        dpi = 200 if dpi < 50 else dpi
+        page = Page(grey, max(dpi, max(grey.shape) * 1.2 / FINDER_LIMIT * FINDER_DPI))
+        turn, *others = find_turns(page)
+        attempt = self.try_turn(page, *turn)
+        if others and not attempt.is_sure:
+            second = self.try_turn(page, *others[0])
+            if second.certainty > attempt.certainty:
+                attempt = second
+        fits, places, readings = attempt.fits, attempt.places, attempt.readings
+        for i in range(len(fits)):
+            if i not in readings:
+                readings[i] = self.read_line(page, places[i])
+
+        words = [split_words(readings[i].chars, readings[i].crop) for i in range(len(fits))]
+        kept = [i for i in range(len(fits)) if words[i] and readings[i].is_text()]
         boxes = [Box(fits[i].x0, fits[i].x1, fits[i].y, fits[i].height) for i in kept]
-        if is_flipped:
+        if attempt.is_flipped:
             boxes = [Box(-box.x1, -box.x0, -box.y, box.height) for box in boxes]
         lines = []
         for number, block in enumerate(order(boxes)):
