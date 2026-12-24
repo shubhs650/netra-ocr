@@ -9,6 +9,7 @@ the same.
 import struct
 import sys
 import zlib
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -180,7 +181,36 @@ def joined_lines(boxes, n):
         else:
             joined.append(box)
             words.append(some)
-    return joined, words
+    # A line's box reaches a little further than its words.
+    return [replace(box, x0=box.x0 - 1, x1=box.x1 + 1) for box in joined], words
+
+
+def two_columns():
+    """Pages whose columns were read straight across once."""
+    left = [p.Box(0.0, 380.0, 15.0 * r, 12.0) for r in range(20)]
+    right = [p.Box(400.0, 780.0, 15.0 * r, 12.0) for r in range(20)]
+    # A mark in the margin.
+    blocks = p.order([*left, *right, p.Box(-40.0, -28.0, 106.0, 12.0)])
+    assert [i for block in blocks for row in block for i in row] == [*range(7), 40, *range(7, 40)]
+    yield f"mark {show_order(blocks)}"
+    # A narrow side column. The head over it hides the space beside it.
+    side = [p.Box(0.0, 160.0, 15.0 * r, 12.0) for r in range(1, 9)]
+    left = [p.Box(200.0, 480.0, 15.0 * r, 12.0) for r in range(1, 40)]
+    right = [p.Box(500.0, 780.0, 15.0 * r, 12.0) for r in range(40)]
+    blocks = p.order([p.Box(0.0, 300.0, 0.0, 12.0), *side, *left, *right])
+    found = [i for block in blocks for row in block for i in row]
+    assert found[-40:] == [*range(48, 88)], found
+    yield f"side {show_order(blocks)}"
+    # Lines that run across, with only such lines around some of them.
+    halves = [[(0.0, 180.0), (186.0, 380.0)], [(400.0, 590.0), (596.0, 780.0)]]
+    boxes, words = [], []
+    for r in range(12):
+        for some in [halves[0] + halves[1]] if 2 <= r < 11 else halves:
+            boxes.append(p.Box(some[0][0] - 1, some[-1][1] + 1, 15.0 * r, 12.0))
+            words.append(some)
+    pieces = p.split_lines(boxes, words)
+    assert len(pieces) == 24, pieces
+    yield f"across {' '.join(f'{i},{a},{b}' for i, a, b in pieces)}"
 
 
 def layouts():
@@ -392,7 +422,7 @@ if __name__ == "__main__":
     MODELS.mkdir(exist_ok=True)
     write_models(MODELS)
     write_made_up_language(MODELS / "language.nlm")
-    lines = [line for part in (pages, boxes, maps, layouts, head_rows, joints, scores) for line in part()]
+    lines = [line for part in (pages, boxes, maps, two_columns, layouts, head_rows, joints, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")
