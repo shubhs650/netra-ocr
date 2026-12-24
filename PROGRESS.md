@@ -7,12 +7,12 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | --- | --- |
 | M0. Foundation | Done |
 | M1. Compute core | Done |
-| M2. Data and models | Done but for one gate: clean lines have 1.29% errors, not under 1%. [docs/MODELS.md](docs/MODELS.md) has the results |
-| M3. Reading a page | Done with the first weights |
+| M2. Data and models | Done but for one gate: clean lines have 1.09% errors, not under 1%. [docs/MODELS.md](docs/MODELS.md) has the results |
+| M3. Reading a page | Done |
 | M4. PDF to text at full speed | Done |
 | M5. Public benchmark | Done with the first weights: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
-| M6. Int8 and proofs | Done with the first weights |
-| M7. Win and release | Not started |
+| M6. Int8 and proofs | Done |
+| M7. Win and release | Final weights are in. Next come the benchmark with them, and v0.1 |
 
 ## Start a session
 
@@ -32,12 +32,12 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M1 | Every layer within 1e-4 of PyTorch | Yes: 30 fixtures, worst error 5.7e-7 |
 | M1 | Both compilers agree | Yes: identical bits on all fixtures |
 | M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
-| M2 | Under 1% character errors on unseen fonts, clean at 200 dpi | Not yet: 1.29% on 2,000 lines, where Tesseract has 4.37%. Half of the 83 font families have less than 0.55%, and four odd ones hold 47% of the errors. The larger second reader isn't in this number |
-| M2 | Fewer errors than Tesseract on the damaged set | Yes: 3.98% and 9.41% on 2,000 lines, and 3.04% and 7.78% on 40 pages |
+| M2 | Under 1% character errors on unseen fonts, clean at 200 dpi | Not yet: 1.09% on 2,000 lines, where Tesseract has 4.37%. Half of the 83 font families have less than 0.45%, and four odd ones hold 56% of the errors |
+| M2 | Fewer errors than Tesseract on the damaged set | Yes: 3.55% and 9.41% on 2,000 lines, and 4.38% and 9.17% on 40 pages |
 | M3 | Bit-stable output | Yes: 930 results are the same bits from Python and both compilers, and 400 odd pages give the same text from both compilers and in repeated runs |
 | M3 | Text error within 0.1 points of the PyTorch pipeline | Yes: 1.48% and 1.49% on 60 made pages, many of them badly damaged, with the same text in 3,945 of 3,971 lines (`train/read_pages.py`, 8-bit weights of commit fce212a) |
-| M3 | Errors on real scans (no gate) | 0.23% of characters on 95 pages of old books that no training uses, median page 0.05%. At most 1.4% of the text is missed, and most of that is text that isn't on the page (`train/read_scans.py --page 1`) |
-| M3 | Errors on real modern pages (no gate) | 0.61% of characters on 125 pages of journals, the Federal Register and government reports, with 0.55% missed (`train/read_pdfs.py --first 2`). Some of these errors are in the PDFs' own text, where they use fonts of signs. Most of what is missed are single dashes in cells of tables |
+| M3 | Errors on real scans (no gate) | 0.20% of characters on 94 pages of old books that no training uses, median page 0.00%. At most 1.2% of the text is missed, and most of that is text that isn't on the page (`train/read_scans.py --page 1`) |
+| M3 | Errors on real modern pages (no gate) | 0.56% of characters on 125 pages of journals, the Federal Register and government reports, with 0.56% missed (`train/read_pdfs.py --first 2`). Some of these errors are in the PDFs' own text, where they use fonts of signs. Most of what is missed are single dashes in cells of tables |
 | M3 | Light text on dark boxes (no gate) | 5.6% of 394 characters wrong on the 11 pages that have some among 251 of the test documents, where it was 27%, and 1.2% of 12,477 on the pages used for tuning, where it was 8.7% (`train/read_light.py`) |
 | M3 | Running heads, footers and page numbers are told from the body (no gate) | 89% of them are found on 218 pages of 109 modern PDFs that the rule wasn't made with, and 94% on 93 pages of old books, whose other pages it was made with. It takes 0.14% of the body's characters for one (`train/fit_heads.py --test`), and part of that is mistakes in the test itself |
 | M3 | Words that a line's end splits are joined rightly, with a hyphen or without (no gate) | 98.1% of 2,387 on pages of the test documents, and 98.5% of 11,107 on those that the rule was made with. Dropping every hyphen would be right in 92% (`train/test_hyphens.py`) |
@@ -49,7 +49,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. With AVX2 Netra is 4.9 times as fast as Indra Tiny. It has 0.054 on OmniDocBench (target 0.058), and 5.66% on BHL (target: below the 5.75% of Indra Tiny). Both are narrower than the scores' ranges |
 | M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 261 to 370. Both now include scaling, adding and storing, and the proof covers those too. |
 | M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
-| M6 | Accuracy loss under 0.1 points | Yes: -0.02 points on 48 clean made pages and 0.02 on 48 damaged ones, without training for 8 bits |
+| M6 | Accuracy loss under 0.1 points | Yes: 0.01 points on 2,000 clean made lines and 0.05 on 2,000 damaged ones, without training for 8 bits |
 | M6 | 250 ms a page on one core | Yes: 106 ms for a page of 42 full lines, and since then 83 ms for one of 50 lines on a faster machine, or 50 ms with AVX-512 VNNI |
 | M6 | Page-message reader and weights loader can't go out of bounds | Yes as part of the whole engine: `tools/prove.sh engine` proves it memory safe. Damaged input can still end in a panic, as far as the proof goes. |
 
@@ -58,8 +58,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 
 ## Next
 
-- **M2:** measure `train/evaluate.py lines` again once the larger second reader is in `models/`.
-  More steps don't help the first reader, so better results need other data or a larger design.
+- **M2:** more steps don't help either reader, so better results need other data or larger designs.
   `train/run_all.sh full` is the whole training in one command that can be stopped and repeated.
 - **M3:** with new weights, run `train/read_pages.py --name test` to compare the engine with
   PyTorch and `train/read_scans.py` and `train/read_pdfs.py` for real pages, and check `SURE`, `LEAST_CERTAIN`, `DOUBTFUL` and the language model's weight again.
@@ -70,7 +69,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
   reach training. Scaling needs a machine with more cores.
 - **New weights:** train in `f32`, then run `train/quantize.py` to put 8-bit ones in `models/`. It
   takes half a minute. `train/run_all.sh` does this at its end. Compare both kinds with
-  `train/read_pages.py`, because the loss was measured with the first two sets of weights only.
+  `train/evaluate.py lines`. The float weights aren't in the repository, only in the runs' folders.
 - **Speed of the page source:** what PDFium still draws slowly are books in JPEG 2000, at 60 to 70 ms
   a page. Only a decoder of our own would change that. Turned scans and progressive JPEG files are
   drawn too, at about 50 ms a page.
@@ -84,7 +83,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - A page with text in two directions is read in one of them. If they are about equal, a tiny change
   decides which, as on pages 14 and 15 of the paper in `docs/PERF_LOG.md`.
 - `tools/rattle-build.sh`, and so `ocr`, makes a program that no proof covers, and that takes
-  102 ms for a page against 81 with AVX2, or 58 with AVX-512 VNNI. `tools/prove.sh engine` makes a proved one from the same source, and
+  143 ms for a page of that paper against 94 with AVX2, or 64 with AVX-512 VNNI. `tools/prove.sh engine` makes a proved one from the same source, and
   one more for CPUs with AVX-512 VNNI. `ocr` takes the best that is there and up to date.
 - The compiler says that `Depthwise::run` "is simplified only in part". Its inner loops are in
   other functions, so this costs little.
