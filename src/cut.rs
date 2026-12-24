@@ -26,7 +26,7 @@ const BEST_HEIGHT: f64 = 14.0;
 const GOOD_HEIGHTS: [f64; 2] = [13.0, 20.0];
 /// Times 100 dpi.
 const MOST_FINE: f64 = 2.5;
-const MOST_COARSE: f64 = 0.25;
+const MOST_COARSE: f64 = 0.05;
 /// Both the finder's sides and what its margins are cut by. All of its strides divide this.
 const FINDER_MULTIPLE: usize = 16;
 /// A tile of the finder's image is empty if fewer than 3 pixels have 15% ink or more.

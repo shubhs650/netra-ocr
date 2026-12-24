@@ -118,6 +118,17 @@ def pages():
             yield f"crop {crop.shape[1]} {crc(crop)}"
 
 
+def large_print():
+    """The size of letters that are much wider than a strip."""
+    for n, (w, h, is_turned) in enumerate([(200, 140, False), (130, 190, True)]):
+        grey = made_page(w, h, 0, is_turned, 0, 8, False).repeat(16, axis=0).repeat(16, axis=1)
+        page = Page(grey, 200)
+        for t in p.find_turns(page):
+            large = p.in_large_print(page, t)
+            shown = bits(large.height, large.least) if large else "no"
+            yield f"large {n} turns {t.turns} height {shown}"
+
+
 def boxes():
     for n, shapes in enumerate(BOXES):
         plain = made_page(701, 503, 0, False, 0, 8, False)
@@ -422,7 +433,7 @@ if __name__ == "__main__":
     MODELS.mkdir(exist_ok=True)
     write_models(MODELS)
     write_made_up_language(MODELS / "language.nlm")
-    lines = [line for part in (pages, boxes, maps, two_columns, layouts, head_rows, joints, scores) for line in part()]
+    lines = [line for part in (pages, large_print, boxes, maps, two_columns, layouts, head_rows, joints, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")

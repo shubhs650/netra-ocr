@@ -32,6 +32,8 @@ const FEWEST: usize = 2;
 const FULL_HEIGHT: f64 = 1.27;
 /// The same, in heights of what they see of small letters and small text.
 const LEAST_HEIGHT: f64 = 1.9;
+/// Pixels at half the page's size. Strips see only parts of letters in taller boxes.
+const LARGE: f64 = 40.0;
 
 /// Memory for finding the slope.
 #[derive(Default)]
@@ -61,10 +63,10 @@ pub struct Turn {
 pub fn find_turn(page: &Image, contrast: u8, work: &mut Skew) -> (Turn, Option<Turn>) {
     let count = work.changes_across(page);
     let level = work.best_slope(page.h, count);
-    let level_heights = work.text_heights(page.h, contrast);
+    let level_heights = text_heights(&work.stretches(page.h, contrast));
     let count = work.changes_down(page);
     let turned = work.best_slope(page.w, count);
-    let turned_heights = work.text_heights(page.w, contrast);
+    let turned_heights = text_heights(&work.stretches(page.w, contrast));
     let turned_is_best = turned.0 > level.0;
     // A narrow column of numbers looks turned, too.
     let is_small = page.w * page.h < SMALL;
@@ -76,6 +78,53 @@ pub fn find_turn(page: &Image, contrast: u8, work: &mut Skew) -> (Turn, Option<T
     let turned = Turn { turns: 1, slope: -turned.1, height, least };
     let (best, other) = if turned_is_best { (turned, level) } else { (level, turned) };
     (best, if is_clear { None } else { Some(other) })
+}
+
+/// The same turn if the page's letters are much wider than a strip, or nothing if they can't be.
+///
+/// `images` are the page at half its size, at a quarter and so on. In the smaller ones a strip sees
+/// more of a letter. The smallest one counts in which the stretches still cover nearly as much of
+/// the page as in any other.
+pub fn in_large_print(images: &[Image], contrast: u8, turn: &Turn, work: &mut Skew) -> Option<Turn> {
+    let mut found = Vec::new();
+    for (level, image) in images.iter().enumerate() {
+        let is_turned = turn.turns % 2 == 1;
+        let _ = if is_turned { work.changes_down(image) } else { work.changes_across(image) };
+        let counts = work.stretches(if is_turned { image.w } else { image.h }, contrast);
+        let (height, least) = text_heights(&counts);
+        let area: usize = good(&counts).iter().zip(SHORTEST..).map(|(&n, length)| n * length).sum();
+        found.push((area << (2 * level), height.min(least) * (1 << level) as f64));
+    }
+    let most = found.iter().map(|&(area, _)| area).max()?;
+    let is_enough = |&&(area, height): &&(usize, f64)| height > 0.0 && 5 * area >= 4 * most;
+    let &(_, height) = found.iter().rev().find(is_enough)?;
+    (height > LARGE).then_some(Turn { height, least: height, ..*turn })
+}
+
+/// How many stretches there are of each length from `SHORTEST` on. Those that count as letters.
+fn good(counts: &[usize; LONGEST]) -> &[usize] {
+    &counts[SHORTEST - 1..LONGEST - 1]
+}
+
+/// The two heights of a `Turn`.
+fn text_heights(counts: &[usize; LONGEST]) -> (f64, f64) {
+    let good = good(counts);
+    let n: usize = good.iter().sum();
+    if n < FEWEST {
+        return (0.0, 0.0);
+    }
+    // Letters like "d" and "p" and capitals are the longer ones. The longest are pictures.
+    let times_mean = |by: f64, tenth: usize| {
+        let (from, to) = (tenth * n / 10, ((tenth + 1) * n / 10).max(tenth * n / 10 + 1));
+        let (mut seen, mut sum) = (0, 0);
+        for (i, &count) in good.iter().enumerate() {
+            let next = seen + count;
+            sum += (next.min(to).max(from) - seen.max(from).min(to)) * (i + SHORTEST);
+            seen = next;
+        }
+        by * sum as f64 / (to - from) as f64
+    };
+    (times_mean(FULL_HEIGHT, 7), times_mean(LEAST_HEIGHT, 2))
 }
 
 impl Skew {
@@ -128,11 +177,12 @@ impl Skew {
         count
     }
 
-    /// The two heights of a `Turn`.
+    /// How many stretches of rows with letters there are of each length.
     ///
     /// A strip is about as wide as a letter or two. Its rows with much change are those with
-    /// letters, so they come in stretches about as long as letters are high.
-    fn text_heights(&self, h: usize, contrast: u8) -> (f64, f64) {
+    /// letters, so they come in stretches about as long as letters are high. `[i]` is of those
+    /// `i + 1` long, and the last one also of all that are longer.
+    fn stretches(&self, h: usize, contrast: u8) -> [usize; LONGEST] {
         let mut counts = [0usize; LONGEST];
         for strip in self.strips.chunks_exact(h.max(1)) {
             let mut length = 0;
@@ -148,24 +198,7 @@ impl Skew {
                 counts[length.min(LONGEST) - 1] += 1;
             }
         }
-        // `counts[i]` is of those `i + 1` long, and the last one also of all that are longer.
-        let good = &counts[SHORTEST - 1..LONGEST - 1];
-        let n: usize = good.iter().sum();
-        if n < FEWEST {
-            return (0.0, 0.0);
-        }
-        // Letters like "d" and "p" and capitals are the longer ones. The longest are pictures.
-        let times_mean = |by: f64, tenth: usize| {
-            let (from, to) = (tenth * n / 10, ((tenth + 1) * n / 10).max(tenth * n / 10 + 1));
-            let (mut seen, mut sum) = (0, 0);
-            for (i, &count) in good.iter().enumerate() {
-                let next = seen + count;
-                sum += (next.min(to).max(from) - seen.max(from).min(to)) * (i + SHORTEST);
-                seen = next;
-            }
-            by * sum as f64 / (to - from) as f64
-        };
-        (times_mean(FULL_HEIGHT, 7), times_mean(LEAST_HEIGHT, 2))
+        counts
     }
 
     /// The best score and its slope. Among equal scores, the flattest slope wins.

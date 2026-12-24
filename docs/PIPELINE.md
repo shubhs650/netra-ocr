@@ -111,6 +111,10 @@ lines of small print set close together would run into each other.
 - If it is more than 20 px, the image gets smaller. The page must not have small text then, so the
   20th to 30th hundredth have to be large too.
 - 10 pt text is about 13 px high at 100 dpi, so most pages keep the usual scale.
+- A strip sees only parts of letters that are much wider than it is, so very large print seems small.
+  If a page can't be read with any certainty, the strips look at smaller images of it, down to a
+  sixteenth of its size. The smallest one counts in which they still find four fifths of the text's
+  area. If lines are more than 40 px high at 100 dpi by that, the page is tried again at that scale.
 
 ## From maps to lines
 
