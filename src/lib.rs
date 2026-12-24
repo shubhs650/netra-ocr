@@ -12,6 +12,7 @@ pub mod dwconv;
 pub mod elementwise;
 pub mod gemm;
 pub mod net;
+pub mod page;
 pub mod reference;
 pub mod resample;
 pub mod shape;
