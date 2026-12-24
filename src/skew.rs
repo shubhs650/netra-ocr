@@ -21,6 +21,15 @@ pub const SLOPE_UNITS: f64 = 512.0;
 const STEEPEST: i32 = 90;
 /// A quarter turn that scores this many times as much as the other one is right.
 const CLEAR: u64 = 3;
+/// Rows of letters.
+const SHORTEST: usize = 4;
+const LONGEST: usize = 100;
+/// Stretches of rows that tell the text's size.
+const FEWEST: usize = 30;
+/// Of a line's box, in heights of what most strips see of it.
+const FULL_HEIGHT: f64 = 1.27;
+/// The same, in heights of what they see of small letters and small text.
+const LEAST_HEIGHT: f64 = 1.9;
 
 /// Memory for finding the slope.
 #[derive(Default)]
@@ -30,22 +39,38 @@ pub struct Skew {
     sums: Vec<u16>,
 }
 
-/// Quarter turns to the left, and a slope.
-pub type Turn = (usize, i32);
+/// What makes the lines level, and how large the text then is.
+#[derive(Clone, Copy, Debug)]
+pub struct Turn {
+    /// Quarter turns to the left.
+    pub turns: usize,
+    /// In units.
+    pub slope: i32,
+    /// The usual height of a line's box, in pixels at half the page's size, or 0.
+    pub height: f64,
+    /// The same if the page's small text is what counts.
+    pub least: f64,
+}
 
-/// Quarter turns to the left (0 or 1) that make the lines level, and the slope that they then
-/// have, in units. If the other turn is not much worse, that comes second. This can't tell a page
-/// from the same page upside down.
-pub fn find_turn(page: &Image, work: &mut Skew) -> (Turn, Option<Turn>) {
+/// Finds the turn, which is 0 or 1 quarter turns to the left. If the other one is not much worse,
+/// that comes second. This can't tell a page from the same page upside down.
+///
+/// `page` is at half its size, and `contrast` is the ink of its darkest pixels.
+pub fn find_turn(page: &Image, contrast: u8, work: &mut Skew) -> (Turn, Option<Turn>) {
     let count = work.changes_across(page);
     let level = work.best_slope(page.h, count);
+    let level_heights = work.text_heights(page.h, contrast);
     let count = work.changes_down(page);
     let turned = work.best_slope(page.w, count);
+    let turned_heights = work.text_heights(page.w, contrast);
     let turned_is_best = turned.0 > level.0;
-    let (least, most) = (level.0.min(turned.0), level.0.max(turned.0));
-    let (level, turned) = ((0, level.1), (1, -turned.1));
+    let is_clear = CLEAR * level.0.min(turned.0) <= level.0.max(turned.0);
+    let (height, least) = level_heights;
+    let level = Turn { turns: 0, slope: level.1, height, least };
+    let (height, least) = turned_heights;
+    let turned = Turn { turns: 1, slope: -turned.1, height, least };
     let (best, other) = if turned_is_best { (turned, level) } else { (level, turned) };
-    (best, if CLEAR * least > most { Some(other) } else { None })
+    (best, if is_clear { None } else { Some(other) })
 }
 
 impl Skew {
@@ -96,6 +121,48 @@ impl Skew {
             }
         }
         count
+    }
+
+    /// The two heights of a `Turn`.
+    ///
+    /// A strip is about as wide as a letter or two. Its rows with much change are those with
+    /// letters, so they come in stretches about as long as letters are high.
+    fn text_heights(&self, h: usize, contrast: u8) -> (f64, f64) {
+        let mut counts = [0usize; LONGEST];
+        for strip in self.strips.chunks_exact(h.max(1)) {
+            let mut length = 0;
+            for &change in strip {
+                if change >= contrast as u16 {
+                    length += 1;
+                } else if length > 0 {
+                    counts[length.min(LONGEST) - 1] += 1;
+                    length = 0;
+                }
+            }
+            if length > 0 {
+                counts[length.min(LONGEST) - 1] += 1;
+            }
+        }
+        // `counts[i]` is of those `i + 1` long, and the last one also of all that are longer.
+        let good = &counts[SHORTEST - 1..LONGEST - 1];
+        let n: usize = good.iter().sum();
+        if n < FEWEST {
+            return (0.0, 0.0);
+        }
+        // Letters like "d" and "p" and capitals are the longer ones. The longest are pictures.
+        let times_mean = |by: f64, from: usize, to: usize| {
+            let (mut seen, mut sum) = (0, 0);
+            for (i, &count) in good.iter().enumerate() {
+                let next = seen + count;
+                sum += (next.min(to).max(from) - seen.max(from).min(to)) * (i + SHORTEST);
+                seen = next;
+            }
+            by * sum as f64 / (to - from) as f64
+        };
+        (
+            times_mean(FULL_HEIGHT, 7 * n / 10, 8 * n / 10),
+            times_mean(LEAST_HEIGHT, 2 * n / 10, 3 * n / 10),
+        )
     }
 
     /// The best score and its slope. Among equal scores, the flattest slope wins.

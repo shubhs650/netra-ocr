@@ -46,7 +46,43 @@ def _slope_score(strips: np.ndarray, slope: int) -> int:
     return score
 
 
-def _best_slope(image: np.ndarray) -> tuple[int, int]:
+SHORTEST, LONGEST = 4, 100  # rows of letters
+FEWEST = 30  # stretches of rows that tell the text's size
+FULL_HEIGHT = 1.27  # of a line's box, in heights of what most strips see of it
+LEAST_HEIGHT = 1.9  # the same, in heights of what they see of small letters and small text
+
+
+@dataclass
+class Turn:
+    """What makes the lines level, and how large the text then is."""
+
+    turns: int  # quarter turns to the left
+    slope: int  # in units
+    height: float  # the usual height of a line's box, in pixels at half the page's size, or 0
+    least: float  # the same if the page's small text is what counts
+
+
+def _text_height(strips: np.ndarray, contrast: int) -> tuple[float, float]:
+    """`height` and `least` of a `Turn`.
+
+    A strip is about as wide as a letter or two. Its rows with much change are those with letters,
+    so they come in stretches about as long as letters are high."""
+    is_text = np.pad(strips >= contrast, ((1, 1), (0, 0)))
+    steps = np.diff(is_text.astype(np.int8), axis=0).T
+    lengths = np.nonzero(steps == -1)[1] - np.nonzero(steps == 1)[1]
+    lengths = np.sort(lengths[(lengths >= SHORTEST) & (lengths < LONGEST)])
+    n = len(lengths)
+    if n < FEWEST:
+        return 0.0, 0.0
+    # Letters like "d" and "p" and capitals are the longer ones. The longest are pictures.
+    usual, small = lengths[7 * n // 10 : 8 * n // 10], lengths[2 * n // 10 : 3 * n // 10]
+    return (
+        FULL_HEIGHT * float(usual.sum()) / float(len(usual)),
+        LEAST_HEIGHT * float(small.sum()) / float(len(small)),
+    )
+
+
+def _best_slope(image: np.ndarray) -> tuple[int, int, np.ndarray]:
     h, w = image.shape
     n = -(-w // STRIP)
     # Letters change along a line, and rules don't, so only changes count.
@@ -55,22 +91,25 @@ def _best_slope(image: np.ndarray) -> tuple[int, int]:
     best = max((_slope_score(strips, s), -abs(s), s) for s in range(-STEEPEST, STEEPEST + 1, 2))
     around = [(_slope_score(strips, s), -abs(s), s) for s in (best[2] - 1, best[2] + 1)]
     score, _, slope = max([best] + around)
-    return score, slope
+    return score, slope, strips
 
 
 CLEAR = 3  # a quarter turn that scores this many times as much as the other one is right
 
 
-def find_turns(page: Page) -> list[tuple[int, int]]:
-    """Quarter turns to the left (0 or 1) that make the lines level, and the slope that they then
-    have, in units. If the other turn is not much worse, that comes second.
+def find_turns(page: Page) -> list[Turn]:
+    """The turn, which is 0 or 1 quarter turns to the left. If the other one is not much worse,
+    that comes second.
 
     This can't tell a page from the same page upside down.
     """
     image = page.levels[1]
-    score, slope = _best_slope(image)
-    turned_score, turned_slope = _best_slope(image.T)
-    turns = [(0, slope), (1, -turned_slope)]
+    score, slope, strips = _best_slope(image)
+    turned_score, turned_slope, turned_strips = _best_slope(image.T)
+    turns = [
+        Turn(0, slope, *_text_height(strips, page.contrast())),
+        Turn(1, -turned_slope, *_text_height(turned_strips, page.contrast())),
+    ]
     if turned_score > score:
         turns.reverse()
     is_clear = CLEAR * min(score, turned_score) <= max(score, turned_score)
@@ -78,7 +117,25 @@ def find_turns(page: Page) -> list[tuple[int, int]]:
 
 
 # ---------------------------------------------------------------------------------------------
-# Leaving out the page's margins
+# The finder's image: its scale, and leaving out the page's margins
+
+BEST_HEIGHT = 14.0  # of a line in the finder's image
+GOOD_HEIGHTS = 13.0, 20.0  # lines that are fine at 100 dpi
+MOST_FINE, MOST_COARSE = 2.5, 0.25  # times 100 dpi
+
+
+def finder_scale(page: Page, turn: Turn) -> float:
+    """How many of the page's pixels one of the finder's covers."""
+    usual = page.dpi / FINDER_DPI
+    times = 1.0
+    height = turn.height * 2.0 / usual  # at 100 dpi
+    if 0.0 < height < GOOD_HEIGHTS[0]:
+        times = min(BEST_HEIGHT / height, MOST_FINE)
+    # On a smaller image the finder would miss small text, so there must not be any.
+    height = min(turn.height, turn.least) * 2.0 / usual
+    if height > GOOD_HEIGHTS[1]:
+        times = max(BEST_HEIGHT / height, MOST_COARSE)
+    return max(usual / times, max(page.levels[0].shape) * 1.2 / FINDER_LIMIT)
 
 TILE = 16  # a multiple of all of the finder's strides, so its maps stay the same
 LEAST_INK = 0.15
@@ -716,9 +773,10 @@ class Reading:
 
 
 def sum_up(readings: list[Reading]) -> tuple[float, float]:
-    """The sum of the characters' confidences, and their mean."""
+    """How far the characters' confidences are above those of junk, summed up, and their mean."""
     total = sum(reading.certainty for reading in readings)
-    return total, total / max(sum(reading.count for reading in readings), 1)
+    count = sum(reading.count for reading in readings)
+    return total - LEAST_CERTAIN * count, total / max(count, 1)
 
 
 @dataclass
@@ -743,9 +801,10 @@ class Models:
         path = language or (beside if beside.exists() else None)
         self.language = Language(path) if path else None
 
-    def lines(self, page: Page, turns: int, slope: int) -> tuple[list[Fit], Frame]:
+    def lines(self, page: Page, turn: Turn) -> tuple[list[Fit], Frame]:
         # A tenth of a degree isn't worth sampling the whole page at an angle.
-        image, frame = page.finder_input(turns, 0.0 if abs(slope) < 2 else slope / SLOPE_UNITS)
+        slope = 0.0 if abs(turn.slope) < 2 else turn.slope / SLOPE_UNITS
+        image, frame = page.finder_input(turn.turns, slope, finder_scale(page, turn))
         cropped = crop_to_ink(image, frame)
         if cropped is None:
             return [], frame
@@ -765,9 +824,9 @@ class Models:
             chars = improve(chars, scores, self.charset, width, self.language)
         return Reading(chars, crop, certainty, count)
 
-    def try_turn(self, page: Page, turns: int, slope: int) -> Attempt:
+    def try_turn(self, page: Page, turn: Turn) -> Attempt:
         """Finds the lines after a turn, and reads a few of them, also upside down if need be."""
-        fits, frame = self.lines(page, turns, slope)
+        fits, frame = self.lines(page, turn)
         places = [on_page(line, frame) for line in fits]
 
         # Lines of middling length tell whether the page is upside down.
@@ -789,11 +848,11 @@ class Models:
     def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:
         """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""
         dpi = 200 if dpi < 50 else dpi
-        page = Page(grey, max(dpi, max(grey.shape) * 1.2 / FINDER_LIMIT * FINDER_DPI))
+        page = Page(grey, dpi)
         turn, *others = find_turns(page)
-        attempt = self.try_turn(page, *turn)
+        attempt = self.try_turn(page, turn)
         if others and not attempt.is_sure:
-            second = self.try_turn(page, *others[0])
+            second = self.try_turn(page, others[0])
             if second.certainty > attempt.certainty:
                 attempt = second
         fits, places, readings = attempt.fits, attempt.places, attempt.readings

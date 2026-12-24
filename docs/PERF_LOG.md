@@ -266,3 +266,18 @@ the same code in both, so its differences show what the other tenants of the mac
 - Eight pixels of a line come from 16 neighbors on each of three rows of the page, with byte shuffles
   instead of 32 single loads. Rattle turns a cast from 32 to 8 bits into single moves, and one from 32
   to 16 and then to 8 bits into packing, which took a quarter off the time for lines that aren't level.
+
+## 2026-12-24: the finder's scale follows the text (machine A)
+
+Before is commit e4c2fea. Made pages, one thread, best of 3 rounds of 5 runs, with the two programs in
+turns:
+
+| Page | Scale of the finder's image | Find lines | Whole page | Memory |
+| --- | --- | --- | --- | --- |
+| usual text, 38 lines | as before | 11.2 → 11.0 ms | 61 → 61 ms | 12.7 MB |
+| small text, 140 lines | larger | 19.6 → 41.4 ms | 173 → 174 ms | 22.6 → 33.1 MB |
+| small text and specks, 167 lines | larger | 26.0 → 38.0 ms | 128 → 115 ms | 23.9 → 29.3 MB |
+| small text, skewed, 56 lines | larger | 19.4 → 28.4 ms | 204 → 224 ms | 23.1 → 29.6 MB |
+
+Text error on 60 made pages went from 2.03% to 1.51%, and on 100 others, two of which nobody could
+read, from 5.36% to 5.28%.

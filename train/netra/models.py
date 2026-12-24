@@ -21,7 +21,7 @@ def residual(g, x, kernel, act="relu"):
 
 
 def finder(outputs: int = 3) -> Graph:
-    """Reads a page at 100 dpi and gives maps at a quarter of its size."""
+    """Reads a page at about 100 dpi and gives maps at a quarter of its size."""
     g = Graph()
     x = g.conv(0, 16, 3, stride=2, act="relu")
     s4 = residual(g, separable(g, x, 32, 3, stride=2), 3)

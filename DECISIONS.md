@@ -42,3 +42,6 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Layers with fewer than 32 inputs or 9 outputs keep `f32` weights | There, going to bytes and back takes as long as the kernel saves |
 | 2026-12-24 | One weights file for all builds, and a 16-bit kernel where the proved one can't run | Two files could drift apart. The 16-bit kernel takes a page from 141 to 126 ms, and the proved one to 106 |
 | 2026-12-24 | No AVX-512 for now | Unproved Rattle builds can't use it. With `rustc` and `f32` it took a page from 137 to 97 ms, so a proved AVX-512 kernel is worth a try later |
+| 2026-12-24 | The finder's scale follows the size of the text, which comes from the strips that also give the slope | Errors on 198 made pages went from 13,843 to 11,382 characters, and on a scanned handbook page of small tables it found twice as much text. Two passes at different scales were 2% better still, but cost a second run of the finder |
+| 2026-12-24 | The turn whose characters have the most confidence above 0.6 wins | The plain sum of confidences chose a scan's wrong turn, because it gave longer lines of junk |
+| 2026-12-24 | `read_pages.py` compares table cells that were read as one line with their joined text | They are in reading order, so this isn't an error. All results before commit e4c2fea count them as missed |

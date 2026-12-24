@@ -4,7 +4,7 @@
 
 use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
-use crate::cut::{Cutter, FINDER_LIMIT, LINE_HEIGHT, Place};
+use crate::cut::{Cutter, LINE_HEIGHT, Place, finder_scale};
 use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
 use crate::net::{Net, Workspace};
@@ -227,11 +227,11 @@ impl Reading {
     }
 }
 
-/// The sum of the characters' confidences, and their mean.
+/// How far the characters' confidences are above those of junk, summed up, and their mean.
 fn sum_up(readings: &[Reading]) -> (f32, f32) {
     let sum: f32 = readings.iter().map(|reading| reading.certainty).sum();
-    let count: usize = readings.iter().map(|reading| reading.count).sum();
-    (sum, if count == 0 { 0.0 } else { sum / count as f32 })
+    let count = readings.iter().map(|reading| reading.count).sum::<usize>() as f32;
+    (sum - LEAST_CERTAIN * count, sum / count.max(1.0))
 }
 
 /// Reads a page on this thread alone.
@@ -306,16 +306,15 @@ fn read_whole(
     ink.read(page);
     watch.lap(&mut work.nanos, 0);
 
-    let (turn, other) = find_turn(&ink.levels[1], &mut work.skew);
+    let (turn, other) = find_turn(&ink.levels[1], ink.contrast(), &mut work.skew);
     drop(sheet);
     watch.lap(&mut work.nanos, 1);
 
     let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
-    let least = page.width.max(page.height) as f64 * 1.2 / FINDER_LIMIT * 100.0;
-    let dpi = dpi.max(least);
-    let mut attempt = try_turn(models, &share, turn, dpi, work, call, &mut watch);
+    let side = page.width.max(page.height) as f64;
+    let mut attempt = try_turn(models, &share, turn, (dpi, side), work, call, &mut watch);
     if let Some(other) = other.filter(|_| !attempt.is_sure) {
-        let second = try_turn(models, &share, other, dpi, work, call, &mut watch);
+        let second = try_turn(models, &share, other, (dpi, side), work, call, &mut watch);
         if second.certainty > attempt.certainty {
             attempt = second;
         }
@@ -358,17 +357,18 @@ struct Attempt {
 fn try_turn(
     models: &Models,
     share: &Share,
-    (turns, slope): Turn,
-    dpi: f64,
+    turn: Turn,
+    (dpi, side): (f64, f64),
     work: &mut PageWork,
     call: &impl Fn(&Share),
     watch: &mut Watch,
 ) -> Attempt {
     // A tenth of a degree isn't worth sampling the whole page at an angle.
-    let slope = if slope.abs() < 2 { 0.0 } else { slope as f64 / SLOPE_UNITS };
+    let slope = if turn.slope.abs() < 2 { 0.0 } else { turn.slope as f64 / SLOPE_UNITS };
+    let scale = finder_scale(dpi, side, &turn);
     let sheet = share.0.sheet.read().unwrap_or_else(PoisonError::into_inner);
     let plane = &mut work.plane;
-    let frame = work.cutter.finder_input(&sheet.ink, dpi, turns, slope, false, plane);
+    let frame = work.cutter.finder_input(&sheet.ink, scale, turn.turns, slope, false, plane);
     drop(sheet);
     watch.lap(&mut work.nanos, 2);
     let mut fits = Vec::new();

@@ -5,6 +5,7 @@
 //! `train/netra/page.py` is the plain version, and gives the same bits.
 
 use crate::clean::{Image, Ink, LEVELS, histogram};
+use crate::skew::Turn;
 use crate::tensor::Plane;
 use std::simd::cmp::{SimdOrd, SimdPartialEq, SimdPartialOrd};
 use std::simd::num::{SimdInt, SimdUint};
@@ -20,6 +21,12 @@ pub const END_ROOM: usize = 8;
 const LINE_MULTIPLE: usize = 8;
 const LONGEST_LINE: f64 = 8192.0;
 const FINDER_DPI: f64 = 100.0;
+/// The best height of a line in the finder's image, and which ones are fine at 100 dpi.
+const BEST_HEIGHT: f64 = 14.0;
+const GOOD_HEIGHTS: [f64; 2] = [13.0, 20.0];
+/// Times 100 dpi.
+const MOST_FINE: f64 = 2.5;
+const MOST_COARSE: f64 = 0.25;
 /// Both the finder's sides and what its margins are cut by. All of its strides divide this.
 const FINDER_MULTIPLE: usize = 16;
 /// A tile of the finder's image is empty if fewer than 3 pixels have 15% ink or more.
@@ -28,7 +35,7 @@ const LEAST_PIXELS: usize = 3;
 /// Past this many pixels a step, sampling goes to a smaller copy of the page.
 const MOST_REDUCED: f64 = 1.5;
 /// The most pixels along a side of the finder's image. Sums over its maps then fit 64 bits.
-pub const FINDER_LIMIT: f64 = 8192.0;
+const FINDER_LIMIT: f64 = 8192.0;
 
 /// A line of text on the page: its center, its direction, and its size along and across it.
 ///
@@ -95,6 +102,22 @@ struct Step {
     shares: u16x16,
 }
 
+/// How many pixels of a page one of the finder's covers. The page's longer side has `side` pixels.
+pub fn finder_scale(dpi: f64, side: f64, turn: &Turn) -> f64 {
+    let usual = dpi / FINDER_DPI;
+    let mut times = 1.0;
+    let height = turn.height * 2.0 / usual; // at 100 dpi
+    if height > 0.0 && height < GOOD_HEIGHTS[0] {
+        times = (BEST_HEIGHT / height).min(MOST_FINE);
+    }
+    // On a smaller image the finder would miss small text, so there must not be any.
+    let height = turn.height.min(turn.least) * 2.0 / usual;
+    if height > GOOD_HEIGHTS[1] {
+        times = (BEST_HEIGHT / height).max(MOST_COARSE);
+    }
+    (usual / times).max(side * 1.2 / FINDER_LIMIT)
+}
+
 fn fixed(x: f64) -> i64 {
     (x * 65536.0 + 0.5).floor() as i64
 }
@@ -108,22 +131,22 @@ impl Cutter {
             + (self.across[0].capacity() + self.across[1].capacity()) * size_of::<u16>()
     }
 
-    /// The page at 100 dpi, for text that needs `turns` quarter turns to the left to be upright,
-    /// and then falls by `slope` pixels for each pixel to the right. Returns where it lies.
+    /// The page `scale` times smaller, for text that needs `turns` quarter turns to the left to be
+    /// upright, and then falls by `slope` pixels for each pixel to the right. Returns where it
+    /// lies.
     ///
     /// Unless it has to be whole, empty margins are left out, but for one tile. Without any ink,
     /// the image is then empty.
     pub fn finder_input(
         &mut self,
         ink: &Ink,
-        dpi: f64,
+        scale: f64,
         turns: usize,
         slope: f64,
         is_whole: bool,
         out: &mut Plane,
     ) -> Frame {
         let (w, h) = (ink.levels[0].w as f64, ink.levels[0].h as f64);
-        let scale = dpi / FINDER_DPI;
         let length = (1.0 + slope * slope).sqrt();
         let (c, s) = (1.0 / length, slope / length);
         let (ux, uy) = match turns % 4 {
