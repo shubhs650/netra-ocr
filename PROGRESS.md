@@ -10,7 +10,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | M2. Data and models | Done. The gate for clean lines, under 1% errors, is met only just: 0.98% on 48,000 lines, but 1.05% on the first 2,000 of them. [docs/MODELS.md](docs/MODELS.md) has the results |
 | M3. Reading a page | Done |
 | M4. PDF to text at full speed | Done |
-| M5. Public benchmark | Done with the final weights: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
+| M5. Public benchmark | Done: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | M6. Int8 and proofs | Done |
 | M7. Win and release | [v0.1](https://github.com/shubhs650/netra-ocr/releases/tag/v0.1) is the first release. It meets all targets, but scaling was only measured on 4 virtual cores, not on physical ones |
 
@@ -48,7 +48,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up. Since then 81 ms a page for that PDF with AVX2 on a faster machine, or 60 to 62 with AVX-512 VNNI, and 47 to 55 for JPEG scans of it |
 | M4 | 85% scaling | Yes: no loss measurable on 4 virtual cores. Not measured on more. |
-| M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. With AVX2 Netra is 4.0 times as fast as Indra Tiny. It has 0.045 on OmniDocBench (target 0.058), and 3.5% on BHL (target: below the 5.7% of Indra Tiny) |
+| M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. At af68f87 Netra is 3.9 times as fast as Indra Tiny with AVX2. It has 0.041 on OmniDocBench (target 0.058), and 4.2% on BHL (target: below the 5.7% of Indra Tiny). v0.1 had 0.045 and 3.5%: since then lines on scans with columns are joined more often |
 | M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 261 to 370. Both now include scaling, adding and storing, and the proof covers those too. |
 | M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
 | M6 | Accuracy loss under 0.1 points | Yes: 0.01 points on 2,000 clean made lines and 0.05 on 2,000 damaged ones, without training for 8 bits |

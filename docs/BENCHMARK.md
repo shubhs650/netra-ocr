@@ -1,9 +1,13 @@
 # Benchmark
 
 Netra is the fastest engine here by far, and among the most accurate. On one core it reads a page in
-196 ms with AVX2, and in 169 ms with AVX-512, where the next fastest, Indra Tiny, takes 763 ms. On old
-print it makes the fewest errors of all. On modern print only PP-OCRv6 makes fewer, about a third less.
-On whole pages it is level with Indra, the best rival there, but leaves in more running heads.
+208 ms with AVX2, and in 166 ms with AVX-512, where the next fastest, Indra Tiny, takes 782 ms. On old
+print it makes the fewest errors, level with OCRia-nano-1.5. On modern print only PP-OCRv6 makes fewer,
+about a third less. On whole pages it is level with Indra, the best rival there, but leaves in more
+running heads.
+
+**This version is worse than v0.1 on scans with columns**, and better on modern print. The section
+[Since v0.1](#since-v01) has the numbers.
 
 ## Against the targets
 
@@ -11,19 +15,43 @@ The targets are those of milestone M7, with the stretch target in brackets.
 
 | Measure | Target | Netra | |
 | --- | --- | --- | --- |
-| One A4 page on one AVX2 core | 250 ms (125 ms) | 196 ms, the median of 40 pages. One in ten takes over 359 ms | Target met |
-| Throughput against Indra Tiny | Faster (2 times) | 4.0 times with AVX2, 5.3 times with AVX-512, on one core | Stretch met |
-| Scaling to all physical cores | 85% (95%) | 88% with AVX2 and 95% with AVX-512, on 4 virtual cores | Not settled: needs a machine with more cores |
-| Weights | 3 MB (1 MB) | 2.5 MB | Target met |
-| OmniDocBench English, edit distance | 0.058 (0.045) | 0.0454 | Target met, and the stretch missed by a hair |
-| BHL old print, character error | Fewer than Indra Tiny, 5.7% (4.8%) | 3.5% | Stretch met |
+| One A4 page on one AVX2 core | 250 ms (125 ms) | 208 ms, the median of 40 pages. One in ten takes over 381 ms | Target met |
+| Throughput against Indra Tiny | Faster (2 times) | 3.9 times with AVX2, 5.0 times with AVX-512, on one core | Stretch met |
+| Scaling to all physical cores | 85% (95%) | 79% with AVX2 and 85% with AVX-512, on 4 virtual cores. v0.1 had 88% and 95% in another hour, but no more than this version when both took turns | Not settled: AVX2 misses it here, but this needs a machine with physical cores of its own |
+| Weights | 3 MB (1 MB) | 2.7 MB | Target met |
+| OmniDocBench English, edit distance | 0.058 (0.045) | 0.041 | Stretch met |
+| BHL old print, character error | Fewer than Indra Tiny, 5.7% (4.8%) | 4.2% | Stretch met |
 
 The target for old print was 6.2%, the error of Indra 1.1.2. Shubham raised it on 24 December 2026,
 because today's Indra Tiny is already better than that.
 
+## Since v0.1
+
+The same pages, read by v0.1 and by this version. A change whose range includes 0 may be chance.
+
+| Measure | v0.1 | Now | Change |
+| --- | ---: | ---: | --- |
+| OmniDocBench English, edit distance | 0.045 | 0.041 | Better by 0.004 (0.001 to 0.007) |
+| BHL old print, character error | 3.5% | 4.2% | Worse by 0.7 points (0.0 to 1.5) |
+| olmOCR-bench, several columns | 76.7% | 78.1% | Better by 1.4 points (-0.1 to 2.9) |
+| olmOCR-bench, headers and footers left out | 80.1% | 80.1% | None (-1.3 to 1.3) |
+| olmOCR-bench, long tiny text | 89.1% | 84.8% | Worse by 4.3 points (1.6 to 7.2) |
+| olmOCR-bench, old scans | 29.3% | 26.4% | Worse by 2.9 points (0.8 to 5.3) |
+| Pages a second on one core, AVX2 | 4.76 | 4.47 | 6% slower |
+| Pages a second on one core, AVX-512 | 6.20 | 6.35 | 2% faster |
+| Memory for a worker, A4 pages | 61 MB | 67 MB | Over the plan's goal of 64 MB |
+
+- **What got worse is the order of lines on scans with columns.** Lines of two columns are joined, or
+  read in turn. It happens in indexes and lists whose entries end in dots and a number, on pages with a
+  narrow space between the columns, and on images with two letters or book pages side by side.
+- On old print five of the 433 pages hold all of the loss. Of the others, about as many got better as
+  worse.
+- For this table both versions read the speed pages in turns, three times. The runs of one version differ
+  by up to 7%, so the differences in speed mean little.
+
 ## About these numbers
 
-These are results of 24 December 2026, with the engine and weights of commit `3bded23`. The machine is
+These are results of 24 December 2026, with the engine and weights of commit `af68f87`. The machine is
 a cloud VM with 4 virtual cores of an Intel Xeon at 2.1 GHz, which has AVX-512 VNNI, and 15 GB of
 memory. Every engine may use what the CPU has, and "Netra on AVX2" shows ours without AVX-512.
 
@@ -55,9 +83,9 @@ worker is kept on its own core.
 <!-- table speed -->
 | Engine | Median ms a page | 90th percentile ms | Pages/s, 1 core | Pages/s, 2 cores | Pages/s, 4 cores | Scaling to 4 | Peak MB a worker |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Netra** | 169 | 251 | 5.83 | 11.32 | 22.14 | 95% | 61 |
-| **Netra on AVX2** | 196 | 359 | 4.41 | 8.35 | 15.51 | 88% | 61 |
-| Indra Tiny | 763 | 1680 | 1.11 | 2.06 | 3.77 | 85% | 444 |
+| **Netra** | 166 | 322 | 5.44 | 10.59 | 18.49 | 85% | 67 |
+| **Netra on AVX2** | 208 | 381 | 4.25 | 8.38 | 13.48 | 79% | 67 |
+| Indra Tiny | 782 | 1652 | 1.09 | 2.06 | 3.40 | 78% | 464 |
 | Indra | 789 | 1490 | 1.09 | 1.95 | 3.36 | 77% | 782 |
 | Tesseract | 1003 | 2089 | 0.94 | 1.82 | 3.08 | 82% | 116 |
 | OCRia-nano-1 | 1230 | 1682 | 0.76 | 1.39 | 2.55 | 84% | 604 |
@@ -69,8 +97,8 @@ worker is kept on its own core.
 Pages per second are the middle one of three runs, and page times come from the runs on one core.
 PP-OCRv6 small and OCRia-nano-1.5 ran once.
 
-- Netra needs a seventh of Indra Tiny's memory: 61 MB a worker. Very large pages take more, up to
-  244 MB on the pages of olmOCR-bench.
+- Netra needs a seventh of Indra Tiny's memory: 67 MB a worker. Very large pages take more, up to
+  364 MB on the pages of olmOCR-bench.
 - Tesseract is much closer to Indra here than in Indra's own test. Here its model is loaded only
   once, and not for every page.
 - An engine's three runs differed by up to 25%, so differences of that size in the scaling column
@@ -87,7 +115,7 @@ case does.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | PP-OCRv6 small | 0.026 (0.018 to 0.036) | 0.027 | 0.026 | 0.011 | 4 |
 | PP-OCRv6 tiny | 0.030 (0.021 to 0.040) | 0.035 | 0.030 | 0.011 | 14 |
-| **Netra** | 0.045 (0.035 to 0.057) | 0.049 | 0.045 | 0.013 | 20 |
+| **Netra** | 0.041 (0.031 to 0.053) | 0.044 | 0.041 | 0.012 | 12 |
 | OCRia-nano-1.5 | 0.056 (0.043 to 0.071) | 0.056 | 0.060 | 0.016 | 61 |
 | Indra | 0.066 (0.053 to 0.082) | 0.304 | 0.066 | 0.010 | 52 |
 | OCRia-nano-1 | 0.069 (0.054 to 0.088) | 0.070 | 0.069 | 0.017 | 74 |
@@ -95,12 +123,11 @@ case does.
 | Tesseract | 0.090 (0.072 to 0.108) | 0.092 | 0.090 | 0.020 | 11 |
 <!-- end -->
 
-- **Where Netra loses:** PP-OCRv6 makes about a third fewer errors, even with its tiny models. The
-  ranges of Netra and OCRia-nano-1.5 overlap, so 473 pages don't settle their order.
+- **Where Netra loses:** PP-OCRv6 makes about a third fewer errors, and over a quarter fewer even with its
+  tiny models. The ranges of Netra and OCRia-nano-1.5 overlap, so 473 pages don't settle their order.
 - Most of every engine's score comes from short blocks, such as headings and numbers, because an error
   there costs a large share of the block. With all characters pooled, the engines lie between 1.0% and
-  2.0%, and Netra has 1.3%. By that measure Indra has the fewest errors, and OCRia-nano-1.5 is
-  slightly ahead of Netra too.
+  2.0%, and Netra has 1.2%. By that measure Indra has the fewest errors, and PP-OCRv6 comes next.
 
 ## Old print: BHL
 
@@ -111,7 +138,7 @@ scorer. Ranges are 95% intervals.
 <!-- table bhl -->
 | Engine | All pages | English | French | German | Latin |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Netra** | 3.5 (2.5 to 4.7) | 4.0 (2.5 to 5.8) | 2.8 (1.5 to 4.6) | 2.7 (0.8 to 6.2) | 11.5 (6.6 to 21.7) |
+| **Netra** | 4.2 (2.8 to 5.7) | 5.1 (2.8 to 7.5) | 3.2 (1.7 to 5.0) | 2.5 (0.7 to 5.9) | 11.1 (6.5 to 21.4) |
 | OCRia-nano-1.5 | 4.6 (3.0 to 6.7) | 5.2 (2.3 to 8.8) | 3.6 (2.1 to 5.1) | 5.6 (2.2 to 12.6) | 11.2 (6.5 to 21.2) |
 | Indra | 5.0 (3.6 to 6.7) | 6.3 (4.0 to 9.3) | 3.3 (1.7 to 5.3) | 5.0 (1.9 to 10.8) | 11.9 (6.8 to 22.2) |
 | OCRia-nano-1 | 5.3 (3.9 to 7.1) | 6.2 (3.3 to 9.3) | 4.2 (2.6 to 5.9) | 5.7 (2.0 to 12.4) | 13.3 (8.2 to 23.5) |
@@ -121,27 +148,28 @@ scorer. Ranges are 95% intervals.
 | PP-OCRv6 tiny | 8.1 (6.0 to 10.6) | 11.2 (7.4 to 15.7) | 5.1 (3.3 to 7.3) | 6.0 (2.5 to 13.4) | 13.6 (8.5 to 24.5) |
 <!-- end -->
 
-- Netra makes a quarter fewer errors than the best rival, OCRia-nano-1.5, and 39% fewer than Indra
-  Tiny. The ranges of Netra and OCRia-nano-1.5 overlap.
-- On the English pages, which are Phase 0's goal, Netra has 4.0%, OCRia-nano-1.5 5.2%, Indra 6.3%,
+- Netra makes 9% fewer errors than the best rival, OCRia-nano-1.5, which is within chance, and 27%
+  fewer than Indra Tiny.
+- On the English pages, which are Phase 0's goal, Netra has 5.1%, OCRia-nano-1.5 5.2%, Indra 6.3%,
   Indra Tiny 6.7% and Tesseract 7.3%.
 - Netra's training includes scans of about 900 other old books, so this kind of print is not new to it.
   We don't know whether that is so for the rivals.
-- The ranges are wide, because few pages hold most errors: the worst 5% of them have 60% of
+- The ranges are wide, because few pages hold most errors: the worst 5% of them have 67% of
   Netra's, and 64% of Indra Tiny's.
 
 ## Whole pages: olmOCR-bench
 
 657 pages from the four parts of olmOCR-bench that test text. The score is the share of its
 yes-or-no tests that pass, in percent, so more is better. Its tests for tables and formulas aren't
-attempted, because this engine doesn't read either yet.
+attempted. Netra finds tables since v0.1, but they aren't measured here yet, and it doesn't read
+formulas.
 
 <!-- table olmocr -->
 | Engine | Old scans | Long tiny text | Several columns | Headers and footers left out |
 | --- | ---: | ---: | ---: | ---: |
-| **Netra** | 29.3 (22.3 to 36.1) | 89.1 (83.9 to 92.9) | 76.7 (72.5 to 80.5) | 80.1 (75.5 to 84.3) |
 | OCRia-nano-1.5 | 28.9 (22.3 to 35.8) | 78.5 (72.1 to 83.6) | 74.7 (70.7 to 78.5) | 89.1 (85.3 to 92.7) |
 | Indra | 28.1 (21.6 to 34.8) | 80.1 (73.5 to 85.8) | 77.3 (73.4 to 80.9) | 90.0 (86.8 to 93.0) |
+| **Netra** | 26.4 (20.3 to 32.9) | 84.8 (78.5 to 89.6) | 78.1 (74.1 to 81.8) | 80.1 (75.5 to 84.2) |
 | OCRia-nano-1 | 24.9 (19.0 to 31.1) | 78.7 (72.3 to 84.1) | 72.3 (67.9 to 76.3) | 86.7 (83.1 to 90.5) |
 | Indra Tiny | 21.7 (16.3 to 27.6) | 69.7 (61.8 to 76.8) | 75.0 (70.7 to 78.8) | 89.7 (86.6 to 92.9) |
 | Tesseract | 21.5 (16.5 to 26.6) | 53.8 (41.9 to 65.1) | 53.3 (48.7 to 57.9) | 37.6 (33.9 to 41.3) |
@@ -150,7 +178,7 @@ attempted, because this engine doesn't read either yet.
 <!-- end -->
 
 - **Where Netra loses:** on headers and footers. It leaves in more running heads and page numbers than
-  Indra and OCRia-nano.
+  Indra and OCRia-nano. On old scans OCRia-nano-1.5 and Indra are slightly ahead too, within chance.
 - On pages with several columns it is level with Indra. Of its failed tests there, about half are
   misread characters, and a quarter are sentences whose halves are in the wrong order or have other
   text between them.
@@ -200,6 +228,9 @@ Each rival got the fastest setup found that costs no accuracy, with one thread p
 - **Nothing here reaches training.** The pages, answers and output of all engines are kept outside
   the repository. The books that training takes its scanned lines from
   (`train/data_sources/scans.tsv`) were checked against these sets, and none is in both.
+- `benchmark/overlap.py` compares the text too. The 467,000 lines that the readers learned from, taken
+  from real documents or made for short texts, share 168 runs of eight words with these pages. All are
+  set phrases, such as notes about licences and names of laws and journals.
 - OmniDocBench is for research only, so its pages and text aren't passed on, and only scores are.
 - `benchmark/run.py` keeps every engine's **raw output** under `~/netra-bench/results`. It isn't in this
   repository, so that nothing here can lead it into training.
@@ -207,10 +238,9 @@ Each rival got the fastest setup found that costs no accuracy, with one thread p
 ## What this doesn't show
 
 - The machine has 4 virtual cores. Scaling to more, and on physical cores, isn't measured.
-- It is a shared cloud machine, and the same run can be 20% slower in another hour. All speeds in the
-  table come from one go of 40 minutes, in which the engines took turns. Netra and
-  Tesseract were measured again an hour and a half later, Netra in its final version, with Indra Tiny
-  beside them. On one core that was as fast as before, and on four 12% faster.
+- It is a shared cloud machine, and the same run can be 25% slower in another hour. Netra and Indra Tiny
+  were measured in turns within 6 minutes. The other rivals' speeds are from earlier the same day, when
+  Indra Tiny was as fast as now. Only when Tesseract ran was it 11% faster on four cores.
 - PDF rendering isn't in these times. It takes the same time for every engine.
 - Tables, formulas, handwriting and other languages than English aren't goals of Phase 0. Over half of
   the BHL pages aren't English.
