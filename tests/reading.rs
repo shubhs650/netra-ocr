@@ -147,11 +147,18 @@ fn pages(out: &mut String) {
         let (turns, slope) = find_turn(&ink.levels[1], &mut skew);
         let _ = writeln!(out, "\ncontrast {} turns {} slope {}", ink.contrast(), turns, slope);
         for (turns, slope) in [(0, 0.0), (1, 0.0), (2, 0.03), (3, -0.05)] {
-            let frame = cutter.finder_input(&ink, dpi as f64, turns, slope, &mut plane);
-            let _ = write!(out, "finder {} {} ", plane.h, plane.w);
-            let _ = write!(out, "{:08x} ", crc_of_plane(&crc, &plane));
-            show_bits(out, &[frame.ox, frame.oy, frame.ux, frame.uy]);
-            out.push('\n');
+            for (name, is_whole) in [("finder", true), ("cropped", false)] {
+                let frame =
+                    cutter.finder_input(&ink, dpi as f64, turns, slope, is_whole, &mut plane);
+                let _ = write!(out, "{} {} {} ", name, plane.h, plane.w);
+                let _ = write!(out, "{:08x} ", crc_of_plane(&crc, &plane));
+                show_bits(out, &[frame.ox, frame.oy]);
+                if is_whole {
+                    out.push(' ');
+                    show_bits(out, &[frame.ux, frame.uy]);
+                }
+                out.push('\n');
+            }
         }
         for [x, y, ux, uy, length, height, bend] in PLACES {
             let (cx, cy) = (x * w as f64, y * h as f64);
@@ -229,27 +236,47 @@ fn maps(out: &mut String) {
 
 /// Zones of one to four columns, with lines missing, short or moved.
 fn layouts(out: &mut String) {
-    for n in 0..60 {
+    for n in 0..150 {
         let (mut boxes, mut y) = (Vec::new(), 0);
-        for zone in 0..4 {
-            let columns = 1 + mix(zone, n) % 4;
+        for zone in 0..5 {
+            // Text in columns, a table, a list, or one line with a gap in it.
+            let kind = mix(zone + 5, n) % 4;
+            let (least, choices) = [(1, 4), (3, 4), (1, 2), (2, 1)][kind as usize];
+            let columns = least + mix(zone, n) % choices;
             let wide = 800 / columns;
-            for r in 0..mix(zone + 9, n) % 9 + 1 {
+            let rows = if kind == 3 { 1 } else { mix(zone + 9, n) % 9 + 1 };
+            for r in 0..rows {
                 for c in 0..columns {
                     let m = mix(r * 10 + c, n * 10 + zone);
                     if m % 11 == 0 {
                         continue;
                     }
-                    let length = if m % 3 == 0 { 20 + m / 11 % (wide - 50) } else { wide - 30 };
-                    let x0 = c * wide + m / 7 % 5;
-                    boxes.push(Box {
-                        x0: x0 as f64,
-                        x1: (x0 + length) as f64,
-                        y: y as f64 + (m / 13 % 9) as f64 / 4.0 + (c * 2) as f64,
-                        height: (12 + m / 17 % 3 + 8 * (zone % 2) * (n % 2)) as f64,
-                    });
+                    let mut x0 = c * wide + m / 7 % 5;
+                    let moved = if kind == 0 { c * 2 } else { 0 };
+                    let place = y as f64 + (m / 13 % 9) as f64 / 4.0 + moved as f64;
+                    let height = (12 + m / 17 % 3 + 8 * (zone % 2) * (n % 2)) as f64;
+                    if kind == 2 {
+                        if m % 3 > 0 {
+                            boxes.push(Box {
+                                x0: x0 as f64,
+                                x1: x0 as f64 + 12.0,
+                                y: place,
+                                height,
+                            });
+                        }
+                        x0 += 30;
+                    }
+                    let length = if kind % 2 == 1 {
+                        20 + m / 11 % (wide * 6 / 10)
+                    } else if m % 3 == 0 {
+                        20 + m / 11 % (wide - 80)
+                    } else {
+                        wide - 60
+                    };
+                    boxes.push(Box { x0: x0 as f64, x1: (x0 + length) as f64, y: place, height });
                 }
                 y += if mix(r, n) % 5 == 0 { 21 } else { 15 };
+                y += if kind == 1 && n % 3 == 0 { 10 } else { 0 };
             }
             y += 10 * (mix(zone, n + 3) % 4);
         }

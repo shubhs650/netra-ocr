@@ -83,6 +83,9 @@ def pages():
             image, frame = page.finder_input(turns, slope)
             sizes = f"{image.shape[0]} {image.shape[1]} {crc(image)}"
             yield f"finder {sizes} {bits(frame.ox, frame.oy, frame.ux, frame.uy)}"
+            image, frame = p.crop_to_ink(image, frame) or (np.zeros((0, 0), "f4"), frame)
+            sizes = f"{image.shape[0]} {image.shape[1]} {crc(image)}"
+            yield f"cropped {sizes} {bits(frame.ox, frame.oy)}"
         for x, y, ux, uy, length, height, bend in PLACES:
             crop = page.cut(Line(x * w, y * h, ux, uy, length, height, bend))
             yield f"crop {crop.shape[1]} {crc(crop)}"
@@ -125,30 +128,39 @@ def maps():
 
 
 def layouts():
-    """Zones of one to four columns, with lines missing, short or moved."""
-    for n in range(60):
+    """Zones of columns, tables, lists and running heads, with lines missing, short or moved."""
+    for n in range(150):
         boxes, y = [], 0
-        for zone in range(4):
-            columns = 1 + int(mix(zone, n) % 4)
+        for zone in range(5):
+            kind = int(mix(zone + 5, n) % 4)
+            # Text in columns, a table, a list, or one line with a gap in it.
+            columns = [1, 3, 1, 2][kind] + int(mix(zone, n)) % [4, 4, 2, 1][kind]
             wide = 800 // columns
-            for r in range(int(mix(zone + 9, n) % 9) + 1):
+            rows = 1 if kind == 3 else int(mix(zone + 9, n) % 9) + 1
+            for r in range(rows):
                 for c in range(columns):
                     m = int(mix(r * 10 + c, n * 10 + zone))
                     if m % 11 == 0:
                         continue
-                    length = 20 + m // 11 % (wide - 50) if m % 3 == 0 else wide - 30
                     x0 = c * wide + m // 7 % 5
-                    boxes.append(
-                        p.Box(
-                            float(x0),
-                            float(x0 + length),
-                            y + (m // 13 % 9) / 4 + c * 2,
-                            12.0 + m // 17 % 3 + 8 * (zone % 2) * (n % 2),
-                        )
-                    )
-                y += 15 + 6 * (int(mix(r, n)) % 5 == 0)
+                    place = y + (m // 13 % 9) / 4 + (c * 2 if kind == 0 else 0)
+                    height = 12.0 + m // 17 % 3 + 8 * (zone % 2) * (n % 2)
+                    if kind == 2:
+                        if m % 3 > 0:
+                            boxes.append(p.Box(float(x0), x0 + 12.0, place, height))
+                        x0 += 30
+                    if kind % 2 == 1:
+                        length = 20 + m // 11 % (wide * 6 // 10)
+                    elif m % 3 == 0:
+                        length = 20 + m // 11 % (wide - 80)
+                    else:
+                        length = wide - 60
+                    boxes.append(p.Box(float(x0), float(x0 + length), place, height))
+                y += 15 + 6 * (int(mix(r, n)) % 5 == 0) + 10 * (kind == 1 and n % 3 == 0)
             y += 10 * int(mix(zone, n + 3) % 4)
-        yield f"layout {n} {show_order(p.order(boxes))}"
+        blocks = p.order(boxes)
+        assert sorted(i for block in blocks for row in block for i in row) == [*range(len(boxes))]
+        yield f"layout {n} {show_order(blocks)}"
 
 
 CHARSET = " abcdefghij°µ"
@@ -168,7 +180,42 @@ def scores():
             yield f"word {word.text} {word.x0:.0f} {word.x1:.0f} {round(word.confidence * 1000)}"
 
 
+def write_models(folder):
+    """Two tiny models with random weights, whose results are nonsense of all kinds."""
+    import torch
+    from netra.graph import Graph, Net
+
+    torch.manual_seed(3)
+    g = Graph()
+    x = g.conv(0, 8, 3, stride=2, act="relu")
+    x = g.conv(g.depthwise(x, 5, stride=2, act="relu"), 8, act="relu")
+    g.conv(x, 3)
+    finder = Net(g, batch_norm=False)
+    g = Graph()
+    x = g.conv(0, 8, (4, 3), stride=(4, 2), pad=(0, 1), act="relu")
+    x = g.conv(x, 16, (8, 1), pad=(0, 0), act="relu")
+    x = g.depthwise(x, (1, 5), stride=(1, 2), act="relu")
+    g.conv(x, len(CHARSET) + 1)
+    reader = Net(g, batch_norm=False)
+    # Scales each output so that it varies on a page of noise as a trained model's does.
+    noise = torch.rand(1, 1, 160, 160)
+    core, height, score = (-1.0, 4.0), (0.0, 0.3), (0.0, 4.0)
+    wanted = ((finder, noise, [core, core, height]), (reader, noise[:, :, :32], [score] * 14))
+    with torch.no_grad():
+        for net, image, outputs in wanted:
+            last = net.convs[str(len(net.graph.nodes) - 1)]
+            found = net(image)[0].flatten(1)
+            for c, (mean, spread) in enumerate(outputs):
+                scale = spread / float(found[c].std())
+                last.weight[c] *= scale
+                last.bias[c] = mean - scale * (float(found[c].mean()) - float(last.bias[c]))
+    folder.mkdir(exist_ok=True)
+    finder.eval().export({"model": "finder"}).write(folder / "finder.ntr")
+    reader.eval().export({"model": "reader", "charset": CHARSET}).write(folder / "reader.ntr")
+
+
 if __name__ == "__main__":
+    write_models(Path(__file__).parent / "fixtures" / "models")
     lines = [line for part in (pages, maps, layouts, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
