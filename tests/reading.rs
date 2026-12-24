@@ -147,11 +147,18 @@ fn pages(out: &mut String) {
         let (turns, slope) = find_turn(&ink.levels[1], &mut skew);
         let _ = writeln!(out, "\ncontrast {} turns {} slope {}", ink.contrast(), turns, slope);
         for (turns, slope) in [(0, 0.0), (1, 0.0), (2, 0.03), (3, -0.05)] {
-            let frame = cutter.finder_input(&ink, dpi as f64, turns, slope, &mut plane);
-            let _ = write!(out, "finder {} {} ", plane.h, plane.w);
-            let _ = write!(out, "{:08x} ", crc_of_plane(&crc, &plane));
-            show_bits(out, &[frame.ox, frame.oy, frame.ux, frame.uy]);
-            out.push('\n');
+            for (name, is_whole) in [("finder", true), ("cropped", false)] {
+                let frame =
+                    cutter.finder_input(&ink, dpi as f64, turns, slope, is_whole, &mut plane);
+                let _ = write!(out, "{} {} {} ", name, plane.h, plane.w);
+                let _ = write!(out, "{:08x} ", crc_of_plane(&crc, &plane));
+                show_bits(out, &[frame.ox, frame.oy]);
+                if is_whole {
+                    out.push(' ');
+                    show_bits(out, &[frame.ux, frame.uy]);
+                }
+                out.push('\n');
+            }
         }
         for [x, y, ux, uy, length, height, bend] in PLACES {
             let (cx, cy) = (x * w as f64, y * h as f64);

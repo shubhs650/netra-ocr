@@ -83,6 +83,9 @@ def pages():
             image, frame = page.finder_input(turns, slope)
             sizes = f"{image.shape[0]} {image.shape[1]} {crc(image)}"
             yield f"finder {sizes} {bits(frame.ox, frame.oy, frame.ux, frame.uy)}"
+            image, frame = p.crop_to_ink(image, frame) or (np.zeros((0, 0), "f4"), frame)
+            sizes = f"{image.shape[0]} {image.shape[1]} {crc(image)}"
+            yield f"cropped {sizes} {bits(frame.ox, frame.oy)}"
         for x, y, ux, uy, length, height, bend in PLACES:
             crop = page.cut(Line(x * w, y * h, ux, uy, length, height, bend))
             yield f"crop {crop.shape[1]} {crc(crop)}"

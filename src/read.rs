@@ -180,8 +180,12 @@ fn read_whole(
 
     let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
     let least = page.width.max(page.height) as f64 * 1.2 / FINDER_LIMIT * 100.0;
-    let frame = work.cutter.finder_input(&work.ink, dpi.max(least), turns, slope, &mut work.plane);
+    let dpi = dpi.max(least);
+    let frame = work.cutter.finder_input(&work.ink, dpi, turns, slope, false, &mut work.plane);
     watch.lap(&mut work.nanos, 2);
+    if work.plane.h == 0 {
+        return;
+    }
     let Ok(maps) = models.finder.run(&work.plane, &mut work.finder) else { return };
     watch.lap(&mut work.nanos, 3);
     if maps.h == 0 || maps.w == 0 {

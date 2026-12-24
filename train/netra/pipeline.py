@@ -71,6 +71,27 @@ def find_turn(page: Page) -> tuple[int, int]:
 
 
 # ---------------------------------------------------------------------------------------------
+# Leaving out the page's margins
+
+TILE = 16  # a multiple of all of the finder's strides, so its maps stay the same
+LEAST_INK = 0.15
+LEAST_PIXELS = 3
+
+
+def crop_to_ink(image: np.ndarray, frame: Frame) -> tuple[np.ndarray, Frame] | None:
+    """The finder's image without its empty margins, but for one tile. None if it has no ink."""
+    h, w = image.shape[0] // TILE, image.shape[1] // TILE
+    is_ink = (image >= np.float32(LEAST_INK)).reshape(h, TILE, w, TILE).sum((1, 3)) >= LEAST_PIXELS
+    rows, cols = np.flatnonzero(is_ink.any(1)), np.flatnonzero(is_ink.any(0))
+    if rows.size == 0:
+        return None
+    y0, y1 = max(int(rows[0]) - 1, 0) * TILE, min(int(rows[-1]) + 2, h) * TILE
+    x0, x1 = max(int(cols[0]) - 1, 0) * TILE, min(int(cols[-1]) + 2, w) * TILE
+    ox, oy = frame.to_page(float(x0), float(y0))
+    return image[y0:y1, x0:x1], replace(frame, ox=ox, oy=oy)
+
+
+# ---------------------------------------------------------------------------------------------
 # From the finder's maps to line boxes
 
 CELL_W, CELL_H = 4, 2  # the finder's pixels for a cell of the core map
@@ -560,6 +581,10 @@ class Models:
         # A tenth of a degree isn't worth sampling the whole page at an angle.
         slope = 0.0 if abs(slope) < 2 else slope / SLOPE_UNITS
         image, frame = page.finder_input(turns, slope)
+        cropped = crop_to_ink(image, frame)
+        if cropped is None:
+            return [], frame
+        image, frame = cropped
         return find_lines(run(self.finder, image)), frame
 
     def read_line(self, page: Page, place: Line) -> tuple[list[Char], np.ndarray]:
