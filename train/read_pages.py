@@ -11,6 +11,7 @@ read, and of read lines where there is no true one, counts as errors too.
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,11 @@ def with_python(folder: str, grey: np.ndarray) -> list[tuple[float, float, str]]
     return [(line.place.cx, line.place.cy, line.text) for line in lines]
 
 
+def shorten(text: str) -> str:
+    """Nobody counts the dots between an entry and its page number."""
+    return re.sub(r"[ .·…]{5,}", " ... ", text).strip()
+
+
 def pairs(truth: list[dict], read: list[tuple[float, float, str]]) -> tuple[list, int]:
     """Pairs of true and read text, and how many read lines are in the reader's order."""
     parts: list[list[tuple[float, str]]] = [[] for _ in truth]
@@ -68,7 +74,7 @@ def pairs(truth: list[dict], read: list[tuple[float, float, str]]) -> tuple[list
             continue
         parts[best[1]].append((best[2], text))
         found.append(best[1])
-    joined = [(line["text"], " ".join(text for _, text in sorted(part)))
+    joined = [(shorten(line["text"]), shorten(" ".join(text for _, text in sorted(part))))
               for line, part in zip(truth, parts)]
     breaks = sum(b not in (a, a + 1) for a, b in zip(found, found[1:]))
     return joined + extra, breaks

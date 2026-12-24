@@ -6,6 +6,7 @@
 //! builds the same source as a check, since their outputs have to match bit for bit.
 
 pub mod act;
+pub mod beam;
 pub mod clean;
 pub mod conv;
 pub mod crc;
@@ -14,6 +15,7 @@ pub mod cut;
 pub mod dwconv;
 pub mod elementwise;
 pub mod gemm;
+pub mod language;
 pub mod lines;
 pub mod message;
 pub mod net;

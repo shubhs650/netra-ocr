@@ -3,6 +3,8 @@
 //! From the reader's scores to characters and words.
 //! `train/netra/pipeline.py` is the plain version.
 
+use crate::beam::Beam;
+use crate::language::{Classes, Language};
 use crate::tensor::{LANES, Plane, Tensor};
 use std::simd::cmp::SimdPartialEq;
 use std::simd::num::SimdFloat;
@@ -12,6 +14,8 @@ use std::simd::{StdFloat, f32x8, i32x8};
 const COLUMN: f32 = 4.0;
 /// A column of the crop with a pixel this dark holds ink.
 const INKED: f32 = 0.35;
+/// A line with a character below this confidence is read again with the language model.
+const DOUBTFUL: f32 = 0.7;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Char {
@@ -39,6 +43,7 @@ pub struct Decoder {
     pub words: Vec<Span>,
     scores: Vec<f32>,
     is_inked: Vec<bool>,
+    beam: Beam,
 }
 
 impl Decoder {
@@ -47,6 +52,7 @@ impl Decoder {
             + self.words.capacity() * size_of::<Span>()
             + self.scores.capacity() * size_of::<f32>()
             + self.is_inked.capacity()
+            + self.beam.bytes()
     }
 
     /// Takes the best class of each step, without repeats and blanks. Class 0 is the blank, and
@@ -87,6 +93,44 @@ impl Decoder {
                         x1: start + step,
                     }),
                 }
+            }
+        }
+    }
+
+    /// Reads the last line again with the language model's help, if a character is doubtful.
+    pub fn improve(
+        &mut self,
+        scores: &Tensor,
+        charset: &[char],
+        classes: &Classes,
+        language: &Language,
+    ) {
+        if self.chars.iter().all(|char| char.confidence >= DOUBTFUL) {
+            return;
+        }
+        self.beam.read(scores, classes, language);
+        let text = self.beam.text.iter().map(|&class| charset[class as usize - 1]);
+        if text.clone().eq(self.chars.iter().map(|char| char.char)) {
+            return;
+        }
+        self.chars.clear();
+        self.chars.extend(text.map(|char| Char { char, confidence: 0.0, x0: 0.0, x1: 0.0 }));
+        self.beam.align();
+        let count = charset.len() + 1;
+        let steps = scores.c / count;
+        let step = COLUMN / steps as f32;
+        for (i, char) in self.chars.iter_mut().enumerate() {
+            let (from, to) = self.beam.steps[i];
+            let class = self.beam.text[i] as usize;
+            (char.x0, char.x1) = (from as f32 * step, (to + 1) as f32 * step);
+            for t in from as usize..to as usize + 1 {
+                for (block, to) in self.scores.chunks_exact_mut(LANES).enumerate() {
+                    scores.run(0, block)[t / steps].copy_to_slice(to);
+                }
+                let scores = &self.scores[t % steps * count..(t % steps + 1) * count];
+                let (_, best) = largest(scores);
+                let share = exp(f32x8::splat(scores[class] - best)).to_array()[0];
+                char.confidence = char.confidence.max(share / sum_of_exps(scores, best));
             }
         }
     }

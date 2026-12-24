@@ -29,7 +29,7 @@ fn main() {
     };
     let start = Instant::now();
     let folder = &options.models;
-    let models = Models::load(&format!("{}/finder.ntr", folder), &format!("{}/reader.ntr", folder));
+    let models = Models::load(&folder);
     // Pages with a sound text layer need no models, so a missing one only fails the others.
     let read = |page: &GreyPage, work: &mut PageWork| match &models {
         Ok(models) => Ok(read_page(models, page, work)),

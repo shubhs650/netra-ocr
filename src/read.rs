@@ -5,11 +5,12 @@
 use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
 use crate::cut::{Cutter, FINDER_LIMIT, LINE_HEIGHT, Place};
+use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
 use crate::net::{Net, Workspace};
 use crate::order::{Box, order};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
-use crate::skew::{SLOPE_UNITS, Skew, find_turn};
+use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
 use crate::tensor::Plane;
 use crate::weights::{Error, File};
 use std::time::Instant;
@@ -19,19 +20,24 @@ const LARGEST_SIDE: usize = 16_000;
 const USUAL_DPI: usize = 200;
 /// Nobody can read text at less than this, so a page that claims it is wrong.
 const LEAST_DPI: usize = 50;
-/// Lines that tell whether the page is upside down.
+/// Lines that tell whether the page is turned right.
 const PROBES: usize = 6;
 /// The probes' length, in heights, if there is a choice.
 const PROBE_LENGTH: f64 = 15.0;
 /// Upright text reads with at least this mean confidence. Below it, the reader also tries the
-/// lines upside down.
+/// page upside down, and maybe after a quarter turn.
 const SURE: f32 = 0.9;
+/// Lines with less than this mean confidence are mostly specks, pictures or the page behind.
+const LEAST_CERTAIN: f32 = 0.6;
 
-/// Both models. All threads share them.
+/// All models. The threads share them.
 pub struct Models {
     finder: Net,
     reader: Net,
     charset: Vec<char>,
+    /// It helps with doubtful lines, if there is one.
+    language: Option<Language>,
+    classes: Classes,
 }
 
 fn check(holds: bool, message: &'static str) -> Result<(), Error> {
@@ -39,11 +45,19 @@ fn check(holds: bool, message: &'static str) -> Result<(), Error> {
 }
 
 impl Models {
-    pub fn load(finder: &str, reader: &str) -> Result<Models, Error> {
-        Models::new(&File::read(finder)?, &File::read(reader)?)
+    /// Loads `finder.ntr`, `reader.ntr` and, if it is there, `language.nlm`.
+    pub fn load(folder: &str) -> Result<Models, Error> {
+        let finder = File::read(&format!("{}/finder.ntr", folder))?;
+        let reader = File::read(&format!("{}/reader.ntr", folder))?;
+        let language = format!("{}/language.nlm", folder);
+        let language = match std::fs::metadata(&language) {
+            Ok(_) => Some(Language::read(&language)?),
+            Err(_) => None,
+        };
+        Models::new(&finder, &reader, language)
     }
 
-    pub fn new(finder: &File, reader: &File) -> Result<Models, Error> {
+    pub fn new(finder: &File, reader: &File, language: Option<Language>) -> Result<Models, Error> {
         let Some(charset) = reader.text("charset") else {
             return Err(Error("reader: the weights file has no charset"));
         };
@@ -53,7 +67,8 @@ impl Models {
         let classes = charset.len() + 1;
         let is_whole = reader.output_channels() % classes == 0;
         check(is_whole, "reader: its scores don't match its charset")?;
-        Ok(Models { finder, reader, charset })
+        let known = language.as_ref().map(|language| language.classes(&charset));
+        Ok(Models { finder, reader, charset, language, classes: known.unwrap_or_default() })
     }
 }
 
@@ -109,13 +124,27 @@ impl Watch {
 struct Reading {
     chars: Vec<Char>,
     words: Vec<Span>,
+    /// The sum of the characters' confidences before the language model's help, and how many.
+    certainty: f32,
+    count: usize,
 }
 
 impl Reading {
-    /// The sum of the characters' confidences.
-    fn confidence(&self) -> f32 {
-        self.chars.iter().map(|char| char.confidence).sum()
+    fn is_text(&self) -> bool {
+        !self.words.is_empty() && self.certainty >= LEAST_CERTAIN * self.count as f32
     }
+}
+
+/// The page's lines after one of the turns, of which only the probes are read.
+struct Attempt {
+    fits: Vec<Fit>,
+    places: Vec<Place>,
+    readings: Vec<Reading>,
+    /// Lines, of which the first are the probes.
+    sequence: Vec<usize>,
+    is_flipped: bool,
+    certainty: f32,
+    is_sure: bool,
 }
 
 /// Reads a page of any size. A page without pixels, or whose rows aren't all there, has no text.
@@ -173,26 +202,56 @@ fn read_whole(
     work.ink.read(page);
     watch.lap(&mut work.nanos, 0);
 
-    let (turns, slope) = find_turn(&work.ink.levels[1], &mut work.skew);
-    // A tenth of a degree isn't worth sampling the whole page at an angle.
-    let slope = if slope.abs() < 2 { 0.0 } else { slope as f64 / SLOPE_UNITS };
+    let (turn, other) = find_turn(&work.ink.levels[1], &mut work.skew);
     watch.lap(&mut work.nanos, 1);
-
     let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
     let least = page.width.max(page.height) as f64 * 1.2 / FINDER_LIMIT * 100.0;
     let dpi = dpi.max(least);
+    let mut attempt = try_turn(models, turn, dpi, work, &mut watch);
+    if let Some(other) = other.filter(|_| !attempt.is_sure) {
+        let second = try_turn(models, other, dpi, work, &mut watch);
+        if second.certainty > attempt.certainty {
+            attempt = second;
+        }
+    }
+
+    let Attempt { fits, places, mut readings, sequence, is_flipped, .. } = attempt;
+    for &i in sequence.iter().skip(PROBES) {
+        readings[i] = read_line(models, &places[i], work, &mut watch);
+    }
+    let kept: Vec<usize> = (0..fits.len()).filter(|&i| readings[i].is_text()).collect();
+    let boxes: Vec<Box> = kept.iter().map(|&i| upright_box(&fits[i], is_flipped)).collect();
+    let limits = [text.width as i32, text.height as i32];
+    for (number, block) in order(&boxes).iter().enumerate() {
+        for &k in block.iter().flatten() {
+            let i = kept[k];
+            text.lines.push(line(&readings[i], &places[i], number, times, limits));
+        }
+    }
+    watch.lap(&mut work.nanos, 8);
+}
+
+/// Finds the page's lines after a turn, and reads a few of them, also upside down if need be.
+fn try_turn(
+    models: &Models,
+    (turns, slope): Turn,
+    dpi: f64,
+    work: &mut PageWork,
+    watch: &mut Watch,
+) -> Attempt {
+    // A tenth of a degree isn't worth sampling the whole page at an angle.
+    let slope = if slope.abs() < 2 { 0.0 } else { slope as f64 / SLOPE_UNITS };
     let frame = work.cutter.finder_input(&work.ink, dpi, turns, slope, false, &mut work.plane);
     watch.lap(&mut work.nanos, 2);
-    if work.plane.h == 0 {
-        return;
+    let mut fits = Vec::new();
+    if work.plane.h > 0 {
+        let maps = models.finder.run(&work.plane, &mut work.finder);
+        watch.lap(&mut work.nanos, 3);
+        if let Some(maps) = maps.ok().filter(|maps| maps.h > 0 && maps.w > 0) {
+            work.lines.find(maps);
+            fits.extend_from_slice(&work.lines.found);
+        }
     }
-    let Ok(maps) = models.finder.run(&work.plane, &mut work.finder) else { return };
-    watch.lap(&mut work.nanos, 3);
-    if maps.h == 0 || maps.w == 0 {
-        return;
-    }
-    work.lines.find(maps);
-    let fits = std::mem::take(&mut work.lines.found);
     let mut places: Vec<Place> = fits.iter().map(|fit| fit.on_page(&frame)).collect();
     watch.lap(&mut work.nanos, 4);
 
@@ -202,31 +261,39 @@ fn read_whole(
     sequence.sort_by(|&a, &b| far(a).total_cmp(&far(b)).then(a.cmp(&b)));
     let probes = PROBES.min(fits.len());
     sequence[probes..].sort_unstable();
-    let mut readings: Vec<Reading> = Vec::new();
-    readings.resize_with(fits.len(), Reading::default);
+    let mut read = Vec::with_capacity(probes);
     for &i in &sequence[..probes] {
-        readings[i] = read_line(models, &places[i], work, &mut watch);
+        read.push(read_line(models, &places[i], work, watch));
     }
-    let is_flipped = probes > 0
-        && is_upside_down(models, &sequence[..probes], &places, &mut readings, work, &mut watch);
-    if is_flipped {
-        places.iter_mut().for_each(turn_over);
-    }
-    for &i in &sequence[probes..] {
-        readings[i] = read_line(models, &places[i], work, &mut watch);
-    }
-
-    let kept: Vec<usize> = (0..fits.len()).filter(|&i| !readings[i].words.is_empty()).collect();
-    let boxes: Vec<Box> = kept.iter().map(|&i| upright_box(&fits[i], is_flipped)).collect();
-    let limits = [text.width as i32, text.height as i32];
-    for (number, block) in order(&boxes).iter().enumerate() {
-        for &k in block.iter().flatten() {
-            let i = kept[k];
-            text.lines.push(line(&readings[i], &places[i], number, times, limits));
+    let (mut certainty, mut mean) = sum_up(&read);
+    let mut is_flipped = false;
+    if probes > 0 && mean < SURE {
+        let mut turned = Vec::with_capacity(probes);
+        for &i in &sequence[..probes] {
+            let mut place = places[i];
+            turn_over(&mut place);
+            turned.push(read_line(models, &place, work, watch));
+        }
+        let (other_certainty, other_mean) = sum_up(&turned);
+        if other_mean > mean {
+            (certainty, mean, read, is_flipped) = (other_certainty, other_mean, turned, true);
+            places.iter_mut().for_each(turn_over);
         }
     }
-    work.lines.found = fits;
-    watch.lap(&mut work.nanos, 8);
+    let mut readings: Vec<Reading> = Vec::new();
+    readings.resize_with(fits.len(), Reading::default);
+    for (&i, reading) in sequence.iter().zip(read) {
+        readings[i] = reading;
+    }
+    let is_sure = mean >= SURE;
+    Attempt { fits, places, readings, sequence, is_flipped, certainty, is_sure }
+}
+
+/// The sum of the characters' confidences, and their mean.
+fn sum_up(readings: &[Reading]) -> (f32, f32) {
+    let sum: f32 = readings.iter().map(|reading| reading.certainty).sum();
+    let count: usize = readings.iter().map(|reading| reading.count).sum();
+    (sum, if count == 0 { 0.0 } else { sum / count as f32 })
 }
 
 fn read_line(models: &Models, place: &Place, work: &mut PageWork, watch: &mut Watch) -> Reading {
@@ -235,47 +302,18 @@ fn read_line(models: &Models, place: &Place, work: &mut PageWork, watch: &mut Wa
     let scores = models.reader.run(&work.plane, &mut work.reader);
     watch.lap(&mut work.nanos, 6);
     let Ok(scores) = scores else { return Reading::default() };
-    work.decoder.decode(scores, &models.charset);
-    work.decoder.split_words(&work.plane);
-    let reading = Reading { chars: work.decoder.chars.clone(), words: work.decoder.words.clone() };
+    let decoder = &mut work.decoder;
+    decoder.decode(scores, &models.charset);
+    let certainty = decoder.chars.iter().map(|char| char.confidence).sum();
+    let count = decoder.chars.len();
+    if let Some(language) = &models.language {
+        decoder.improve(scores, &models.charset, &models.classes, language);
+    }
+    decoder.split_words(&work.plane);
+    let (chars, words) = (decoder.chars.clone(), decoder.words.clone());
+    let reading = Reading { chars, words, certainty, count };
     watch.lap(&mut work.nanos, 7);
     reading
-}
-
-/// Whether the probes read better upside down. If so, their new readings replace the old ones.
-fn is_upside_down(
-    models: &Models,
-    probes: &[usize],
-    places: &[Place],
-    readings: &mut [Reading],
-    work: &mut PageWork,
-    watch: &mut Watch,
-) -> bool {
-    let mean = |readings: &mut dyn Iterator<Item = &Reading>| {
-        let (mut sum, mut count) = (0.0, 0);
-        for reading in readings {
-            sum += reading.confidence();
-            count += reading.chars.len();
-        }
-        if count == 0 { 0.0 } else { sum / count as f32 }
-    };
-    let upright = mean(&mut probes.iter().map(|&i| &readings[i]));
-    if upright >= SURE {
-        return false;
-    }
-    let mut turned = Vec::with_capacity(probes.len());
-    for &i in probes {
-        let mut place = places[i];
-        turn_over(&mut place);
-        turned.push(read_line(models, &place, work, watch));
-    }
-    if mean(&mut turned.iter()) <= upright {
-        return false;
-    }
-    for (&i, reading) in probes.iter().zip(turned) {
-        readings[i] = reading;
-    }
-    true
 }
 
 fn turn_over(place: &mut Place) {
