@@ -59,15 +59,17 @@ enum Layer {
     GlobalMean,
 }
 
+/// One layer, or several that run as one: see `join`.
 struct Step {
     layer: Layer,
     act: Act,
     /// For an upsampling layer, `kh` and `kw` are its factors.
     window: Window,
+    /// Multiply-adds for each pixel of the result.
+    cost: usize,
     /// Values: 0 is the network's input, and `i + 1` is what step `i` returns.
     in0: usize,
     in1: Option<usize>,
-    cin: usize,
     cout: usize,
     /// Which of the workspace's images holds the result.
     slot: usize,
@@ -129,6 +131,7 @@ impl Net {
             let step = step(file, node, i, &steps)?;
             steps.push(step);
         }
+        let mut steps = join(steps);
         let slots = plan(&mut steps);
         Ok(Net { steps, slots })
     }
@@ -159,6 +162,8 @@ impl Net {
                     let Some(shape) = step.window.output(a.0, a.1) else {
                         return Err(Error("net: the image is smaller than a layer's window"));
                     };
+                    let fits = b.is_none() || b == Some(shape);
+                    check(fits, "net: a layer joins images of different sizes")?;
                     shape
                 }
                 Layer::Add | Layer::Concat => {
@@ -192,24 +197,22 @@ impl Net {
         let mut shapes = Vec::new();
         self.shapes(h, w, &mut shapes)?;
         let mut costs = Vec::new();
-        for (i, step) in self.steps.iter().enumerate() {
-            let (h, w) = shapes[i + 1];
-            let taps = step.window.kh * step.window.kw;
-            let each = match step.layer {
-                Layer::Stem(_) | Layer::Conv(_) => taps * step.cin * step.cout,
-                Layer::Depthwise(_) => taps * step.cout,
-                _ => 0,
-            };
-            costs.push((each * h * w) as u64);
+        for (step, &(h, w)) in self.steps.iter().zip(&shapes[1..]) {
+            costs.push((step.cost * h * w) as u64);
         }
         Ok(costs)
     }
 
     pub fn step_name(&self, i: usize) -> &'static str {
-        match self.steps[i].layer {
+        match &self.steps[i].layer {
             Layer::Stem(_) => "stem",
-            Layer::Conv(_) if self.steps[i].window.is_one_by_one() => "pointwise",
-            Layer::Conv(_) => "conv",
+            Layer::Conv(conv) => match conv.has_joined() {
+                (true, true) => "depthwise, pointwise, add",
+                (true, false) => "depthwise, pointwise",
+                (false, true) => "conv, add",
+                (false, false) if self.steps[i].window.is_one_by_one() => "pointwise",
+                (false, false) => "conv",
+            },
             Layer::Depthwise(_) => "depthwise",
             Layer::Add => "add",
             Layer::Mul => "mul",
@@ -307,7 +310,7 @@ impl Net {
             return (done[i] + STRIP).min(h);
         }
         let is_ready =
-            |value: usize, y: usize| step.reads(y, shapes[value].0).end <= done[value - 1];
+            |value: usize, y: usize| step.reads(value, y, shapes[value].0).end <= done[value - 1];
         let mut y = done[i];
         while y < h && is_ready(step.in0, y) && step.in1.is_none_or(|value| is_ready(value, y)) {
             y += 1;
@@ -331,7 +334,7 @@ impl Net {
                 let mut oldest = if i + 1 == count { 0 } else { done[i] };
                 for &reader in &self.steps[i].readers {
                     if done[reader] < shapes[reader + 1].0 {
-                        let reads = self.steps[reader].reads(done[reader], shapes[i + 1].0);
+                        let reads = self.steps[reader].reads(i + 1, done[reader], shapes[i + 1].0);
                         oldest = oldest.min(reads.start);
                     }
                 }
@@ -370,14 +373,21 @@ impl Net {
 }
 
 impl Step {
-    /// The rows of an input of `h` rows that row `y` of the result needs. A later row never needs
-    /// an earlier row than this one does.
-    fn reads(&self, y: usize, h: usize) -> Range<usize> {
+    /// The rows of `value`, which has `h` rows, that row `y` of the result needs. A later row never
+    /// needs an earlier row than this one does.
+    fn reads(&self, value: usize, y: usize, h: usize) -> Range<usize> {
         let w = &self.window;
         match self.layer {
             Layer::Stem(_) | Layer::Conv(_) | Layer::Depthwise(_) | Layer::Pool { .. } => {
                 let end = (y * w.sh + w.kh).saturating_sub(w.top).min(h);
-                (y * w.sh).saturating_sub(w.top).min(end)..end
+                let window = (y * w.sh).saturating_sub(w.top).min(end)..end;
+                // The image that a conv adds to its result has the result's rows.
+                let row = y.min(h - 1)..(y + 1).min(h);
+                match (self.in0 == value, self.in1 == Some(value)) {
+                    (true, true) => window.start.min(row.start)..window.end.max(row.end),
+                    (false, true) => row,
+                    _ => window,
+                }
             }
             Layer::Nearest => y / w.kh..y / w.kh + 1,
             Layer::Bilinear => {
@@ -403,7 +413,7 @@ impl Step {
         match &self.layer {
             // `Net::make` runs this one, since its input isn't a tensor.
             Layer::Stem(_) => {}
-            Layer::Conv(conv) => conv.run(a, act, rows, out, scratch),
+            Layer::Conv(conv) => conv.run(a, b, act, rows, out, scratch),
             Layer::Depthwise(conv) => conv.run(a, act, rows, out, scratch),
             Layer::Add => elementwise::add(a, b, act, rows, out),
             Layer::Mul => elementwise::mul(a, b, act, rows, out),
@@ -527,18 +537,79 @@ fn step(file: &File, node: &Node, i: usize, before: &[Step]) -> Result<Step, Err
         }
         _ => return Err(Error("net: unknown layer")),
     };
+    let taps = window.kh * window.kw;
+    let cost = match layer {
+        Layer::Stem(_) | Layer::Conv(_) => taps * cin * cout,
+        Layer::Depthwise(_) => taps * cout,
+        _ => 0,
+    };
     Ok(Step {
         layer,
         act,
         window,
+        cost,
         in0: node.in0 as usize,
         in1: if takes_two { Some(node.in1 as usize) } else { None },
-        cin,
         cout,
         slot: 0,
         margin: 0,
         readers: Vec::new(),
     })
+}
+
+/// Joins steps whose result only one other step reads, where a `Conv` can do both. That is a
+/// depthwise layer before a 1x1 convolution, and an addition after any convolution with 8-bit
+/// weights. The joined step has the place of its last layer, so all its inputs come before it.
+fn join(steps: Vec<Step>) -> Vec<Step> {
+    let count = steps.len();
+    let mut uses = vec![0; count + 1];
+    for step in &steps {
+        uses[step.in0] += 1;
+        if let Some(value) = step.in1 {
+            uses[value] += 1;
+        }
+    }
+    // A step that a later one has joined leaves a gap.
+    let mut joined: Vec<Option<Step>> = Vec::with_capacity(count);
+    for mut step in steps {
+        let from = step.in0;
+        if let Layer::Conv(conv) = &mut step.layer
+            && step.window.is_one_by_one()
+            && uses[from] == 1
+            && let Some(before) =
+                joined[from - 1].take_if(|step| matches!(step.layer, Layer::Depthwise(_)))
+            && let Layer::Depthwise(layer) = before.layer
+        {
+            conv.join_input(layer, before.act);
+            (step.in0, step.window) = (before.in0, before.window);
+            step.cost += before.cost;
+        }
+        if let (Layer::Add, Some(second)) = (&step.layer, step.in1) {
+            // The conv that comes last, so that the other image is there when it runs.
+            let (other, last) = (step.in0.min(second), step.in0.max(second));
+            let after = step.act;
+            if uses[last] == 1
+                && let Some(sum) = joined[last - 1].take_if(|s| match &mut s.layer {
+                    Layer::Conv(conv) => conv.join_sum(after),
+                    _ => false,
+                })
+            {
+                step = Step { in1: Some(other), ..sum };
+            }
+        }
+        joined.push(Some(step));
+    }
+
+    let mut values = vec![0; count + 1];
+    let mut steps: Vec<Step> = Vec::with_capacity(count);
+    for (i, step) in joined.into_iter().enumerate() {
+        let Some(mut step) = step else { continue };
+        step.in0 = values[step.in0];
+        step.in1 = step.in1.map(|value| values[value]);
+        steps.push(step);
+        values[i + 1] = steps.len();
+    }
+    steps
 }
 
 /// Gives each step the margins that its readers need, and a slot that no live value is in.
@@ -552,11 +623,13 @@ fn plan(steps: &mut [Step]) -> usize {
         let reads_margin = matches!(steps[i].layer, Layer::Conv(_) | Layer::Depthwise(_));
         let margin = if reads_margin { steps[i].window.margin() } else { 0 };
         let (in0, in1) = (steps[i].in0, steps[i].in1);
-        for value in [Some(in0), in1] {
+        if in0 > 0 {
+            steps[in0 - 1].margin = steps[in0 - 1].margin.max(margin);
+        }
+        for value in [Some(in0), in1.filter(|&value| value != in0)] {
             let Some(value) = value else { continue };
             last_use[value] = last_use[value].max(i);
             if value > 0 {
-                steps[value - 1].margin = steps[value - 1].margin.max(margin);
                 steps[value - 1].readers.push(i);
             }
         }

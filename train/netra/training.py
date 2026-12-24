@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import json
 import math
+import os
 import queue
 import threading
 import time
@@ -14,6 +15,9 @@ import torch
 
 from .graph import Net
 from .paths import RUNS
+
+# Batches come in many widths, and oneDNN would build its kernels again for most of them.
+os.environ.setdefault("ONEDNN_PRIMITIVE_CACHE_CAPACITY", "20000")
 
 
 def ahead(batches, n=8):

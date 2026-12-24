@@ -41,7 +41,19 @@ let scores = net.run(&image, &mut work)?;
   rows that a later layer still needs, in a ring, so the data stays in the second-level cache.
 - A global mean needs its whole input, so a model with one can't save much by strips.
 - `net.run` returns an `Err` for an image that doesn't fit the model. It doesn't panic.
-- Set `work.is_timed` to collect the time of each layer. `bench/network.rs` prints it.
+- Set `work.is_timed` to collect the time of each layer. `bench/network.rs` prints it, with joined
+  layers in one line.
+
+## Joined layers
+
+`join` in `net.rs` makes one step of a depthwise layer, the 1x1 convolution that takes its result, and
+the addition after that, if nothing else needs the images between them. The step then works on one
+tile of pixels at a time: `conv.rs` asks `dwconv.rs` for the tile, `quant.rs` turns it into bytes
+and multiplies, and the other image is added as the sums are stored. The images between the layers
+never reach memory. An addition is joined only to a convolution with 8-bit weights.
+
+A ReLU just before 8-bit inputs is left out, because turning a negative number into an unsigned byte
+gives 0 anyway.
 
 ## Layout of a tensor
 
@@ -126,6 +138,15 @@ Things in Rattle that differ from `rustc` and have cost us time:
 - `cast()` between vectors of floats and integers goes lane by lane. A plain loop over a slice, with
   `as`, becomes vector instructions, but only if the loop is over the whole slice. The bits of a
   vector of floats are free as `from_array(x.to_array().map(|x| x.to_bits()))`.
+- A loop with constant bounds is unrolled up to some size. In `stem.rs`, 9 taps of 10 pixels are, and
+  9 of 12 were not. So the kernels for the usual windows take the window as `const` parameters.
+- 16 vector registers have to hold the sums, the weights, the input, and also the zero of a ReLU.
+  With one too many, a sum goes through memory, which can cost a third of the speed. Count the uses
+  of `rsp` in the output of `objdump`.
+- `w.mul_add(x[i], sum)` loads `x[i]` as it multiplies, and `x[i].mul_add(w, sum)` takes one more
+  instruction.
+- If an unrolled loop reads the same input for two taps, the compiler keeps it in a register that
+  the sums need. A slice for each tap, as in `stem.rs`, avoids that.
 - `simd_swizzle!` of one vector is one or a few instructions. With two vectors it may go lane by lane.
 - `chunks_exact` divides, which counts in a function that runs for a few hundred cycles.
 - `rattle build` says "is simplified only in part" when it gives up on optimizing a large

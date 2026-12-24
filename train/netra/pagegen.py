@@ -96,8 +96,27 @@ class PageMaker:
             row.append((word, w))
         return rows + ([row] if row else []), space
 
-    def paragraph(self, x, y, width, bottom, style, pitch, align, text=None, indent=0.0):
-        rows, space = self.wrap(text or self.text.paragraph(), style, width, indent)
+    def paragraph(self, x, y, width, bottom, style, pitch, align, text=None, indent=0.0, initial=False):
+        text = text or self.text.paragraph()
+        if initial and len(text) > 200 and text[0].isalpha() and y + 5 * pitch < bottom:
+            # The first letter is two or three rows high, and those rows start after it.
+            deep = self.rng.choice((2, 2, 3))
+            big = Style(style.font if self.rng.random() < 0.5 else self.fonts.pick(self.rng, {"Serif": 70, "Display": 30}), style.size)
+            face = big.font.at(100, 0)
+            high = -face.getbbox(text[0], anchor="ls")[1] / 100
+            if text[0] in big.font.chars and high > 0.3:
+                capital = -style.font.at(100, 0).getbbox("H", anchor="ls")[1] / 100 * style.size
+                big.size = ((deep - 1) * pitch + capital) / high
+                end = self.put(x, y + style.top + (deep - 1) * pitch, text[0], big)
+                inset = end - x + 0.25 * style.size
+                rows, _ = self.wrap(text[1:].lstrip(), style, width - inset)
+                for row in rows[:deep]:
+                    y = self.paragraph(x + inset, y, width - inset, bottom, style, pitch, "left", " ".join(w for w, _ in row))
+                text = " ".join(w for row in rows[deep:] for w, _ in row)
+                if not text:
+                    return y
+                indent = 0.0
+        rows, space = self.wrap(text, style, width, indent)
         for i, row in enumerate(rows):
             if y + style.height > bottom:
                 return y
@@ -303,7 +322,8 @@ class PageMaker:
             kind = r.choices(list(mix), mix.values())[0]
             start = y
             if kind == "text":
-                y = self.paragraph(x, y, width, bottom, body, pitch, align, indent=indent) + after
+                initial = r.random() < 0.06
+                y = self.paragraph(x, y, width, bottom, body, pitch, align, indent=indent, initial=initial) + after
             elif kind == "heading":
                 y = self.heading(x, y, width, bottom, body)
             elif kind == "list":
@@ -416,5 +436,8 @@ class PageMaker:
         for x0, y0, x1, y1 in ignore:
             q = np.array([[x0, y0, 1], [x1, y0, 1], [x1, y1, 1], [x0, y1, 1]], np.float64)
             corners.append(q @ turn.T)
-        grey = damage(ink, r, random_level(r) * 0.9 if level is None else level)
+        if level is None:  # small print can't lose as much before nobody can read it
+            usual = float(np.median([line.height for line in lines])) if lines else 24.0
+            level = random_level(r) * 0.9 * min(1.0, usual / 24)
+        grey = damage(ink, r, level)
         return MadePage(grey, lines, texts, corners)

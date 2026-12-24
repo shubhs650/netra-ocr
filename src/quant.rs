@@ -23,7 +23,6 @@ use crate::tensor::{LANES, V, blocks, zero};
 use int8::wide::{OUTPUTS, Panel};
 #[cfg(all(feature = "int8", not(feature = "wide")))]
 use int8::{OUTPUTS, Panel};
-use std::ops::Range;
 use std::simd::num::SimdFloat;
 use std::simd::{Simd, StdFloat, ToBytes, simd_swizzle, u32x8};
 
@@ -64,8 +63,8 @@ pub struct Quantized {
 }
 
 impl Quantized {
-    /// `weight(o, i)` is what output `o` takes of input `i`. It gives `None` if one is too large, or
-    /// if there are too many inputs.
+    /// `weight(o, i)` is what output `o` takes of input `i`. It gives `None` if one is too large,
+    /// or if there are too many inputs.
     pub fn new(
         k: usize,
         cout: usize,
@@ -106,51 +105,125 @@ impl Quantized {
         self.steps.len()
     }
 
-    /// Multiplies `n` rows and stores them in `out`.
-    pub fn run(&self, x: Runs, n: usize, act: Act, out: &mut RunsMut, inputs: &mut Vec<Number>) {
-        assert!(
-            x.data.len() >= self.steps.len() * x.stride && x.first + n <= x.stride,
-            "quant: input"
-        );
-        assert!(out.data.len() == self.nbo * out.stride, "quant: output");
-        let mut first = 0;
-        while first < n {
-            let len = self.tile.min(n - first);
-            // The kernel always takes 6 rows. Sums of those past the last are not used.
-            let rows = len.next_multiple_of(ROWS);
-            self.quantize(x, first, len, rows, inputs);
-            let place = out.first + first..out.first + first + len;
-            for (panel, runs) in self.panels.iter().zip(out.data.chunks_mut(VECTORS * out.stride)) {
-                panel.run(inputs, rows * LANES, act, runs, out.stride, place.clone());
-            }
-            first += len;
+    /// Whether a negative input has the same number as 0.
+    pub fn drops_negatives(&self) -> bool {
+        self.steps.iter().all(|step| step.to_array().iter().all(|&step| step >= 0.0))
+    }
+
+    /// Turns block `b` of the inputs of one tile into numbers. `x` has a vector for each row.
+    pub fn quantize(&self, b: usize, x: &[V], inputs: &mut Vec<Number>) {
+        let run = stride(x.len());
+        if inputs.len() < run * self.steps.len() {
+            inputs.resize(run * self.steps.len(), 0);
+        }
+        let (step, inputs) = (self.steps[b], &mut inputs[b * run..][..x.len() * LANES]);
+        for (out, x) in inputs.as_chunks_mut().0.iter_mut().zip(x.as_chunks().0) {
+            store_numbers(out, x, step);
+        }
+        if x.len() % 4 == 0 {
+            return;
+        }
+        // The last four again, which is faster than fewer.
+        if let (Some(out), Some(x)) = (inputs.last_chunk_mut(), x.last_chunk()) {
+            store_numbers(out, x, step);
+        } else {
+            let mut last = [V::splat(0.0); 4];
+            last[..x.len()].copy_from_slice(x);
+            let mut numbers = [0; 4 * LANES];
+            store_numbers(&mut numbers, &last, step);
+            inputs.copy_from_slice(&numbers[..x.len() * LANES]);
         }
     }
 
-    /// Fills `inputs` with the numbers of `len` rows, as if they were `rows`.
-    fn quantize(&self, x: Runs, first: usize, len: usize, rows: usize, inputs: &mut Vec<Number>) {
-        let count = rows * self.steps.len() * LANES;
-        if inputs.len() < count {
-            inputs.resize(count, 0);
-        }
-        for (b, &step) in self.steps.iter().enumerate() {
-            let start = b * x.stride + x.first + first;
-            let x = &x.data[start..start + len];
-            let inputs = &mut inputs[b * rows * LANES..][..len * LANES];
-            let (fours, rest) = x.as_chunks::<4>();
-            let (outs, out) = inputs.as_chunks_mut::<{ 4 * LANES }>();
-            for (out, x) in outs.iter_mut().zip(fours) {
-                store_numbers(out, x, step);
+    /// Multiplies the `n` rows of one tile, and adds `other` if there is one.
+    pub fn run(
+        &self,
+        inputs: &[Number],
+        n: usize,
+        act: Act,
+        other: Option<Addend>,
+        out: &mut RunsMut,
+    ) {
+        assert!(out.data.len() == self.nbo * out.stride, "quant: output");
+        let tile = Tile { inputs, n };
+        // Each kind of result has a loop of its own.
+        let Some(other) = other else {
+            match act {
+                Act::None => self.tile(tile, None, out, |x, _| x),
+                Act::Relu => self.tile(tile, None, out, |x, _| Act::Relu.apply(x)),
+                _ => self.tile(tile, None, out, |x, _| act.apply(x)),
             }
-            if !rest.is_empty() {
-                let mut last = [V::splat(0.0); 4];
-                last[..rest.len()].copy_from_slice(rest);
-                let mut numbers = [0; 4 * LANES];
-                store_numbers(&mut numbers, &last, step);
-                out.copy_from_slice(&numbers[..rest.len() * LANES]);
+            return;
+        };
+        let (image, after) = (Some(other.image), other.act);
+        match (act, after) {
+            (Act::Relu, Act::None) => self.tile(tile, image, out, |x, y| Act::Relu.apply(x) + y),
+            (Act::None, Act::Relu) => self.tile(tile, image, out, |x, y| Act::Relu.apply(x + y)),
+            _ => self.tile(tile, image, out, |x, y| after.apply(act.apply(x) + y)),
+        }
+    }
+
+    #[inline(always)]
+    fn tile(&self, tile: Tile, other: Option<Runs>, out: &mut RunsMut, finish: impl Fn(V, V) -> V) {
+        let (mut sums, mut floats) = (Sums([0; SUMS]), [0.0; SUMS]);
+        let (stride, none) = (stride(tile.n), [V::splat(0.0); ROWS]);
+        for (p, panel) in self.panels.iter().enumerate() {
+            let runs = p * VECTORS..self.nbo.min((p + 1) * VECTORS);
+            let mut first = 0;
+            while first < tile.n {
+                panel.kernel.multiply(&tile.inputs[first * LANES..], stride, &mut sums.0);
+                // As one loop over all of them, this becomes vector instructions.
+                for (float, &sum) in floats.iter_mut().zip(&sums.0) {
+                    *float = sum as f32;
+                }
+                let rows: &[[[f32; LANES]; VECTORS]; ROWS] =
+                    floats.as_chunks().0.as_chunks().0.try_into().unwrap();
+                let len = (tile.n - first).min(ROWS);
+                for (k, run) in runs.clone().enumerate() {
+                    let (scale, bias) = (panel.scale[k], panel.bias[k]);
+                    let value = |r: usize| V::from_array(rows[r][k]).mul_add(scale, bias);
+                    let to = &mut out.data[run * out.stride + out.first + first..][..len];
+                    let from = match other {
+                        Some(x) => &x.data[run * x.stride + x.first + first..][..len],
+                        None => &none[..len],
+                    };
+                    let whole = (to.as_mut_array::<ROWS>(), from.as_array::<ROWS>());
+                    if let (Some(to), Some(from)) = whole {
+                        let mut r = 0;
+                        while r < ROWS {
+                            to[r] = finish(value(r), from[r]);
+                            r += 1;
+                        }
+                    } else {
+                        for r in 0..len {
+                            to[r] = finish(value(r), from[r]);
+                        }
+                    }
+                }
+                first += ROWS;
             }
         }
     }
+}
+
+/// The inputs of a tile with `n` rows.
+#[derive(Clone, Copy)]
+struct Tile<'a> {
+    inputs: &'a [Number],
+    n: usize,
+}
+
+/// An image that is added to a result, and the activation of the sum.
+#[derive(Clone, Copy)]
+pub struct Addend<'a> {
+    pub image: Runs<'a>,
+    pub act: Act,
+}
+
+/// Numbers in one block of a tile with `n` rows. The kernel always takes 6 rows, so there is room
+/// for that many. Sums of rows past the last are not used.
+fn stride(n: usize) -> usize {
+    n.next_multiple_of(ROWS) * LANES
 }
 
 /// The numbers of 4 rows and 8 channels.
@@ -180,40 +253,4 @@ fn number(x: V, step: V) -> u32x8 {
     let zero = V::splat(ZERO);
     let x = x.mul_add(step, zero).simd_max(zero).simd_min(V::splat(MOST));
     Simd::from_array(x.to_array().map(|x| x.to_bits()))
-}
-
-impl Outputs {
-    /// Multiplies the rows of one tile. `out` has a run of `out_stride` vectors for each 8 outputs,
-    /// and the rows go to the `place` in each run. The last panel may have fewer runs.
-    fn run(
-        &self,
-        inputs: &[Number],
-        stride: usize,
-        act: Act,
-        out: &mut [V],
-        out_stride: usize,
-        place: Range<usize>,
-    ) {
-        let (mut sums, mut floats) = (Sums([0; SUMS]), [0.0; SUMS]);
-        for (i, first) in place.clone().step_by(ROWS).enumerate() {
-            self.kernel.multiply(&inputs[i * ROWS * LANES..], stride, &mut sums.0);
-            // As one loop over all of them, this becomes vector instructions.
-            for (float, &sum) in floats.iter_mut().zip(&sums.0) {
-                *float = sum as f32;
-            }
-            let rows = first..place.end.min(first + ROWS);
-            for (k, run) in out.chunks_mut(out_stride).enumerate() {
-                store(&floats, k, self, act, &mut run[rows.clone()]);
-            }
-        }
-    }
-}
-
-/// Turns sums into outputs. `k` says which 8 of a row's.
-#[inline(always)]
-fn store(sums: &[f32; SUMS], k: usize, panel: &Outputs, act: Act, out: &mut [V]) {
-    let (scale, bias) = (panel.scale[k], panel.bias[k]);
-    let rows: &[[[f32; LANES]; VECTORS]; ROWS] =
-        sums.as_chunks().0.as_chunks().0.try_into().unwrap();
-    act.fill(out, |i| V::from_array(rows[i][k]).mul_add(scale, bias));
 }
