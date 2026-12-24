@@ -249,3 +249,11 @@ python tests/make_structure.py                        # the new trees need a new
 
 If a PDF has its own text, the page source sends that and the page's picture. The engine finds the
 lines in the picture as always, but doesn't read them. It puts the PDF's words in their places.
+
+## Quality of a page
+
+`src/quality.rs` turns each word's confidence into how often words like it are right, and a page's
+quality is the mean of that. A table of 12 numbers is enough, because words with the same confidence
+are right about equally often on clean and on badly damaged pages. `train/fit_quality.py` finds the numbers on
+documents that no model was trained on, and checks them on others: over 235 pages, quality and the true
+share of right words have a correlation of 0.97 and differ by 0.028 on average.

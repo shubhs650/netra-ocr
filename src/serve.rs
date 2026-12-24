@@ -12,6 +12,7 @@ use crate::jpeg::Decoder;
 use crate::message::{MAX_PAGES, Message, receive};
 use crate::output::{Finished, Made, Output, Progress, Source};
 use crate::page::{GreyPage, PageText};
+use crate::quality::{Sheet, quality};
 use crate::queue::Queue;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -77,6 +78,7 @@ pub struct Totals {
     pub failed: usize,
     /// The first page in the output that failed: its place in the document, from 0, and why.
     pub first_failed: Option<(usize, String)>,
+    pub sheets: Vec<Sheet>,
 }
 
 /// Why `serve` stopped before the last page.
@@ -143,6 +145,15 @@ impl<W: Write> Sink<'_, W> {
     fn count(&mut self, turn: usize, finished: &Finished, is_read: bool) {
         self.totals.pages += 1;
         self.totals.read += is_read as usize;
+        let text = finished.result.as_ref().ok().map(|(page, _)| page);
+        self.totals.sheets.push(Sheet {
+            turn,
+            page: finished.page,
+            is_read,
+            words: text.map_or(0, |page| page.lines.iter().map(|line| line.words.len()).sum()),
+            quality: text.filter(|_| is_read).and_then(quality),
+            error: finished.result.as_ref().err().cloned(),
+        });
         if let Err(reason) = &finished.result {
             self.totals.failed += 1;
             if self.totals.failed == 1 || turn < self.failed_turn {

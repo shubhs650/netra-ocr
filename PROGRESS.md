@@ -66,8 +66,12 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    trees find them (`src/structure.rs`, `src/tables.rs`), and `--format markdown`, `html`, `word` and
    `json` write them. [docs/MODEL_CARD.md](docs/MODEL_CARD.md) has the results: 95% of the lines in
    papers are right, and 43% of the tables have no mistake.
-3. **Next:** train again with documents that `train/make_documents.py` prints, because headings get
-   lost on pages with three narrow columns. Then folders with many files, and a score for each page.
+3. **A quality for each page, and whole folders.** `ocr FOLDER --output OTHER` reads all PDFs in it, goes
+   on after a stop, and lists all pages with their quality in `report.csv`. Quality and the true share of
+   right words have a correlation of 0.97 (`src/quality.rs`, `tests/folders.py`).
+4. **Next:** train again with documents that `train/make_documents.py` prints, because headings get
+   lost on pages with three narrow columns. Then faster folders of many small PDFs: starting costs about
+   100 ms a file.
 
 ## Next
 

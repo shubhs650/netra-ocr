@@ -79,11 +79,12 @@ xml.dom.minidom.parse("build/tests/sample.hocr")'
   echo "the JSON and hOCR samples are well-formed"
   python3 tests/page_source.py
   if python3 -c 'import pypdfium2_raw' 2>/dev/null; then
+    python3 tests/folders.py
     python3 tests/scans.py
     python3 tests/text_layers.py
     python3 tests/searchable.py build/tests/searchable
   else
-    echo "SKIPPED tests/scans.py, text_layers.py and searchable.py, which need pypdfium2"
+    echo "SKIPPED tests/scans.py, text_layers.py, searchable.py and folders.py, which need pypdfium2"
   fi
 fi
 echo "all tests passed"

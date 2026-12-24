@@ -6,6 +6,7 @@
 use netra::output::{DocumentFormat, Format, Output};
 use netra::overlay::Overlay;
 use netra::page::{GreyPage, PageText};
+use netra::quality::report;
 use netra::read::{Models, PageWork, Share, complete, help, place_words, read_shared_page};
 use netra::serve::{Reader, Stop, serve};
 use netra::structure::Structure;
@@ -13,7 +14,8 @@ use std::time::Instant;
 
 const USAGE: &str = "usage: netra [--models FOLDER] [--cores N] [--stats] \
      [--format text|body|json|hocr|markdown|html|word]\n       \
-     netra --format pdf --original FILE [--replace-text] ..";
+     netra --format pdf --original FILE [--replace-text] ..\n       \
+     netra --report FILE [--name NAME] ..";
 
 struct Options {
     models: String,
@@ -23,6 +25,9 @@ struct Options {
     replaces_text: bool,
     cores: usize,
     has_stats: bool,
+    /// Where to write a table of all pages, and what it calls the document.
+    report: Option<String>,
+    name: String,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -117,7 +122,14 @@ fn main() {
     let (mut input, mut output) = (std::io::stdin().lock(), std::io::stdout());
     let result = serve(&mut input, &mut output, &form, options.cores, &reader);
     match result {
-        Ok(totals) => {
+        Ok(mut totals) => {
+            if let Some(file) = &options.report {
+                let table = report(&options.name, &mut totals.sheets);
+                if let Err(error) = std::fs::write(file, table) {
+                    eprintln!("netra: can't write {}: {}", file, error);
+                    std::process::exit(1);
+                }
+            }
             if options.has_stats {
                 let seconds = start.elapsed().as_secs_f64();
                 eprintln!(
@@ -173,6 +185,8 @@ fn options() -> Result<Options, String> {
         replaces_text: false,
         cores,
         has_stats: false,
+        report: None,
+        name: String::new(),
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -194,6 +208,11 @@ fn options() -> Result<Options, String> {
                 Some(file) => options.original = Some(file),
                 None => return Err(String::from("--original needs a file")),
             },
+            "--report" => match args.next() {
+                Some(file) => options.report = Some(file),
+                None => return Err(String::from("--report needs a file")),
+            },
+            "--name" => options.name = args.next().unwrap_or_default(),
             "--replace-text" => options.replaces_text = true,
             "--stats" => options.has_stats = true,
             _ => return Err(format!("unknown option '{}'", arg)),

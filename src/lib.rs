@@ -38,6 +38,7 @@ pub mod overlay;
 pub mod page;
 pub mod pairs;
 pub mod pdf;
+pub mod quality;
 pub mod quant;
 pub mod queue;
 pub mod read;

@@ -32,6 +32,7 @@ Lines come in reading order. [PIPELINE.md](https://github.com/shubhs650/netra-oc
 | --- | --- |
 | `page` | The page's place in the PDF, from 1 |
 | `width`, `height`, `dpi` | The size in pixels that all boxes refer to, and its dots per inch. A box divided by `dpi` is in inches. `dpi` is 200 unless `--dpi` says otherwise, or less for a huge page or a coarse scan |
+| `quality` | The share of the page's words that are most likely right, from 0 to 1. Only for a page that was read from its image and has words |
 | `source` | `ocr` if the page was read from its image, or `text layer` if the PDF had its text |
 | `error` | Why the page failed. Such a page has only this and `page` |
 | `text` | The line's words with a space between them, or a word |
@@ -90,6 +91,41 @@ looks different and no image loses quality. A page of text adds about 5 KB.
 
 `src/pdf.rs` reads the PDF and `src/overlay.rs` writes the text. PDFium only draws the pages.
 
+## Folders and the report
+
+`ocr FOLDER --output OTHER` reads every PDF in a folder and in the folders inside it, and writes a file
+with the same name and another ending to the same place in the other folder.
+
+- A file is done once its output is there and newer than the PDF. The same command therefore goes on
+  after a stop, and later reads only new and changed files. After changing an option, add `--again`.
+- After Ctrl-C it finishes the files that it is reading. Outputs only appear once they are complete.
+- A file that can't be read doesn't stop the others.
+
+`OTHER/report.csv` has a row for each page, and spreadsheets open it. For a single PDF,
+`--report FILE` writes the same.
+
+```csv
+file,page,source,words,quality,error
+letters/1987.pdf,1,ocr,412,0.991,
+letters/1987.pdf,2,ocr,365,0.742,
+broken.pdf,,,,,"can't open scans/broken.pdf: it isn't a PDF, or it is damaged"
+```
+
+`quality` is the share of words that are most likely right. It is found from the words' confidences
+alone, so it can be off for a single page. We compared it with the true text on 235 pages, from clean to badly damaged:
+
+| Quality | Words that were right |
+| --- | ---: |
+| 0.98 or more | 99.4% |
+| 0.95 to 0.98 | 96.9% |
+| 0.90 to 0.95 | 93.0% |
+| 0.80 to 0.90 | 85.9% |
+| less than 0.80 | 57.8% |
+
+It counts only words that were read. Text that was missed altogether doesn't show in it, but in another
+test, on 370 pages, all 30 that missed over a tenth of their text had a quality below 0.95. A page in Russian
+got 0.68 and one in Greek 0.80, because Netra only knows Latin letters.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -97,4 +133,5 @@ looks different and no image loses quality. A page of text adds about 5 KB.
 | 0 | All pages are there |
 | 1 | There is no complete output, for example because the PDF can't be opened or the disk is full. JSON and hOCR are still well-formed if they could be written |
 | 2 | Something is wrong with the command, or PDFium is missing |
-| 3 | Single pages failed, and all others are there |
+| 3 | Single pages failed, or single files of a folder, and all others are there |
+| 130 | A folder was stopped before its end |
