@@ -5,15 +5,15 @@
     python train/fetch_text.py --update   chooses the books again from Project Gutenberg's catalog
 
 - Books from Project Gutenberg that are in the public domain in the USA. Its header and footer
-  are cut off, so its name isn't on the text.
+  are cut off, so its name isn't on the text. Most are in English, and `books_languages.tsv` has some
+  in other languages, for their accents and their pairs of letters.
 - Two titles of the US Code of Federal Regulations, for technical and legal English. Works of the
   US government have no copyright.
 - Abstracts from arXiv, whose metadata is CC0.
 - Whole articles from PLOS journals that are CC BY or CC0, listed in
   train/data_sources/articles.tsv, and issues of the Federal Register, a work of the US government.
-  Only the language model learns from these: they have the references, table rows and signs that
-  books lack. All are first published in 2026, after the public benchmarks were made, and none is
-  among our own test documents.
+  They have the references, table rows and signs that books lack. All are first published in 2026,
+  after the public benchmarks were made, and none is among our own test documents.
 """
 
 import argparse
@@ -37,6 +37,7 @@ from netra.paths import DATA, SOURCES  # noqa: E402
 from netra.textgen import LOWERED, RAISED  # noqa: E402
 
 LIST = SOURCES / "books.tsv"
+LANGUAGES = SOURCES / "books_languages.tsv"
 ARTICLES = SOURCES / "articles.tsv"
 TEXT = DATA / "text"
 CATALOG = "https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv"
@@ -73,6 +74,18 @@ def choose():
             title = re.sub(r"\s+", " ", b["Title"])[:80]
             rows.append([b["Text#"], kind, "test" if i % 10 == 9 else "train", title])
     LIST.write_text("\n".join("\t".join(r) for r in [["id", "kind", "split", "title"], *rows]) + "\n")
+
+
+def choose_languages():
+    """Books in the languages that English books and papers quote most."""
+    scanned = {r.split("\t")[0] for path in SOURCES.glob("scans*.tsv") for r in path.read_text().splitlines()}
+    books = [b for b in csv.DictReader(io.StringIO(get(CATALOG).decode())) if b["Type"] == "Text" and b["Text#"] not in scanned]
+    books.sort(key=lambda b: hashlib.sha256(b["Text#"].encode()).digest())
+    rows = [["id", "kind", "split", "title"]]
+    for language, count in {"fr": 30, "de": 20, "la": 10, "it": 10, "es": 10, "pt": 5, "nl": 5}.items():
+        for i, b in enumerate([b for b in books if b["Language"] == language][:count]):
+            rows.append([b["Text#"], "languages", "test" if i % 5 == 4 else "train", re.sub(r"\s+", " ", b["Title"])[:80]])
+    LANGUAGES.write_text("\n".join("\t".join(r) for r in rows) + "\n")
 
 
 def clean(paragraph: str) -> str:
@@ -189,9 +202,10 @@ def main():
     parser.add_argument("--update", action="store_true")
     if parser.parse_args().update:
         choose()
+        choose_languages()
         choose_articles()
     TEXT.mkdir(parents=True, exist_ok=True)
-    rows = [line.split("\t") for line in LIST.read_text().splitlines()[1:]]
+    rows = [line.split("\t") for path in (LIST, LANGUAGES) for line in path.read_text().splitlines()[1:]]
     out = {}
     with ThreadPoolExecutor(4) as pool:
         for split, kind, parts, why in pool.map(book, rows):

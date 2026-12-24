@@ -3,6 +3,7 @@
 
     python train/fetch_scans.py            the books that train/data_sources/scans.tsv lists
     python train/fetch_scans.py --update   looks for more such books, about 25 minutes
+    python train/fetch_scans.py --list scans_languages.tsv [--update]   the same in other languages
 
 Some texts of Project Gutenberg name the scan at the Internet Archive that they were typed from.
 `make_scan_lines.py` then finds each printed line of a page in the text. Left out are:
@@ -37,6 +38,7 @@ PAGE = "https://archive.org/download/{}/page/n{}_w0.jpg"
 NOT_ITEMS = {"americana", "toronto", "texts"}
 LAST_YEAR = 1928
 DPI = 200
+LANGUAGES = ("fr", "de", "la", "it", "es", "pt", "nl")
 
 
 def order(text: str) -> bytes:
@@ -76,9 +78,9 @@ def describe(item: str) -> dict | None:
     return {"pages": int(pages), "dpi": int(dpi), "year": year[0]}
 
 
-def update(count: int):
+def update(count: int, path: Path, languages):
     books = [b for b in csv.DictReader(io.StringIO(get(CATALOG).decode()))
-             if b["Type"] == "Text" and b["Language"] == "en"]
+             if b["Type"] == "Text" and b["Language"] in languages]
     books.sort(key=lambda b: order(f"scan {b['Text#']}"))
     rows, seen, start = [], set(), time.time()
     with ThreadPoolExecutor(24) as many, ThreadPoolExecutor(4) as few:
@@ -93,7 +95,7 @@ def update(count: int):
                     split = "test" if len(rows) % 10 == 9 else "train"
                     rows.append([b["Text#"], item, split, about["pages"], about["dpi"], about["year"], title])
             header = ["gutenberg", "archive", "split", "pages", "dpi", "year", "title"]
-            LIST.write_text("\n".join("\t".join(map(str, r)) for r in [header, *rows[:count]]) + "\n")
+            path.write_text("\n".join("\t".join(map(str, r)) for r in [header, *rows[:count]]) + "\n")
             print(f"{first + len(some)} texts, {len(rows)} books, {time.time() - start:.0f} s", flush=True)
             if len(rows) >= count:
                 break
@@ -130,11 +132,13 @@ def main():
     p.add_argument("--update", action="store_true")
     p.add_argument("--books", type=int, default=800)
     p.add_argument("--pages", type=int, default=8, help="of each book")
+    p.add_argument("--list", default=LIST.name, help="which list in train/data_sources")
     a = p.parse_args()
+    books = SOURCES / a.list
     if a.update:
-        return update(a.books)
+        return update(a.books, books, ("en",) if books == LIST else LANGUAGES)
     jobs = []
-    for _, item, _, pages, dpi, *_ in [r.split("\t") for r in LIST.read_text().splitlines()[1 : a.books + 1]]:
+    for _, item, _, pages, dpi, *_ in [r.split("\t") for r in books.read_text().splitlines()[1 : a.books + 1]]:
         # The first and last pages of a book have titles, lists and covers.
         inner = range(int(pages) // 8, int(pages) * 7 // 8)
         jobs += [(item, n, int(dpi)) for n in random.Random(item).sample(inner, min(a.pages, len(inner)))]
