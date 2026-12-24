@@ -128,3 +128,5 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Cells over several rows or columns come from the table's lines alone, by rules and not by trees | On 213 training tables with such cells, 27% are now all right instead of 0.5%, and the other 344 lose nothing. In a table without lines, nothing says for sure whether an empty cell belongs to the one above |
 | 2026-12-24 | Pictures are cut out of the drawn page and written as JPEG files again, not copied from the PDF | It works the same for scans, photos and charts made of lines, and with labels that the PDF keeps apart. The price is that a picture has 200 dpi at most |
 | 2026-12-24 | Colors come at half the page's size | That is what JPEG files of photos keep anyway, and it saves three quarters of the drawing and of the bytes through the pipe |
+| 2026-12-24 | The result for clean lines counts 48,000 lines | Two draws of 8,000 gave 0.96 and 1.06%, so even they can't tell whether the gate of 1% is met |
+| 2026-12-24 | No fourth round for the fast reader | Its average with the third has 3% fewer errors alone, and in the whole engine 0.99% where the one in use has 0.98%, on 48,000 clean lines |
