@@ -42,7 +42,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 309 to 367. |
 | M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
 | M6 | Accuracy loss under 0.1 points | Yes: -0.02 points on 48 clean made pages and 0.02 on 48 damaged ones, without training for 8 bits |
-| M6 | 250 ms a page on one core | Yes: 106 ms for a page of 42 full lines |
+| M6 | 250 ms a page on one core | Yes: 106 ms for a page of 42 full lines, and since then 83 ms for one of 50 lines on a faster machine, or 50 ms with AVX-512 VNNI |
 | M6 | Page-message reader and weights loader can't go out of bounds | Yes as part of the whole engine: `tools/prove.sh engine` proves it memory safe. Damaged input can still end in a panic, as far as the proof goes. |
 
 [docs/PERF_LOG.md](docs/PERF_LOG.md) has the machine and the commands. The damaged PDFs are
@@ -59,10 +59,10 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - **New weights:** train in `f32`, then run `train/quantize.py` to put 8-bit ones in `models/`. It
   takes half a minute. `train/run_all.sh` does this at its end. Compare both kinds with
   `train/read_pages.py`, because the loss was measured with the first two sets of weights only.
-- **Speed:** reading lines still takes 60% of a page's time. The int8 layers there reach 76 G/s
-  against the kernel's 100, and depthwise layers, additions and the first layer take a sixth of a
-  line's time. With AVX-512 VNNI the layers reach about 250 G/s against the kernel's 340, so the
-  steps around the kernel, `quantize` and `store` in `src/quant.rs`, matter more there.
+- **Speed:** reading lines takes two thirds of a page's time with AVX2, almost all of it in the int8
+  kernel. With AVX-512 VNNI it takes half, and there `quantize` and `store` in `src/quant.rs` cost
+  almost half as much as the kernel. No faster way in plain Rattle turned up, so the next step is an
+  `asm fn` for each. Decoding takes 6 ms of the page's 50, and nobody has tuned it yet.
 
 ## Known problems
 
