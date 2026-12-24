@@ -22,6 +22,8 @@ from netra.blocks import read as read_blocks  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 from netra.training import Training, ahead  # noqa: E402
 
+GAP = 3, 10  # cells of 4 pixels at 100 dpi
+
 
 def load(path):
     with np.load(path) as f:
@@ -90,6 +92,19 @@ def cut(a, y, x, height, width):
     return np.ascontiguousarray(out)
 
 
+def count_gaps(truth, found, counts):
+    """The gaps between two pieces of text in a row that are as wide as those between columns, and
+    how many of them the finder closes."""
+    gaps = closed = 0
+    for row, seen, known in zip(truth, found, counts):
+        edges = np.flatnonzero(np.diff(np.pad(row.astype(np.int8), 1)))
+        for end, start in zip(edges[1:-1:2], edges[2::2]):
+            if GAP[0] <= start - end <= GAP[1] and known[end:start].all():
+                gaps += 1
+                closed += bool(seen[end:start].all())
+    return gaps, closed
+
+
 def losses(maps, core, size, counts, image):
     """The score's loss, the overlap's, and the height's."""
     truth = core.float() / 255
@@ -141,6 +156,7 @@ class FinderTraining(Training):
 
     def measure(self, images):
         both = either = inside = off = 0.0
+        gaps = closed = 0
         for image, core, size, counts in images:
             x = torch.from_numpy(image)[None, None].to(self.device).float() / 255
             maps = self.net(x)[0].float().cpu().numpy()
@@ -148,10 +164,13 @@ class FinderTraining(Training):
             truth, found = truth & (counts > 0), found & (counts > 0)
             both, either = both + (truth & found).sum(), either + (truth | found).sum()
             cells = truth.any(0)
+            some, joined = count_gaps(cells, found.any(0), counts > 0)
+            gaps, closed = gaps + some, closed + joined
             inside, off = inside + cells.sum(), off + np.abs(maps[2] - size)[cells].sum()
         # Plain numbers, because a checkpoint with NumPy's doesn't load again.
         return {"core_iou": round(float(100 * both / either), 3),
-                "height_off_percent": round(float(100 * (2 ** (off / inside) - 1)), 3)}
+                "height_off_percent": round(float(100 * (2 ** (off / inside) - 1)), 3),
+                "gaps_closed_percent": round(100 * closed / max(1, gaps), 1)}
 
     texts = {"model": "finder"}
 
