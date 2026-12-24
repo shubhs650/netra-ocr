@@ -91,6 +91,8 @@ FUNCTIONS = {
     "FPDFText_GetCharAngle": (c_float, c_void_p, c_int),
     "FPDFText_GetCharAngle": (c_float, c_void_p, c_int),
     "FPDFText_GetCharBox": (c_int, c_void_p, c_int, *[POINTER(c_double)] * 4),
+    "FPDFText_GetLooseCharBox": (c_int, c_void_p, c_int, POINTER(Rect)),
+    "FPDFText_GetCharOrigin": (c_int, c_void_p, c_int, *[POINTER(c_double)] * 2),
 }
 
 

@@ -17,19 +17,30 @@ from made_pdf import MadePdf  # noqa: E402
 from pdfium import Pdfium  # noqa: E402
 
 LONG, SHORT = 220, 150  # the page's sides in points
-LINES = [b"The first line of all", b"A second, shorter", b"The third has 12.5 mm", b"And the last one"]
+LINES = ["The first line of all", "A second, with CO₂", "10⁻³ × 12.5 mm²", "And the last one"]
 # How to place upright content on a page so that it is turned clockwise by 0 to 3 quarters.
 TURNS = [b"1 0 0 1 0 0", b"0 -1 1 0 0 220", b"-1 0 0 -1 220 150", b"0 1 -1 0 150 0"]
 NEAR = 3  # pixels that ink may be outside the boxes
 INK = 128
 
 
+def shown(line):
+    """What prints a line, whose small digits are normal ones that stand higher or lower."""
+    small = {c: (b"5", plain) for c, plain in zip("²³⁻", "23-")} | {"₂": (b"-2", "2")}
+    parts = []
+    for c in line:
+        rise, plain = small.get(c, (b"0", c))
+        size = 9 if c in small else 14
+        parts.append(b"/F %d Tf %b Ts (%b) Tj" % (size, rise, plain.encode("cp1252")))
+    return b" ".join(parts)
+
+
 def show(lines, x, y):
-    moves = b" ".join(b"(%b) Tj T*" % line for line in lines)
+    moves = b" ".join(b"%b T*" % shown(line) for line in lines)
     return b"BT /F 14 Tf 16 TL %d %d Td %b ET\n" % (x, y, moves)
 
 
-OUTSIDE = show([b"Text that is left", b"of the page"], -200, 90) + show([b"and below it"], 20, -40)
+OUTSIDE = show(["Text that is left", "of the page"], -200, 90) + show(["and below it"], 20, -40)
 # Name: turns of the text, turns of the page, the page's content, and the lines that it has.
 CASES = {
     f"text turned by {text} and page by {page}": (text, page, show(LINES, 20, 110), LINES)
@@ -46,7 +57,7 @@ def make_pdf(cases):
         sides = (SHORT, LONG) if text % 2 else (LONG, SHORT)
         made.add(
             b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d %d]/Rotate %d/Contents %d 0 R"
-            b"/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>"
+            b"/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>>>"
             % (*sides, 90 * page, 4 + 2 * i)
         )
         made.stream(b"", b"%b cm\n%b" % (TURNS[text], content))
@@ -72,6 +83,7 @@ def fault(child, i, lines):
         return "is not sound"
     words = words_in(payload)
     found = [b" ".join(w[-1] for w in words if w[1] == i) for i in range(words[-1][1] + 1)]
+    found = [line.decode() for line in found]
     if found != lines:
         return f"has other lines: {found}"
     if any(w[0] != 0 for w in words):
