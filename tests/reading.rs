@@ -5,7 +5,7 @@
 
 use netra::boxes::Boxes;
 use netra::choose::Chooser;
-use netra::clean::Ink;
+use netra::clean::{Image, Ink};
 use netra::crc::Crc;
 use netra::ctc::{Char, Decoder};
 use netra::cut::{Cutter, Frame, Place, finder_scale, widen};
@@ -16,6 +16,7 @@ use netra::lines::Lines;
 use netra::lists::Look;
 use netra::order::{Block, Box, Extent, order, split_lines};
 use netra::page::{GreyPage, Kind, Line};
+use netra::sideways::find_sideways;
 use netra::skew::{SLOPE_UNITS, Skew, find_turn};
 use netra::tensor::{Plane, Tensor};
 use std::fmt::Write;
@@ -42,6 +43,7 @@ fn main() {
     lists(&mut out);
     layouts(&mut out);
     head_rows(&mut out);
+    sideways(&mut out);
     joints(&mut out, &language);
     scores(&mut out, &language);
 
@@ -717,6 +719,42 @@ const HEADS: [&str; 24] = [
     "",
     "The valve is shut before the pump starts, or it",
 ];
+
+/// Letters one below the other, some of them with ink beside them, and lines on every other one.
+fn sideways(out: &mut String) {
+    let paint = |ink: &mut Image, rows: std::ops::Range<i64>, from: i64, to: i64, level: i64| {
+        for y in rows {
+            ink.row_mut(y as usize)[from as usize..to as usize].fill(level as u8);
+        }
+    };
+    for n in 0..40 {
+        let (mut ink, mut y, mut suspects) = (Image::default(), 40, Vec::new());
+        ink.reshape(420, 300);
+        let (slope, wide) = (0.02 * (mix(n, 1) % 5 - 2) as f64, 20 + mix(n, 2) % 20);
+        let ux = 1.0 / (1.0 + slope * slope).sqrt();
+        for k in 0..3 + mix(n, 3) % 12 {
+            let high = 8 + mix(k, n) % 14;
+            paint(&mut ink, y..y + high, 130, 130 + wide, 40 + mix(k, n + 5) % 200);
+            if k % 2 == 0 {
+                let cx = 130.0 + 0.5 * wide as f64 + (mix(k, n + 9) % 5) as f64;
+                let (cy, length) = (y as f64 + 0.5 * high as f64, 1.1 * wide as f64);
+                let height = high as f64 + 6.0;
+                suspects.push(Place { cx, cy, ux, uy: slope * ux, length, height, bend: 0.0 });
+            }
+            y += high + 1 + mix(k, n + 7) % (3 + 3 * (n % 4));
+        }
+        if n % 5 == 0 {
+            paint(&mut ink, 40..90, 136 + wide, 156 + wide, 255);
+        }
+        let (ux, uy) = (ux, slope * ux);
+        suspects.push(Place { cx: 40.0, cy: 40.0, ux, uy, length: 30.0, height: 20.0, bend: 0.0 });
+        out.push_str("sideways ");
+        for is_found in find_sideways(&ink, &suspects) {
+            out.push(if is_found { '1' } else { '0' });
+        }
+        out.push('\n');
+    }
+}
 
 /// Pages of made-up lines with heads and feet of all kinds.
 fn head_rows(out: &mut String) {

@@ -22,6 +22,7 @@ from .hyphens import Joint, Split, find_joints
 from .language import Language, best_text, choose, find_steps, whole_scores
 from .lists import Look, are_numbers, find_lists, look
 from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, WIDER, Frame, Line, Page, halve, widen
+from .sideways import find_sideways, is_suspect
 
 # ---------------------------------------------------------------------------------------------
 # Which way is up, and how much the page is skewed
@@ -1273,6 +1274,13 @@ class Models:
 
         words = [split_words(readings[i].chars, readings[i].crop) for i in range(len(fits))]
         kept = [i for i in range(len(fits)) if words[i] and readings[i].is_text() and not readings[i].has_only_dashes()]
+        text = ["".join(char.char for char in reading.chars) for reading in (readings[i] for i in kept)]
+        suspects = [
+            i for i, chars in zip(kept, text) if is_suspect(chars, readings[i].certainty / max(readings[i].count, 1))
+        ]
+        found = find_sideways(page.levels[0], [places[i] for i in suspects])
+        sideways = {i for i, is_found in zip(suspects, found) if is_found}
+        kept = [i for i in kept if i not in sideways]
         whole = [upright_box(fits[i], attempt.is_flipped) for i in kept]
         spans = [word_spans(words[i], box, places[i]) for i, box in zip(kept, whole)]
 

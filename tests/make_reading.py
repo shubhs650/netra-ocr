@@ -24,6 +24,7 @@ from netra.heads import Seen, find_kinds  # noqa: E402
 from netra.hyphens import Split, body_lines, find_joints, gain  # noqa: E402
 from netra.language import Language, choose, whole_scores  # noqa: E402
 from netra.page import Frame, Line, Page, widen  # noqa: E402
+from netra.sideways import find_sideways  # noqa: E402
 
 
 def mix(a, b):
@@ -370,6 +371,26 @@ def head_rows():
         yield f"heads {len(seen)} {' '.join(kind[0] for kind in kinds)}"
 
 
+def sideways():
+    """Letters one below the other, some of them with ink beside them, and lines on every other one."""
+    for n in range(40):
+        ink, y, suspects = np.zeros((420, 300), np.uint8), 40, []
+        slope, wide, spread = 0.02 * (int(mix(n, 1)) % 5 - 2), 20 + int(mix(n, 2)) % 20, 3 + 3 * (n % 4)
+        c = 1.0 / np.sqrt(1.0 + slope * slope)
+        for k in range(3 + int(mix(n, 3)) % 12):
+            high = 8 + int(mix(k, n)) % 14
+            ink[y : y + high, 130 : 130 + wide] = 40 + int(mix(k, n + 5)) % 200
+            if k % 2 == 0:
+                x = 130.0 + 0.5 * wide + float(mix(k, n + 9) % 5)
+                suspects.append(Line(x, y + 0.5 * high, c, slope * c, 1.1 * wide, high + 6.0, 0.0))
+            y += high + 1 + int(mix(k, n + 7)) % spread
+        if n % 5 == 0:
+            ink[40:90, 136 + wide : 156 + wide] = 255
+        suspects.append(Line(40.0, 40.0, c, slope * c, 30.0, 20.0, 0.0))
+        found = find_sideways(ink, suspects)
+        yield f"sideways {''.join('01'[is_found] for is_found in found)}"
+
+
 # Lines, whose ends split words or not: the block, the left and the right end, the row and the text.
 SPLIT = [
     (0, 0, 500, 0, "they repre-"),
@@ -496,7 +517,7 @@ if __name__ == "__main__":
     MODELS.mkdir(exist_ok=True)
     write_models(MODELS)
     write_made_up_language(MODELS / "language.nlm")
-    lines = [line for part in (pages, boxes, maps, two_columns, lists, layouts, head_rows, joints, scores) for line in part()]
+    lines = [line for part in (pages, boxes, maps, two_columns, lists, layouts, head_rows, sideways, joints, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")

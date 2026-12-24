@@ -797,6 +797,46 @@ heads 15 b b b b b b b b b b b b p p p
 heads 38 h h h p h b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
 heads 23 h b b b b b b b b b b b b b b b b b b b b b f
 heads 22 h b b b b b b b b b b b b b b b b b b b b p
+sideways 000
+sideways 1111110
+sideways 11110
+sideways 11111110
+sideways 11110
+sideways 11111110
+sideways 000
+sideways 00000000
+sideways 1111110
+sideways 0000
+sideways 00000000
+sideways 0000
+sideways 000
+sideways 00000
+sideways 1110
+sideways 00000
+sideways 0000
+sideways 000
+sideways 0000
+sideways 000
+sideways 00000000
+sideways 11111110
+sideways 000000
+sideways 0000000
+sideways 11110
+sideways 0000
+sideways 000
+sideways 11111110
+sideways 000
+sideways 0000
+sideways 000
+sideways 0000
+sideways 000000
+sideways 11111110
+sideways 1111110
+sideways 0000000
+sideways 111110
+sideways 000
+sideways 111110
+sideways 000
 1+ 2+ . 4- 6- . 7- 8- . 10+ 11+ 12+ . 15+ 16+ . 17+ . 19- .
 body 0 they representatives
 body 0 of longterm
