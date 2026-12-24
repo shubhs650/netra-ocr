@@ -115,7 +115,7 @@ impl Made {
     }
 }
 
-const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 10] = [
+const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 11] = [
     (700, 500, 0, false, 0, 8, false, 200),
     (1001, 703, 11, false, 90, 20, false, 200),
     (640, 901, -20, true, 60, 12, false, 200),
@@ -126,6 +126,7 @@ const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 10] = [
     (150, 125, 0, false, 0, 5, false, 200),
     (125, 700, 0, false, 0, 5, false, 200),
     (400, 220, 0, true, 0, 5, false, 200),
+    (94, 96, 0, false, 0, 5, false, 200),
 ];
 /// For each image the boxes on it: left, top, right, bottom, the shade, and that of the text.
 const BOXES: [&[[i64; 6]]; 5] = [

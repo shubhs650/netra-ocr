@@ -61,8 +61,8 @@ class Turn:
 
     turns: int  # quarter turns to the left
     slope: int  # in units
-    height: float  # the usual height of a line's box, in pixels at half the page's size, or 0
-    least: float  # the same if the page's small text is what counts
+    height: float  # of a line's box, in pixels at half the page's size, or 0 without text
+    least: float  # the same if the page's small text is what counts, or 0 if there is too little
 
 
 def _text_height(strips: np.ndarray, contrast: int) -> tuple[float, float]:
@@ -76,7 +76,10 @@ def _text_height(strips: np.ndarray, contrast: int) -> tuple[float, float]:
     lengths = np.sort(lengths[(lengths >= SHORTEST) & (lengths < LONGEST)])
     n = len(lengths)
     if n < FEWEST:
-        return 0.0, 0.0
+        # From the first row with much change to the last. For a digit or a short word, that is how
+        # high it is. On a page, it says that nothing is small.
+        rows = np.nonzero(is_text.any(1))[0]
+        return FULL_HEIGHT * float(rows[-1] - rows[0] + 1 if len(rows) else 0), 0.0
     # Letters like "d" and "p" and capitals are the longer ones. The longest are pictures.
     usual, small = (lengths[i * n // 10 : max((i + 1) * n // 10, i * n // 10 + 1)] for i in (7, 2))
     return (
