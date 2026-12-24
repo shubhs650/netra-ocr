@@ -17,6 +17,7 @@ pub mod cut;
 pub mod dwconv;
 pub mod elementwise;
 pub mod gemm;
+pub mod heads;
 pub mod language;
 pub mod lines;
 pub mod message;

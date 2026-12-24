@@ -7,16 +7,20 @@
 //!     pipe [FOLDER]     also writes one sample in each format into the folder
 
 use netra::output::Format;
-use netra::page::{GreyPage, Line, PageText, Word};
-use netra::serve::{Reader, Totals, serve};
+use netra::page::{GreyPage, Kind, Line, PageText, Word};
+use netra::serve::{serve, Reader, Totals};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const PAGES: usize = 40;
 const DAMAGED: usize = 3000;
-const FORMATS: [(Format, &str); 3] =
-    [(Format::Text, "text"), (Format::Json, "json"), (Format::Hocr, "hocr")];
+const FORMATS: [(Format, &str); 4] = [
+    (Format::Text, "text"),
+    (Format::BodyText, "body"),
+    (Format::Json, "json"),
+    (Format::Hocr, "hocr"),
+];
 
 struct Random(u64);
 
@@ -157,7 +161,14 @@ impl Reader for Hasher {
             let bounds = [0, y as i32, page.width as i32, y as i32 + 1];
             let word = format!("{:08x}", hash);
             let words = vec![Word { text: word.clone(), confidence: 0.5, bounds }];
-            text.lines.push(Line { text: word, confidence: 0.5, bounds, block: y / 2, words });
+            text.lines.push(Line {
+                text: word,
+                confidence: 0.5,
+                bounds,
+                block: y / 2,
+                kind: Kind::Body,
+                words,
+            });
         }
         Ok(text)
     }
@@ -225,12 +236,16 @@ fn main() {
     for i in 0..DAMAGED {
         let mut messages = stream(&mut random, 5);
         damage(&mut messages, &mut random);
-        let (format, _) = FORMATS[i % 3];
+        let (format, _) = FORMATS[i % FORMATS.len()];
         let (result, output) = run(&messages.concat(), format, 1 + i % 3);
         if !output.ends_with(format.end()) || !output.starts_with(format.start()) {
             fail("a damaged stream leaves the output incomplete");
         }
-        if result.is_ok() { accepted += 1 } else { refused += 1 }
+        if result.is_ok() {
+            accepted += 1
+        } else {
+            refused += 1
+        }
     }
     println!("{} damaged streams, {} refused, {} accepted", DAMAGED, refused, accepted);
     if refused == 0 || accepted == 0 {

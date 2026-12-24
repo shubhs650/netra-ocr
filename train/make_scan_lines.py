@@ -230,14 +230,16 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--first", type=int, default=0, help="the list's first book to use; the shards' names start with it")
     p.add_argument("--books", type=int, default=10000)
+    p.add_argument("--list", default=LIST.name, help="which list in train/data_sources")
+    p.add_argument("--name", default="", help="of the list, for its shards and its folder of test lines")
     a = p.parse_args()
-    rows = [r.split("\t") for r in LIST.read_text().splitlines()[1:][a.first :][: a.books]]
+    rows = [r.split("\t") for r in (SOURCES / a.list).read_text().splitlines()[1:][a.first :][: a.books]]
     # The generator prints words of these books, and some of them only for tests.
-    printed = {r.split("\t")[0] for r in (SOURCES / "books.tsv").read_text().splitlines()}
+    printed = {r.split("\t")[0] for path in SOURCES.glob("books*.tsv") for r in path.read_text().splitlines()}
     rows = [r for r in rows if r[0] not in printed]
     jobs = [(r[0], r[1], r[2], a.models) for r in rows if (SCANS / r[1]).is_dir()]
     waiting, shards, total, read, start = {"train": [], "test": []}, Counter(), 0, 0, time.time()
-    folders = {"train": DATA / "lines" / "real", "test": DATA / "lines" / "real-test"}
+    folders = {"train": DATA / "lines" / "real", "test": DATA / "lines" / f"real-test{a.name and '-'}{a.name}"}
     for folder in folders.values():
         folder.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(0)
@@ -246,7 +248,7 @@ def main():
         lines = waiting[split]
         while len(lines) >= least and lines:
             some, lines[:] = lines[:SHARD], lines[SHARD:]
-            write(folders[split] / f"{a.first:04d}-{shards[split]:03d}.npz", some)
+            write(folders[split] / f"{a.name}{a.first:04d}-{shards[split]:03d}.npz", some)
             shards[split] += 1
 
     with ProcessPoolExecutor(a.workers) as pool:
