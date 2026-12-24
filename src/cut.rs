@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Samples the finder's image and the text lines from the page's ink.
+//!
+//! `train/netra/page.py` is the plain version, and gives the same bits.
+
+use crate::clean::{Image, Ink, LEVELS, histogram};
+use crate::tensor::Plane;
+use std::simd::cmp::SimdOrd;
+use std::simd::num::{SimdInt, SimdUint};
+use std::simd::{f32x8, i32x8, u8x8, u16x8, u32x8};
+
+/// Rows of the reader's input.
+pub const LINE_HEIGHT: usize = 32;
+/// A crop's height, in heights of the line's box.
+pub const LINE_ROOM: f64 = 1.25;
+/// Columns of page before and after a line.
+pub const END_ROOM: usize = 8;
+/// The reader's columns are a multiple of this.
+const LINE_MULTIPLE: usize = 8;
+const LONGEST_LINE: f64 = 8192.0;
+const FINDER_DPI: f64 = 100.0;
+const FINDER_MULTIPLE: usize = 16;
+/// Past this many pixels a step, sampling goes to a smaller copy of the page.
+const MOST_REDUCED: f64 = 1.5;
+/// The most pixels along a side of the finder's image. Sums over its maps then fit 64 bits.
+pub const FINDER_LIMIT: f64 = 8192.0;
+
+/// A line of text on the page: its center, its direction, and its size along and across it.
+///
+/// The box goes from the first ink to the last, and from the top of a "d" to the bottom of a "p"
+/// of its font, whichever letters it has.
+#[derive(Clone, Copy, Debug)]
+pub struct Place {
+    pub cx: f64,
+    pub cy: f64,
+    /// A unit vector from the line's start to its end.
+    pub ux: f64,
+    pub uy: f64,
+    pub length: f64,
+    pub height: f64,
+    /// How far the line is below its center after `t` pixels along it, by `t * t`.
+    pub bend: f64,
+}
+
+/// Where an image lies on the page: page = origin + x * (ux, uy) + y * (-uy, ux).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Frame {
+    pub ox: f64,
+    pub oy: f64,
+    pub ux: f64,
+    pub uy: f64,
+}
+
+impl Frame {
+    pub fn to_page(&self, x: f64, y: f64) -> (f64, f64) {
+        (self.ox + x * self.ux - y * self.uy, self.oy + x * self.uy + y * self.ux)
+    }
+}
+
+/// The parabola that the middle of an image follows: a column that is `t` to the right of
+/// `middle` starts `by * t * t` rows further down.
+#[derive(Clone, Copy)]
+struct Bend {
+    by: f64,
+    middle: f64,
+}
+
+/// Memory for sampling, and the last crop.
+#[derive(Default)]
+pub struct Cutter {
+    crop: Image,
+    /// Where each column's first pixel is, in 65,536ths of a pixel.
+    xs: Vec<i32>,
+    ys: Vec<i32>,
+    /// Two rows of the page, already sampled across, and which rows they are.
+    across: [Vec<u16>; 2],
+    held: [i64; 2],
+}
+
+fn fixed(x: f64) -> i64 {
+    (x * 65536.0 + 0.5).floor() as i64
+}
+
+impl Cutter {
+    pub fn bytes(&self) -> usize {
+        self.crop.data.capacity()
+            + (self.xs.capacity() + self.ys.capacity()) * size_of::<i32>()
+            + (self.across[0].capacity() + self.across[1].capacity()) * size_of::<u16>()
+    }
+
+    /// The page at 100 dpi, for text that needs `turns` quarter turns to the left to be upright,
+    /// and then falls by `slope` pixels for each pixel to the right. Returns where it lies.
+    pub fn finder_input(
+        &mut self,
+        ink: &Ink,
+        dpi: f64,
+        turns: usize,
+        slope: f64,
+        out: &mut Plane,
+    ) -> Frame {
+        let (w, h) = (ink.levels[0].w as f64, ink.levels[0].h as f64);
+        let scale = dpi / FINDER_DPI;
+        let length = (1.0 + slope * slope).sqrt();
+        let (c, s) = (1.0 / length, slope / length);
+        let (ux, uy) = match turns % 4 {
+            0 => (c, s),
+            1 => (-s, c),
+            2 => (-c, -s),
+            _ => (s, -c),
+        };
+        let (across, down) = if turns % 2 == 0 { (w, h) } else { (h, w) };
+        // Large enough for the whole page once it is turned.
+        let wide = (across * c + down * s.abs()) / scale;
+        let high = (down * c + across * s.abs()) / scale;
+        let round_up = |x: f64| (x.ceil().max(1.0) as usize).next_multiple_of(FINDER_MULTIPLE);
+        let (out_w, out_h) = (round_up(wide), round_up(high));
+        let (ux, uy) = (ux * scale, uy * scale);
+        // The two images share their center, but for what rounds up the size.
+        let frame = Frame {
+            ox: w / 2.0 - wide / 2.0 * ux + high / 2.0 * uy,
+            oy: h / 2.0 - wide / 2.0 * uy - high / 2.0 * ux,
+            ux,
+            uy,
+        };
+        self.sample(ink, frame, out_h, out_w, None);
+        (out.h, out.w) = (out_h, out_w);
+        out.data.resize(out_h * out_w, 0.0);
+        scale_values(&self.crop.data[..out_h * out_w], 0, 0, ink.contrast(), &mut out.data);
+        frame
+    }
+
+    /// The line as the reader's input: 32 rows of dark text on light ground, at full contrast.
+    pub fn line(&mut self, ink: &Ink, place: &Place, out: &mut Plane) {
+        let step = place.height * LINE_ROOM / LINE_HEIGHT as f64;
+        let columns = (place.length / step + 0.5).floor() + 2.0 * END_ROOM as f64;
+        let w = columns.min(LONGEST_LINE) as usize;
+        let (ux, uy) = (place.ux * step, place.uy * step);
+        // From the center back to the start, then by the room before it, and half a line up.
+        let back = place.length / step / 2.0 + END_ROOM as f64;
+        let up = LINE_HEIGHT as f64 / 2.0;
+        let frame = Frame {
+            ox: place.cx - back * ux + up * uy,
+            oy: place.cy - back * uy - up * ux,
+            ux,
+            uy,
+        };
+        let bend = Bend { by: place.bend * step, middle: back };
+        let bend = if bend.by == 0.0 { None } else { Some(bend) };
+        self.sample(ink, frame, LINE_HEIGHT, w, bend);
+        stretch(&self.crop, out);
+    }
+
+    /// The crop as the last call left it, for tests.
+    pub fn last(&self) -> &Image {
+        &self.crop
+    }
+
+    /// Fills the crop with `h` by `w` pixels of the page. Outside the page there is no ink.
+    fn sample(&mut self, ink: &Ink, frame: Frame, h: usize, w: usize, bend: Option<Bend>) {
+        let Frame { ox: mut x, oy: mut y, mut ux, mut uy } = frame;
+        let mut step = (ux * ux + uy * uy).sqrt();
+        let mut level = 0;
+        while step > MOST_REDUCED && level + 1 < LEVELS {
+            level += 1;
+            step /= 2.0;
+            (x, y, ux, uy) = (x / 2.0, y / 2.0, ux / 2.0, uy / 2.0);
+        }
+        let from = &ink.levels[level];
+        self.crop.reshape(h, w);
+        // The center of the first pixel, from the center of the image's.
+        let x0 = fixed(x + (ux - uy) / 2.0 - 0.5);
+        let y0 = fixed(y + (uy + ux) / 2.0 - 0.5);
+        let (fx, fy) = (fixed(ux), fixed(uy));
+        self.xs.clear();
+        self.ys.clear();
+        for u in 0..w {
+            let (mut x, mut y) = (x0 + u as i64 * fx, y0 + u as i64 * fy);
+            if let Some(bend) = bend {
+                let t = u as f64 + 0.5 - bend.middle;
+                x -= (bend.by * t * t * uy * 65536.0 + 0.5).floor() as i64;
+                y += (bend.by * t * t * ux * 65536.0 + 0.5).floor() as i64;
+            }
+            self.xs.push(x as i32);
+            self.ys.push(y as i32);
+        }
+        if bend.is_none() && fy == 0 {
+            self.sample_level(from, y0, fx, h, w);
+            return;
+        }
+        for r in 0..h {
+            let (dx, dy) = (-(r as i64 * fy) as i32, (r as i64 * fx) as i32);
+            sample_row(from, &self.xs, &self.ys, dx, dy, &mut self.crop.data[r * w..(r + 1) * w]);
+        }
+    }
+
+    /// For an image whose rows are along the page's: samples each row of the page across, and
+    /// then blends pairs of those.
+    fn sample_level(&mut self, from: &Image, y0: i64, fx: i64, h: usize, w: usize) {
+        self.held = [i64::MIN; 2];
+        self.across[0].resize(w, 0);
+        self.across[1].resize(w, 0);
+        for r in 0..h {
+            let y = y0 + r as i64 * fx;
+            let (iy, part) = (y >> 16, ((y >> 8) & 255) as u32);
+            if self.held[0] != iy {
+                self.across.swap(0, 1);
+                self.held.swap(0, 1);
+            }
+            for k in 0..2 {
+                let wanted = iy + k as i64;
+                if self.held[k] == wanted {
+                    continue;
+                }
+                self.held[k] = wanted;
+                if wanted < 0 || wanted >= from.h as i64 {
+                    self.across[k].fill(0);
+                } else {
+                    sample_across(from.row(wanted as usize), &self.xs, fx, &mut self.across[k]);
+                }
+            }
+            let out = &mut self.crop.data[r * w..(r + 1) * w];
+            blend(&self.across[0], &self.across[1], part, out);
+        }
+    }
+}
+
+/// One row of the page at the given positions, times 256.
+fn sample_across(row: &[u8], xs: &[i32], fx: i64, out: &mut [u16]) {
+    let w = row.len() as i32;
+    if fx == 65536 && xs[0] == 0 {
+        // The finder's image, when the page is upright.
+        let n = row.len().min(out.len());
+        for (o, &v) in out[..n].iter_mut().zip(&row[..n]) {
+            *o = v as u16 * 256;
+        }
+        out[n..].fill(0);
+        return;
+    }
+    for (o, &x) in out.iter_mut().zip(xs) {
+        let (ix, part) = (x >> 16, ((x >> 8) & 255) as u32);
+        let (a, b) = if ix >= 0 && ix + 1 < w {
+            let pair = &row[ix as usize..ix as usize + 2];
+            (pair[0] as u32, pair[1] as u32)
+        } else {
+            let at = |i: i32| if i >= 0 && i < w { row[i as usize] as u32 } else { 0 };
+            (at(ix), at(ix + 1))
+        };
+        *o = (a * (256 - part) + b * part) as u16;
+    }
+}
+
+fn blend(top: &[u16], bottom: &[u16], part: u32, out: &mut [u8]) {
+    let (p, q) = (u32x8::splat(256 - part), u32x8::splat(part));
+    let mut x = 0;
+    while x + 8 <= out.len() {
+        let a = u16x8::from_slice(&top[x..x + 8]).cast::<u32>();
+        let b = u16x8::from_slice(&bottom[x..x + 8]).cast::<u32>();
+        let mix = (a * p + b * q + u32x8::splat(32768)) >> u32x8::splat(16);
+        mix.cast::<u8>().copy_to_slice(&mut out[x..x + 8]);
+        x += 8;
+    }
+    while x < out.len() {
+        let mix = top[x] as u32 * (256 - part) + bottom[x] as u32 * part;
+        out[x] = ((mix + 32768) >> 16) as u8;
+        x += 1;
+    }
+}
+
+/// One row of an image that is at an angle to the page.
+fn sample_row(from: &Image, xs: &[i32], ys: &[i32], dx: i32, dy: i32, out: &mut [u8]) {
+    let (w, h) = (from.w as i32, from.h as i32);
+    let inside = |x: i32, y: i32| {
+        // One pixel more than needed, since a bent row's ends aren't its extremes.
+        let (x, y) = (x.wrapping_add(dx) >> 16, y.wrapping_add(dy) >> 16);
+        x >= 1 && x + 2 < w && y >= 1 && y + 2 < h
+    };
+    let n = out.len();
+    let mut u = 0;
+    while u < n {
+        if u + 8 <= n && inside(xs[u], ys[u]) && inside(xs[u + 7], ys[u + 7]) {
+            let x = i32x8::from_slice(&xs[u..u + 8]) + i32x8::splat(dx);
+            let y = i32x8::from_slice(&ys[u..u + 8]) + i32x8::splat(dy);
+            eight(from, x, y).copy_to_slice(&mut out[u..u + 8]);
+            u += 8;
+            continue;
+        }
+        out[u] = one(from, xs[u].wrapping_add(dx), ys[u].wrapping_add(dy));
+        u += 1;
+    }
+}
+
+#[inline(always)]
+fn eight(from: &Image, x: i32x8, y: i32x8) -> u8x8 {
+    let (sixteen, zero) = (i32x8::splat(16), i32x8::splat(0));
+    // The limits change nothing for pixels inside the image.
+    let ix = (x >> sixteen).simd_max(zero).simd_min(i32x8::splat(from.w as i32 - 2));
+    let iy = (y >> sixteen).simd_max(zero).simd_min(i32x8::splat(from.h as i32 - 2));
+    let at = (iy * i32x8::splat(from.w as i32) + ix).to_array();
+    let mut corners = [[0i32; 8]; 4];
+    for k in 0..8 {
+        let at = at[k] as usize;
+        let top = &from.data[at..at + 2];
+        let bottom = &from.data[at + from.w..at + from.w + 2];
+        corners[0][k] = top[0] as i32;
+        corners[1][k] = top[1] as i32;
+        corners[2][k] = bottom[0] as i32;
+        corners[3][k] = bottom[1] as i32;
+    }
+    let (eighth, byte) = (i32x8::splat(8), i32x8::splat(255));
+    let (px, py) = ((x >> eighth) & byte, (y >> eighth) & byte);
+    let (qx, qy) = (i32x8::splat(256) - px, i32x8::splat(256) - py);
+    let corner = |k: usize| i32x8::from_array(corners[k]);
+    let top = corner(0) * qx + corner(1) * px;
+    let bottom = corner(2) * qx + corner(3) * px;
+    ((top * qy + bottom * py + i32x8::splat(32768)) >> sixteen).cast::<u8>()
+}
+
+fn one(from: &Image, x: i32, y: i32) -> u8 {
+    let (ix, iy) = (x >> 16, y >> 16);
+    let (px, py) = (((x >> 8) & 255) as u32, ((y >> 8) & 255) as u32);
+    let at = |ix: i32, iy: i32| {
+        if ix >= 0 && (ix as usize) < from.w && iy >= 0 && (iy as usize) < from.h {
+            from.data[iy as usize * from.w + ix as usize] as u32
+        } else {
+            0
+        }
+    };
+    let top = at(ix, iy) * (256 - px) + at(ix + 1, iy) * px;
+    let bottom = at(ix, iy + 1) * (256 - px) + at(ix + 1, iy + 1) * px;
+    ((top * (256 - py) + bottom * py + 32768) >> 16) as u8
+}
+
+/// The smallest value that at least this share of the pixels doesn't exceed.
+fn rank(counts: &[u32; 256], total: usize, percent: usize) -> usize {
+    let mut seen = 0;
+    for v in 0..256 {
+        seen += counts[v] as usize;
+        if seen * 100 >= total * percent {
+            return v;
+        }
+    }
+    255
+}
+
+/// Gives a line full contrast, dark on light: 0 is paper and 1 is ink. Then adds columns of
+/// zeros up to a multiple of 8.
+fn stretch(crop: &Image, out: &mut Plane) {
+    let total = crop.h * crop.w;
+    let mut counts = histogram(&crop.data[..total]);
+    let mut flip = 0;
+    if 2 * rank(&counts, total, 50) > rank(&counts, total, 2) + rank(&counts, total, 98) {
+        flip = 255; // light text on a dark ground
+        counts.reverse();
+    }
+    let paper = rank(&counts, total, 40);
+    let span = (rank(&counts, total, 99) - paper).max(64);
+    (out.h, out.w) = (crop.h, crop.w.next_multiple_of(LINE_MULTIPLE));
+    out.data.resize(out.h * out.w, 0.0);
+    for y in 0..crop.h {
+        let row = &mut out.data[y * out.w..(y + 1) * out.w];
+        scale_values(crop.row(y), flip, paper as u8, span as u8, &mut row[..crop.w]);
+        row[crop.w..].fill(0.0);
+    }
+}
+
+/// Puts `paper` at 0, and `span` above it at 1, after inverting the pixels if `flip` is 255.
+fn scale_values(from: &[u8], flip: u8, paper: u8, span: u8, out: &mut [f32]) {
+    let one = |v: u8| (v ^ flip).saturating_sub(paper).min(span) as f32 / span as f32;
+    let n = from.len() / 8 * 8;
+    for (v, o) in from[..n].chunks_exact(8).zip(out[..n].chunks_exact_mut(8)) {
+        let v = u8x8::from_slice(v) ^ u8x8::splat(flip);
+        let v = v.saturating_sub(u8x8::splat(paper)).simd_min(u8x8::splat(span));
+        (v.cast::<f32>() / f32x8::splat(span as f32)).copy_to_slice(o);
+    }
+    for (&v, o) in from[n..].iter().zip(&mut out[n..]) {
+        *o = one(v);
+    }
+}

@@ -38,4 +38,4 @@ fi
 # Rendering a page takes about a quarter of the time of reading it.
 jobs=$(((cores + 3) / 4))
 "$python" "$root/page-source/page_source.py" "${source[@]}" --jobs "$jobs" -- "$file" |
-  "$root/build/netra" --cores "$cores" "${engine[@]}"
+  "$root/build/netra" --models "$root/models" --cores "$cores" "${engine[@]}"

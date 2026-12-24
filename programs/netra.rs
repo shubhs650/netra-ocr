@@ -4,13 +4,16 @@
 //! text to standard output. `ocr` starts both.
 
 use netra::output::Format;
-use netra::page::{GreyPage, PageText};
+use netra::page::GreyPage;
+use netra::read::{Models, PageWork, read_page};
 use netra::serve::serve;
 use std::time::Instant;
 
-const USAGE: &str = "usage: netra [--format text|json|hocr] [--cores N] [--stats]";
+const USAGE: &str =
+    "usage: netra [--models FOLDER] [--format text|json|hocr] [--cores N] [--stats]";
 
 struct Options {
+    models: String,
     format: Format,
     cores: usize,
     has_stats: bool,
@@ -25,8 +28,15 @@ fn main() {
         }
     };
     let start = Instant::now();
+    let folder = &options.models;
+    let models = Models::load(&format!("{}/finder.ntr", folder), &format!("{}/reader.ntr", folder));
+    // Pages with a sound text layer need no models, so a missing one only fails the others.
+    let read = |page: &GreyPage, work: &mut PageWork| match &models {
+        Ok(models) => Ok(read_page(models, page, work)),
+        Err(error) => Err(format!("the models in {} don't load: {}", folder, error.0)),
+    };
     let (mut input, mut output) = (std::io::stdin().lock(), std::io::stdout());
-    let result = serve(&mut input, &mut output, options.format, options.cores, || (), read_page);
+    let result = serve(&mut input, &mut output, options.format, options.cores, PageWork::new, read);
     match result {
         Ok(totals) => {
             if options.has_stats {
@@ -52,14 +62,10 @@ fn main() {
     }
 }
 
-/// Milestone M3 replaces this with the page pipeline.
-fn read_page(_: &GreyPage, _: &mut ()) -> Result<PageText, String> {
-    Err(String::from("the page is an image, and there are no trained models yet"))
-}
-
 fn options() -> Result<Options, String> {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let mut options = Options { format: Format::Text, cores, has_stats: false };
+    let mut options =
+        Options { models: String::from("models"), format: Format::Text, cores, has_stats: false };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -73,6 +79,10 @@ fn options() -> Result<Options, String> {
             "--cores" => match args.next().unwrap_or_default().parse::<usize>() {
                 Ok(cores) if (1..=1024).contains(&cores) => options.cores = cores,
                 _ => return Err(String::from("--cores needs a number from 1 to 1024")),
+            },
+            "--models" => match args.next() {
+                Some(folder) => options.models = folder,
+                None => return Err(String::from("--models needs a folder")),
             },
             "--stats" => options.has_stats = true,
             _ => return Err(format!("unknown option '{}'", arg)),

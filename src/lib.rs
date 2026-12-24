@@ -6,20 +6,27 @@
 //! builds the same source as a check, since their outputs have to match bit for bit.
 
 pub mod act;
+pub mod clean;
 pub mod conv;
 pub mod crc;
+pub mod ctc;
+pub mod cut;
 pub mod dwconv;
 pub mod elementwise;
 pub mod gemm;
+pub mod lines;
 pub mod message;
 pub mod net;
+pub mod order;
 pub mod output;
 pub mod page;
 pub mod queue;
+pub mod read;
 pub mod reference;
 pub mod resample;
 pub mod serve;
 pub mod shape;
+pub mod skew;
 pub mod stem;
 pub mod tensor;
 pub mod weights;
