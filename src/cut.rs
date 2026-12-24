@@ -55,7 +55,7 @@ pub struct Place {
 }
 
 /// Where an image lies on the page: page = origin + x * (ux, uy) + y * (-uy, ux).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Frame {
     pub ox: f64,
     pub oy: f64,

@@ -52,7 +52,7 @@ Tesseract 5 got the same pixels.
 | | Netra | Tesseract |
 | --- | ---: | ---: |
 | 2,000 clean made lines, 8 to 12 points at 200 dpi | 1.05 | 4.37 |
-| 8,000 such lines | 0.96 | not measured |
+| 48,000 such lines | 0.98 | not measured |
 | 2,000 damaged made lines | 3.33 | 9.41 |
 | 2,000 clean made lines, 5.5 to 7.5 points | 1.41 | 5.11 |
 | 40 clean made pages | 1.53 | 1.25 |

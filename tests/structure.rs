@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Finds the parts of some pages and the cells of their tables, and compares them with those that
-//! the plain Python version finds. `tests/make_structure.py` writes the pages and the answers.
+//! Finds the parts of some pages, their pictures and the cells of their tables, and compares them with
+//! those that the plain Python version finds. `tests/make_structure.py` writes the pages and the answers.
 //!
 //!     structure MODEL FIXTURE
 
@@ -10,6 +10,7 @@ use netra::document::Part;
 use netra::look::{Rule, Style, Tiles};
 use netra::order::Box;
 use netra::page::{Kind, Line, PageText, Word};
+use netra::pictures::add_pictures;
 use netra::structure::Structure;
 
 const KINDS: [Kind; 4] = [Kind::Body, Kind::Header, Kind::Footer, Kind::PageNumber];
@@ -66,6 +67,9 @@ fn pages(text: &str) -> Vec<PageText> {
 fn write(out: &mut Vec<String>, part: &Part) {
     let lines: Vec<String> = part.lines.iter().map(|i| i.to_string()).collect();
     out.push(format!("part {} {}", part.role.name(), lines.join(" ")));
+    if let Some([x0, y0, x1, y1]) = part.area {
+        out.push(format!("area {:.3} {:.3} {:.3} {:.3}", x0, y0, x1, y1));
+    }
     let Some(grid) = &part.grid else { return };
     out.push(format!("grid {} {}", grid.rows, grid.columns));
     for cell in &grid.cells {
@@ -94,9 +98,9 @@ fn main() {
     let pages = pages(pages_text);
     let mut found = Vec::new();
     for page in &pages {
-        for part in structure.parts(page) {
-            write(&mut found, &part);
-        }
+        let mut parts = structure.parts(page);
+        add_pictures(page, &mut parts);
+        parts.iter().for_each(|part| write(&mut found, part));
     }
     let expected: Vec<&str> = answers.lines().collect();
     for (i, (one, two)) in found.iter().zip(&expected).enumerate() {
@@ -104,7 +108,13 @@ fn main() {
     }
     assert!(found.len() == expected.len(), "{} answers, not {}", found.len(), expected.len());
     let tables = found.iter().filter(|row| row.starts_with("grid ")).count();
-    println!("the parts of {} pages and the cells of {} tables are right", pages.len(), tables);
+    let pictures = found.iter().filter(|row| row.starts_with("area ")).count();
+    println!(
+        "the parts of {} pages with {} tables and {} pictures are right",
+        pages.len(),
+        tables,
+        pictures
+    );
 
     // Damaged trees never lead out of their file.
     let model = std::fs::read(&args[1]).expect("the model");
@@ -117,7 +127,8 @@ fn main() {
         damaged[12..16].copy_from_slice(&crc.to_le_bytes());
         match netra::weights::File::parse(&damaged).and_then(|file| Structure::new(&file)) {
             Ok(structure) => {
-                structure.parts(&pages[k % pages.len()]);
+                let page = &pages[k % pages.len()];
+                add_pictures(page, &mut structure.parts(page));
             }
             Err(_) => refused += 1,
         }

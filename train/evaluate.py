@@ -2,6 +2,7 @@
 """Measures the models on made lines and pages with unseen fonts and texts, next to Tesseract.
 
     python train/evaluate.py lines --finder models/finder.ntr --reader models/reader.ntr --count 2000
+    python train/evaluate.py lines --finder models/finder.ntr --reader models/reader.ntr --sets clean --count 48000
     python train/evaluate.py pages --finder models/finder.ntr --reader models/reader.ntr --count 40
 
 Both engines get the same pixels, at 200 dpi. Errors are in percent of the characters: `exact`
@@ -137,7 +138,7 @@ def show_fonts(name, engine, families, pairs):
 
 def lines(a, pool):
     for name in a.sets or SETS:
-        parts = 8
+        parts = max(8, a.count // 500)
         made = [x for p in pool.map(make_lines, [(name, i, a.count // parts) for i in range(parts)]) for x in p]
         cuts = [[m[0] for m in made[i :: a.workers]] for i in range(a.workers)]
         read = [None] * len(made)

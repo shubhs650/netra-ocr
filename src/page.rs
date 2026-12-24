@@ -3,6 +3,7 @@
 //! A page's image, and the text that was read from it. The page source, the page pipeline and the
 //! output writers all meet here.
 
+use crate::cut::Frame;
 use crate::look::{Rule, Style, Tiles};
 use crate::order::Box;
 use std::sync::Arc;
@@ -15,6 +16,8 @@ pub struct GreyPage {
     pub stride: usize,
     pub dpi: usize,
     pub pixels: Vec<u8>,
+    /// The page in color at half its size, as blue, green and red, or nothing.
+    pub colors: Vec<u8>,
 }
 
 impl GreyPage {
@@ -116,6 +119,8 @@ pub struct PageText {
     pub rules: Vec<Rule>,
     /// How dark the page is in each place, likewise.
     pub tiles: Tiles,
+    /// Where the upright page lies on the image, in its pixels.
+    pub view: Frame,
     /// The left, top, right and bottom of the upright page.
     pub ends: [f64; 4],
     /// The page without the numbers of its lines, if it has any and somebody wants to know.

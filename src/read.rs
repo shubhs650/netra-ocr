@@ -390,7 +390,14 @@ fn smaller(page: &GreyPage, times: usize, dpi: usize) -> GreyPage {
         halve(&image, &mut half);
         image = half;
     }
-    GreyPage { width: image.w, height: image.h, stride: image.w, dpi, pixels: image.data }
+    GreyPage {
+        width: image.w,
+        height: image.h,
+        stride: image.w,
+        dpi,
+        pixels: image.data,
+        ..GreyPage::default()
+    }
 }
 
 /// Reads a page whose sides are `times` smaller than those of the page that `text` is for. Known
@@ -498,6 +505,13 @@ fn read_whole(
     let shown: Vec<&str> = texts.iter().map(|text| text.as_str()).collect();
     let kinds = find_kinds(&parts, &shown, ends[1], ends[3]);
     (text.rules, text.tiles, text.ends) = (rules, tiles, ends);
+    let (size, turn) = (times as f64, if is_flipped { -1.0 } else { 1.0 });
+    text.view = Frame {
+        ox: attempt.frame.ox * size,
+        oy: attempt.frame.oy * size,
+        ux: attempt.frame.ux * size * turn,
+        uy: attempt.frame.uy * size * turn,
+    };
     let limits = [text.width as i32, text.height as i32];
     let looks: Vec<Look> = texts.iter().map(|text| Look::new(text)).collect();
     for (number, block) in order(&tight, &looks).iter().enumerate() {

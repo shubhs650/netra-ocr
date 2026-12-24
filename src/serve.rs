@@ -216,15 +216,17 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                         }
                     };
                     let is_read = matches!(job.work, Work::Image(_) | Work::Jpeg(_));
+                    let (mut used, mut is_decoded) = (None, false);
                     let result = match job.work {
                         Work::Image(image) => {
                             let text = reader.read(&image, &mut memory, &|share| crew.call(share));
-                            empty.push(image);
+                            used = Some(image);
                             text.map(|text| (text, Source::Image))
                         }
-                        Work::Jpeg(file) => {
-                            let result = decode(&mut decoder, &file, &mut decoded);
+                        Work::Jpeg(mut file) => {
+                            let result = decode(&mut decoder, &mut file, &mut decoded);
                             empty.push(file);
+                            is_decoded = true;
                             result
                                 .and_then(|()| {
                                     reader.read(&decoded, &mut memory, &|share| crew.call(share))
@@ -233,7 +235,7 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                         }
                         Work::Both(image, words) => {
                             let text = reader.place(&image, words, &mut memory);
-                            empty.push(image);
+                            used = Some(image);
                             text.map(|text| (text, Source::TextLayer))
                         }
                         Work::Done(result) => result.map(|mut text| {
@@ -242,7 +244,11 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                         }),
                     };
                     let mut finished = Finished { page: job.page, dpi: job.dpi, result };
-                    let made = form.page(job.turn, &mut finished);
+                    let image = if is_decoded { Some(&decoded) } else { used.as_ref() };
+                    let made = form.page(job.turn, &mut finished, image);
+                    if let Some(image) = used {
+                        empty.push(image);
+                    }
                     let mut sink = lock(&sink);
                     sink.count(job.turn, &finished, is_read);
                     sink.add(job.turn, made);
@@ -287,12 +293,13 @@ pub fn skip<I: Read>(input: &mut I) -> Result<(), String> {
 }
 
 /// Turns a page whose pixels are a JPEG file into one with pixels.
-fn decode(decoder: &mut Decoder, file: &GreyPage, page: &mut GreyPage) -> Result<(), String> {
+fn decode(decoder: &mut Decoder, file: &mut GreyPage, page: &mut GreyPage) -> Result<(), String> {
     decoder
         .decode(&file.pixels, (file.width, file.height), &mut page.pixels)
         .map_err(String::from)?;
     (page.width, page.height, page.stride) = (file.width, file.height, file.width);
     page.dpi = file.dpi;
+    std::mem::swap(&mut page.colors, &mut file.colors);
     Ok(())
 }
 

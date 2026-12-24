@@ -7,10 +7,10 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | --- | --- |
 | M0. Foundation | Done |
 | M1. Compute core | Done |
-| M2. Data and models | Done. The gate for clean lines, under 1% errors, is met only just: 0.96% on 8,000 lines, but 1.05% on the first 2,000 of them. [docs/MODELS.md](docs/MODELS.md) has the results |
+| M2. Data and models | Done. The gate for clean lines, under 1% errors, is met only just: 0.98% on 48,000 lines, but 1.05% on the first 2,000 of them. [docs/MODELS.md](docs/MODELS.md) has the results |
 | M3. Reading a page | Done |
 | M4. PDF to text at full speed | Done |
-| M5. Public benchmark | Done with the final weights: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
+| M5. Public benchmark | Done: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | M6. Int8 and proofs | Done |
 | M7. Win and release | [v0.1](https://github.com/shubhs650/netra-ocr/releases/tag/v0.1) is the first release. It meets all targets, but scaling was only measured on 4 virtual cores, not on physical ones |
 
@@ -32,7 +32,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M1 | Every layer within 1e-4 of PyTorch | Yes: 30 fixtures, worst error 5.7e-7 |
 | M1 | Both compilers agree | Yes: identical bits on all fixtures |
 | M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
-| M2 | Under 1% character errors on unseen fonts, clean at 200 dpi | Only just: 0.96% on 8,000 lines, where 90% of samples lie between 0.88 and 1.05%. The first 2,000 of them, which were the measure before, have 1.05%, and Tesseract 4.37%. Half of the 83 font families have less than 0.45%, and four odd ones hold 53% of the errors |
+| M2 | Under 1% character errors on unseen fonts, clean at 200 dpi | Only just: 0.98% on 48,000 lines, where 90% of samples lie between 0.95 and 1.02%. The first 2,000 of them, which were the measure before, have 1.05%, and Tesseract 4.37%. Half of the 83 font families have less than 0.45%, and four odd ones hold 53% of the errors |
 | M2 | Fewer errors than Tesseract on the damaged set | Yes: 3.33% and 9.41% on 2,000 lines, and 4.40% and 9.16% on 40 pages |
 | M3 | Bit-stable output | Yes: 968 results are the same bits from Python and both compilers, and 400 odd pages give the same text from both compilers and in repeated runs |
 | M3 | Text error within 0.1 points of the PyTorch pipeline | Yes: 1.48% and 1.49% on 60 made pages, many of them badly damaged, with the same text in 3,945 of 3,971 lines (`train/read_pages.py`, 8-bit weights of commit fce212a) |
@@ -48,7 +48,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up. Since then 81 ms a page for that PDF with AVX2 on a faster machine, or 60 to 62 with AVX-512 VNNI, and 47 to 55 for JPEG scans of it |
 | M4 | 85% scaling | Yes: no loss measurable on 4 virtual cores. Not measured on more. |
-| M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. With AVX2 Netra is 4.0 times as fast as Indra Tiny. It has 0.045 on OmniDocBench (target 0.058), and 3.5% on BHL (target: below the 5.7% of Indra Tiny) |
+| M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. At af68f87 Netra is 3.9 times as fast as Indra Tiny with AVX2. It has 0.041 on OmniDocBench (target 0.058), and 4.2% on BHL (target: below the 5.7% of Indra Tiny). v0.1 had 0.045 and 3.5%: since then lines on scans with columns are joined more often |
 | M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 261 to 370. Both now include scaling, adding and storing, and the proof covers those too. |
 | M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
 | M6 | Accuracy loss under 0.1 points | Yes: 0.01 points on 2,000 clean made lines and 0.05 on 2,000 damaged ones, without training for 8 bits |
@@ -70,7 +70,10 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 3. **A quality for each page, and whole folders.** `ocr FOLDER --output OTHER` reads all PDFs in it, goes
    on after a stop, and lists all pages with their quality in `report.csv`. Quality and the true share of
    right words have a correlation of 0.96 (`src/quality.rs`, `tests/folders.py`).
-4. **Next:** pictures in Word and HTML, then tables without lines, whose wide cells aren't found.
+4. **Pictures in Word and HTML.** `src/pictures.rs` finds photos, charts and drawings by the ink that isn't
+   text, and `src/jpeg_writer.rs` writes them in color. `tests/pictures.py` checks place and colors.
+5. **Next:** tables without lines, whose wide cells aren't found, and figures that come out in several
+   pieces because their panels lie far apart.
 
 ## Next
 

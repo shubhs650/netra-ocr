@@ -6,7 +6,8 @@
 use crate::document::{Block, Document, Part, Role, Run, blocks};
 use crate::hyphens::body_lines;
 use crate::overlay::{Layer, Overlay, Update};
-use crate::page::{Bounds, Kind, Line, PageText, join};
+use crate::page::{Bounds, GreyPage, Kind, Line, PageText, join};
+use crate::pictures::{add_pictures, bounds};
 use crate::quality::quality;
 use crate::structure::Structure;
 use crate::{html, markdown, word};
@@ -66,21 +67,27 @@ impl Output {
         }
     }
 
-    /// The page that is at place `turn` in the output. It fails if it can't be written.
-    pub fn page(&self, turn: usize, finished: &mut Finished) -> Made {
+    /// The page that is at place `turn` in the output. It fails if it can't be written. Pictures
+    /// come from its image.
+    pub fn page(&self, turn: usize, finished: &mut Finished, image: Option<&GreyPage>) -> Made {
         let overlay = match self {
             Output::Text(format, structure) => {
                 return Made::Text(format.page(turn, finished, structure.as_ref()));
             }
-            Output::Document(_, structure) => {
+            Output::Document(format, structure) => {
                 let Ok((page, _)) = &finished.result else {
                     return Made::Blocks([0.0; 2], Vec::new());
                 };
                 let points = 72.0 / finished.dpi.max(1) as f32;
                 let size = [page.width as f32 * points, page.height as f32 * points];
                 let page = page.bare();
-                let parts = structure.parts(page);
-                return Made::Blocks(size, blocks(finished.page, page, finished.dpi, &parts));
+                let mut parts = structure.parts(page);
+                // Markdown has no place for the files.
+                if *format != DocumentFormat::Markdown {
+                    add_pictures(page, &mut parts);
+                }
+                let blocks = blocks(finished.page, page, finished.dpi, &parts, image);
+                return Made::Blocks(size, blocks);
             }
             Output::Pdf(overlay) => overlay,
         };
@@ -268,10 +275,12 @@ fn json(out: &mut String, finished: &Finished, structure: Option<&Structure>) {
     if let Some(structure) = structure {
         out.push_str(",\"blocks\":[");
         let page = page.bare();
-        let parts = structure.parts(page);
-        for (i, (part, block)) in parts.iter().zip(blocks(0, page, dpi, &parts)).enumerate() {
+        let mut parts = structure.parts(page);
+        add_pictures(page, &mut parts);
+        let blocks = blocks(0, page, dpi, &parts, None);
+        for (i, (part, block)) in parts.iter().zip(&blocks).enumerate() {
             out.push_str(if i == 0 { "\n " } else { ",\n " });
-            json_block(out, page, part, &block);
+            json_block(out, page, part, block);
         }
         out.push(']');
     }
@@ -281,7 +290,8 @@ fn json(out: &mut String, finished: &Finished, structure: Option<&Structure>) {
 fn json_block(out: &mut String, page: &PageText, part: &Part, block: &Block) {
     out.push_str(&format!("{{\"role\":\"{}\"", block.role.name()));
     let boxes = part.lines.iter().map(|&i| page.lines[i].bounds);
-    let whole = boxes.reduce(join).unwrap_or_default();
+    let lines = boxes.reduce(join).unwrap_or_default();
+    let whole = part.area.map_or(lines, |area| bounds(page, area));
     out.push_str(&format!(",\"box\":{:?},\"lines\":{:?}", whole, part.lines));
     if block.role == Role::Item && !block.marker.is_empty() {
         out.push_str(",\"marker\":");

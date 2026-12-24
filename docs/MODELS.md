@@ -97,6 +97,7 @@ result counts. The commands are at the top of `train/evaluate.py`.
 | --- | --- | --- | --- |
 | 2,000 clean lines, 8 to 12 points at 200 dpi | 1.52 | **1.05** | 4.37 |
 | 8,000 such lines | | **0.96** | |
+| 48,000 such lines | | **0.98** | |
 | 2,000 damaged lines | 4.63 | **3.33** | 9.41 |
 | 2,000 clean lines, 5.5 to 7.5 points | 1.94 | **1.41** | 5.11 |
 | 2,000 clean lines in display fonts | 3.94 | **2.18** | 6.42 |
@@ -104,9 +105,9 @@ result counts. The commands are at the top of `train/evaluate.py`.
 | 40 damaged pages | | **4.40** | 9.16 |
 
 The gate for clean print is under 1%. On the 2,000 lines that all earlier weights were measured on, 1.05%
-misses it. On 8,000 lines, which include these, 0.96% meets it, but only just: 90% of random samples
-of so many lines have between 0.88 and 1.05%. The weights of v0.1 have 0.98% there with the same
-engine. Of the 83 font families, half have less than 0.45% errors. One, the decorative Sankofa
+misses it. On 48,000 lines, which include these, 0.98% meets it, but only just: 90% of random samples of
+so many lines have between 0.95 and 1.02%, and each sixth of them has between 0.96 and 1.01%. The
+weights of v0.1 have 0.98% on the first 8,000 with the same engine, where these have 0.96%. Of the 83 font families, half have less than 0.45% errors. One, the decorative Sankofa
 Display, holds 18% of all errors on the 8,000 lines, and three more with odd letter shapes (Yuji Boku,
 Yuji Mai, Wire One) another 35%. Most of the rest are in strings of random characters, where a
 language model can't help.
@@ -164,6 +165,10 @@ of each set, before the change to 8 bits:
 
 The careful reader gains as much, and both are averages in `models/`. Learning from the careful
 reader's scores, on the other hand, brought nothing: `DECISIONS.md` has the numbers.
+
+A fourth run with more made lines didn't help any more. Its average with the third has 3% fewer
+errors alone, but in the whole engine it has 0.99% on the 48,000 clean lines, where the one in use has
+0.98%.
 
 **The careful reader** is the design `large`, with twice the reader's multiply-adds. It learned from
 the same lines for 30,000 steps, and its errors stayed the same from step 26,000. Two more runs of

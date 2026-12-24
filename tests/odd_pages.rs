@@ -164,7 +164,7 @@ fn made(n: usize, random: &mut Random) -> GreyPage {
             } as u8;
         }
     }
-    GreyPage { width, height, stride, dpi, pixels }
+    GreyPage { width, height, stride, dpi, pixels, ..GreyPage::default() }
 }
 
 fn check(page: &GreyPage, text: &PageText) {
@@ -190,7 +190,8 @@ fn check(page: &GreyPage, text: &PageText) {
 fn broken_pages(models: &Models, work: &mut PageWork) {
     let sizes = [(0, 0, 0), (0, 5, 0), (5, 0, 5), (10, 10, 9), (10, 11, 10), (5, usize::MAX, 5)];
     for (width, height, stride) in sizes {
-        let page = GreyPage { width, height, stride, dpi: 200, pixels: vec![200; 100] };
+        let pixels = vec![200; 100];
+        let page = GreyPage { width, height, stride, dpi: 200, pixels, ..GreyPage::default() };
         assert!(read_page(models, &page, work).lines.is_empty(), "a broken page has text");
     }
     let (width, height) = (16_500, 40);
@@ -200,6 +201,6 @@ fn broken_pages(models: &Models, work: &mut PageWork) {
             *pixel = 20;
         }
     }
-    let page = GreyPage { width, height, stride: width, dpi: 200, pixels };
+    let page = GreyPage { width, height, stride: width, dpi: 200, pixels, ..GreyPage::default() };
     check(&page, &read_page(models, &page, work));
 }

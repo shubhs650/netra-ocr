@@ -97,7 +97,7 @@ impl Made {
                 pixels[y as usize * stride + x as usize] = v;
             }
         }
-        GreyPage { width, height, stride, dpi: self.dpi, pixels }
+        GreyPage { width, height, stride, dpi: self.dpi, pixels, ..GreyPage::default() }
     }
 
     fn pixel(&self, w: i64, h: i64, x: i64, y: i64) -> u8 {

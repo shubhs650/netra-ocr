@@ -53,8 +53,8 @@ Each page also has `blocks`, in reading order, which say what its lines are:
 
 | Field | Meaning |
 | --- | --- |
-| `role` | `text`, `heading`, `item`, `caption`, `note`, `table`, `contents`, `formula` or `loose`. The last one is text that belongs to no other, such as labels in a drawing |
-| `box` | The smallest box around its lines |
+| `role` | `text`, `heading`, `item`, `caption`, `note`, `table`, `contents`, `formula`, `loose` or `picture`. `loose` is text that belongs to no other, such as a stamp. A `picture` is a photo, a chart or a drawing, and its text is what is written in it |
+| `box` | The smallest box around its lines, or the box of a picture |
 | `lines` | Its lines, by their places in `lines`, from 0 |
 | `marker` | An item's bullet or number, which isn't in its `text` |
 | `rows`, `columns` | The size of a table |
@@ -69,7 +69,9 @@ everything comes from the picture.
 
 - Bold and italic words stay bold and italic. Headings have six levels, by their numbers and sizes.
 - Cells of a table may span rows and columns. Spans over rows are found only where the table has lines.
-- Formulas come as plain characters. Pictures and charts are left out.
+- Formulas come as plain characters.
+- Word and HTML files have the page's photos, charts and drawings, in color and at 200 dpi. The words in
+  them are the picture's description, which a search in HTML doesn't find. Markdown leaves pictures out.
 - A paragraph or a table is sometimes split in two, or a heading taken for text, so look over what
   matters.
 

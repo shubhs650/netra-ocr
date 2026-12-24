@@ -2,7 +2,7 @@
 
 //! Writes a document as a Word file, which is a ZIP archive of XML files.
 
-use crate::document::{BULLETS, Block, Document, Role, Run, Table, TableCell};
+use crate::document::{BULLETS, Block, Document, Image, Role, Run, Table, TableCell};
 use crate::html::escape;
 use crate::zip::pack;
 
@@ -12,6 +12,7 @@ const MAIN: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main
 const TYPES: &str = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
 <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
 <Default Extension=\"xml\" ContentType=\"application/xml\"/>\
+<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>\
 <Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>\
 <Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\
 <Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>\
@@ -21,8 +22,11 @@ const PACKAGE: &str = "<Relationships xmlns=\"http://schemas.openxmlformats.org/
 </Relationships>";
 const LINKS: &str = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
 <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\
-<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>\
-</Relationships>";
+<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>";
+const LINKS_END: &str = "</Relationships>";
+const PICTURE_LINK: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006";
 
 /// In twentieths of a point, as all lengths here.
 const INCH: usize = 1440;
@@ -30,6 +34,10 @@ const INCH: usize = 1440;
 const STEP: usize = 360;
 /// The deepest level of a list that Word knows.
 const DEEPEST: usize = 8;
+/// Drawings have this many units in a twentieth of a point.
+const DRAWN: usize = 635;
+/// More files than this don't fit into the archive.
+const MOST_PICTURES: usize = 65_000;
 /// Half points for headings of level 1 to 6.
 const SIZES: [usize; 6] = [36, 30, 26, 24, 22, 22];
 
@@ -38,18 +46,41 @@ pub fn write(document: &Document) -> Option<Vec<u8>> {
     let body = body(document);
     let (styles, bullets) = (styles(), bullets());
     let with_start = |text: &str| format!("{}{}", XML, text);
-    pack(&[
-        ("[Content_Types].xml", with_start(TYPES).as_bytes()),
-        ("_rels/.rels", with_start(PACKAGE).as_bytes()),
-        ("word/_rels/document.xml.rels", with_start(LINKS).as_bytes()),
+    let pictures: Vec<&Image> = pictures(document).collect();
+    let mut links = with_start(LINKS);
+    for number in 1..=pictures.len() {
+        links.push_str(&format!(
+            "<Relationship Id=\"picture{0}\" Type=\"{1}\" Target=\"media/picture{0}.jpg\"/>",
+            number, PICTURE_LINK
+        ));
+    }
+    links.push_str(LINKS_END);
+    let names: Vec<String> =
+        (1..=pictures.len()).map(|number| format!("word/media/picture{}.jpg", number)).collect();
+    let (types, package) = (with_start(TYPES), with_start(PACKAGE));
+    let mut files = vec![
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", package.as_bytes()),
+        ("word/_rels/document.xml.rels", links.as_bytes()),
         ("word/document.xml", body.as_bytes()),
         ("word/styles.xml", styles.as_bytes()),
         ("word/numbering.xml", bullets.as_bytes()),
-    ])
+    ];
+    files.extend(names.iter().zip(&pictures).map(|(name, image)| (name.as_str(), &image.file[..])));
+    pack(&files)
+}
+
+fn pictures(document: &Document) -> impl Iterator<Item = &Image> {
+    document.blocks.iter().filter_map(|block| block.picture.as_ref()).take(MOST_PICTURES)
 }
 
 fn body(document: &Document) -> String {
-    let mut out = format!("{}<w:document xmlns:w=\"{}\"><w:body>\n", XML, MAIN);
+    let mut out = format!(
+        "{}<w:document xmlns:w=\"{}\" xmlns:wp=\"{2}/wordprocessingDrawing\" \
+         xmlns:a=\"{2}/main\" xmlns:pic=\"{2}/picture\" \
+         xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>\n",
+        XML, MAIN, DRAWING
+    );
     let [width, height] = document.size.map(|points| (points * 20.0) as usize);
     let (width, height) = if width > 0 && height > 0 {
         // Word has no larger pages than this.
@@ -58,7 +89,15 @@ fn body(document: &Document) -> String {
         (12240, 15840)
     };
     let margin = (width / 8).min(INCH);
+    let mut count = 0;
     for block in &document.blocks {
+        if let Some(image) = block.picture.as_ref().filter(|_| count < MOST_PICTURES) {
+            count += 1;
+            // Pages have borders of their own, so a picture may be wider than the text here.
+            let tallest = height.saturating_sub(3 * margin).max(margin);
+            picture(&mut out, block, image, count, [width - 2 * margin, tallest]);
+            continue;
+        }
         match &block.table {
             Some(table) => {
                 self::table(&mut out, table, width - 2 * margin);
@@ -78,12 +117,40 @@ fn body(document: &Document) -> String {
     out
 }
 
+/// A picture as a paragraph, not larger than the space, which is in twentieths of a point.
+fn picture(out: &mut String, block: &Block, image: &Image, number: usize, space: [usize; 2]) {
+    let (width, height) = (image.width.max(1.0) * 20.0, image.height.max(1.0) * 20.0);
+    let shrink = (space[0] as f32 / width).min(space[1] as f32 / height).min(1.0);
+    let sides = [width, height].map(|side| ((side * shrink) as usize).max(1) * DRAWN);
+    let mut text = String::new();
+    block.runs.iter().for_each(|run| escape(&mut text, &run.text));
+    let size = format!("cx=\"{}\" cy=\"{}\"", sides[0], sides[1]);
+    let name = format!("id=\"{0}\" name=\"Picture {0}\"", number);
+    out.push_str(&format!(
+        "<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" \
+         distL=\"0\" distR=\"0\"><wp:extent {}/><wp:docPr {} descr=\"{}\"/>",
+        size, name, text
+    ));
+    out.push_str(&format!(
+        "<a:graphic><a:graphicData uri=\"{}/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr {}/>\
+         <pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"picture{}\"/><a:stretch>\
+         <a:fillRect/></a:stretch></pic:blipFill>",
+        DRAWING, name, number
+    ));
+    out.push_str(&format!(
+        "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext {}/></a:xfrm><a:prstGeom prst=\"rect\">\
+         <a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline>\
+         </w:drawing></w:r></w:p>\n",
+        size
+    ));
+}
+
 fn paragraph(out: &mut String, block: &Block) {
     let style = match block.role {
         Role::Heading => format!("Heading{}", block.level.clamp(1, 6)),
         Role::Item => String::from("ListParagraph"),
         Role::Caption => String::from("Caption"),
-        Role::Note | Role::Loose => String::from("Note"),
+        Role::Note | Role::Loose | Role::Picture => String::from("Note"),
         Role::Contents => String::from("TOC1"),
         Role::Text | Role::Formula | Role::Table => String::from("Normal"),
     };

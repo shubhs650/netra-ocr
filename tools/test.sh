@@ -83,8 +83,9 @@ xml.dom.minidom.parse("build/tests/sample.hocr")'
     python3 tests/scans.py
     python3 tests/text_layers.py
     python3 tests/searchable.py build/tests/searchable
+    python3 tests/pictures.py
   else
-    echo "SKIPPED tests/scans.py, text_layers.py, searchable.py and folders.py, which need pypdfium2"
+    echo "SKIPPED tests/scans.py, text_layers.py, searchable.py, pictures.py and folders.py, which need pypdfium2"
   fi
 fi
 echo "all tests passed"

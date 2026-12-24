@@ -89,5 +89,5 @@ fn read_pgm(path: &str, dpi: usize) -> Result<GreyPage, &'static str> {
     if !bytes.starts_with(b"P5") || numbers[2] != 255 || !is_whole {
         return Err("not a binary PGM image of 8 bits");
     }
-    Ok(GreyPage { width, height, stride: width, dpi, pixels })
+    Ok(GreyPage { width, height, stride: width, dpi, pixels, ..GreyPage::default() })
 }

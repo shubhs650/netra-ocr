@@ -19,6 +19,8 @@ th, td { border: 1px solid #bbb; padding: 0.25em 0.6em; text-align: left; vertic
 th { background: #f2f2f2; }
 ul, ol { padding-left: 1.5em; }
 li { list-style: none; }
+figure { margin: 1em 0; }
+img { max-width: 100%; height: auto; }
 ul > li.dot { list-style: disc; }
 .caption { font-weight: bold; font-size: 0.9em; }
 .note, .loose { font-size: 0.85em; color: #555; }
@@ -71,6 +73,18 @@ fn block(out: &mut String, block: &Block) {
         out.push_str("</div>\n");
         return;
     }
+    if let Some(picture) = &block.picture {
+        out.push_str(&format!(
+            "<figure data-page=\"{}\"><img width=\"{:.0}\" alt=\"",
+            page,
+            picture.width * 96.0 / 72.0
+        ));
+        block.runs.iter().for_each(|run| escape(out, &run.text));
+        out.push_str("\" src=\"data:image/jpeg;base64,");
+        base64(out, &picture.file);
+        out.push_str("\"></figure>\n");
+        return;
+    }
     let heading = ["h1", "h2", "h3", "h4", "h5", "h6"][block.level.clamp(1, 6) - 1];
     let (tag, class) = match block.role {
         Role::Heading => (heading, ""),
@@ -80,7 +94,7 @@ fn block(out: &mut String, block: &Block) {
         Role::Note => ("p", "note"),
         Role::Contents => ("p", "contents"),
         Role::Formula => ("p", "formula"),
-        Role::Loose => ("p", "loose"),
+        Role::Loose | Role::Picture => ("p", "loose"),
         Role::Text | Role::Table => ("p", ""),
     };
     out.push_str(&format!("<{}", tag));
@@ -96,6 +110,20 @@ fn block(out: &mut String, block: &Block) {
     // An item stays open, as it may have a list of its own.
     if block.role != Role::Item {
         out.push_str(&format!("</{}>\n", tag));
+    }
+}
+
+const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Writes bytes as text, four letters for each three of them.
+fn base64(out: &mut String, bytes: &[u8]) {
+    for three in bytes.chunks(3) {
+        let all =
+            three.iter().fold(0, |all, &byte| all << 8 | byte as usize) << (8 * (3 - three.len()));
+        for k in 0..4 {
+            let digit = DIGITS[all >> (18 - 6 * k) & 63] as char;
+            out.push(if k <= three.len() { digit } else { '=' });
+        }
     }
 }
 
