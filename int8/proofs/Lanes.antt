@@ -1,0 +1,102 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the instructions for one row do to one vector of sums.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.int8.crate.proofs.Numbers use pair_of_products, two, word, word-add
+from RattleAssembly.Operands use sign_extended
+from RattleAssembly.Proofs.Lanes use joined-lt, lane-first, lane-joined, lane-lane
+from RattleAssembly.State use joined, lane, size16, size32, size8
+from RattleAssembly.Vector use byte_products, on_integers, signed_products
+from RattleIntegers.Integer use magnitude, modulo, ℤ, ◌+ℤ◌
+from RattleIntegers.Proofs.Modulo use modulo-lt
+from native.Nat use mod-eq_of_lt
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Four inputs, in each lane of 32 bits.
+abbrev pub spread : (a : ℕ → ℕ) → ℕ
+spread a = joined size32 8 λ _. lane size32 0 (joined size8 4 a)
+
+-- Weights, four for each lane.
+abbrev pub weights : (u : ℕ → ℤ) → ℕ
+weights u = joined size8 32 λ j. modulo (u j) (2 ^ 8)
+
+abbrev pub pairs : (a : ℕ → ℕ) (u : ℕ → ℤ) → ℕ
+pairs a u = joined size16 16 λ h.
+    on_integers byte_products size16 (lane size16 h (spread a)) (lane size16 h (weights u))
+
+abbrev pub fours : (a : ℕ → ℕ) (u : ℕ → ℤ) (ones : ℕ) → ℕ
+fours a u ones = joined size32 8 λ k.
+    on_integers signed_products size32 (lane size32 k (pairs a u)) (lane size32 k ones)
+
+abbrev pub group_of : (a : ℕ → ℕ) (u : ℕ → ℤ) (k : ℕ) → ℤ
+group_of a u k =
+    two (a 0) (a 1) (u (4 * k + 0)) (u (4 * k + 1))
+    +ℤ two (a 2) (a 3) (u (4 * k + 2)) (u (4 * k + 3))
+
+mod _ (a : ℕ → ℕ) (u : ℕ → ℤ)
+    (are_bytes : (j : ℕ) → a j < 256)
+    (are_small : (j : ℕ) → magnitude (u j) ≤ 64) where
+  input_at : (k i : ℕ) → k < 8 → i < 4 → lane size8 (4 * k + i) (spread a) ≡ a i
+  input_at k i has_k has_i =
+      sym (lane-lane size8 size32 4 i k (spread a) refl has_i)
+      ∙ ap (lane size8 i)
+          (lane-joined size32 k 8 (λ _. lane size32 0 (joined size8 4 a)) has_k
+            ∙ mod-eq_of_lt (modulo_small (joined size8 4 a))
+            ∙ lane-first size32 0 (joined size8 4 a) omega
+            ∙ mod-eq_of_lt (joined-lt size8 4 a))
+      ∙ lane-joined size8 i 4 a has_i
+      ∙ mod-eq_of_lt (are_bytes i)
+    where
+      modulo_small : (n : ℕ) → lane size32 0 n < 2 ^ 32
+      modulo_small n = omega (lane-first size32 0 n omega)
+
+  weight_at : (i : ℕ) → i < 32 → lane size8 i (weights u) ≡ modulo (u i) (2 ^ 8)
+  weight_at i is_in =
+      lane-joined size8 i 32 (λ j. modulo (u j) (2 ^ 8)) is_in
+      ∙ mod-eq_of_lt (modulo-lt (2 ^ 8) omega (u i))
+
+  -- The pair `t` of lane `k`.
+  pair_at : (k t : ℕ) → k < 8 → t < 2
+      → sign_extended size16 size32 (lane size16 t (lane size32 k (pairs a u)))
+        ≡ word (two (a (2 * t)) (a (2 * t + 1)) (u (4 * k + 2 * t)) (u (4 * k + (2 * t + 1))))
+  pair_at k t has_k has_t =
+      let part = λ (v i : ℕ) (is_in : i < 2). lane-lane size8 size16 2 i (2 * k + t) v refl is_in in
+      let at = λ (i : ℕ).
+        let it : 2 * (2 * k + t) + i ≡ 4 * k + (2 * t + i) = omega in it in
+      let zero_more : 2 * t + 0 ≡ 2 * t = omega in
+      let input = λ (i : ℕ) (is_in : i < 2).
+        part (spread a) i is_in ∙ ap (λ n. lane size8 n (spread a)) (at i)
+        ∙ input_at k (2 * t + i) has_k omega in
+      let weight = λ (i : ℕ) (is_in : i < 2).
+        part (weights u) i is_in ∙ ap (λ n. lane size8 n (weights u)) (at i)
+        ∙ weight_at (4 * k + (2 * t + i)) omega in
+      rw (lane-lane size16 size32 2 t k (pairs a u) refl has_t,
+          lane-joined size16 (2 * k + t) 16 _ omega, input 0 omega, input 1 omega, weight 0 omega,
+          weight 1 omega, zero_more)
+        (pair_of_products (a (2 * t)) (a (2 * t + 1)) (u (4 * k + 2 * t))
+          (u (4 * k + (2 * t + 1))) (are_bytes _, are_bytes _) (are_small _, are_small _))
+
+  pub four_at : (ones k : ℕ)
+      → ((h : ℕ) → h < 16 → lane size16 h ones ≡ 1)
+      → k < 8
+      → lane size32 k (fours a u ones) ≡ word (group_of a u k)
+  four_at ones k are_ones has_k =
+      let one = λ (t : ℕ) (has_t : t < 2).
+        lane-lane size16 size32 2 t k ones refl has_t ∙ are_ones (2 * k + t) omega in
+      lane-joined size32 k 8 _ has_k
+      ∙ rw (pair_at k 0 has_k omega, pair_at k 1 has_k omega, one 0 omega, one 1 omega)
+        (omega only (word-add
+          (two (a 0) (a 1) (u (4 * k + 0)) (u (4 * k + 1)))
+          (two (a 2) (a 3) (u (4 * k + 2)) (u (4 * k + 3)))))
+
+  pub advanced : {sums ones : ℕ} (f : ℕ → ℤ)
+      → ((h : ℕ) → h < 16 → lane size16 h ones ≡ 1)
+      → ((k : ℕ) → k < 8 → lane size32 k sums ≡ word (f k))
+      → (k : ℕ)
+      → k < 8
+      → lane size32 k (joined size32 8 λ k. lane size32 k sums + lane size32 k (fours a u ones))
+        ≡ word (f k +ℤ group_of a u k)
+  advanced {ones = ones} f are_ones before k has_k =
+      lane-joined size32 k 8 _ has_k
+      ∙ rw (before k has_k, four_at ones k are_ones has_k) (sym (word-add (f k) (group_of a u k)))

@@ -1,0 +1,86 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Signed numbers in two's complement, and the sums of products that the vector instructions give.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleAssembly.Operands use sign_extended
+from RattleAssembly.State use size16, size32, size8
+from RattleAssembly.Vector use nearest
+from RattleIntegers.Integer use magnitude, modulo, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from RattleIntegers.Proofs.Modulo use modulo-add, modulo-mul
+from native.Nat use mul-le-mul
+from std.Bool use true
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+-- A signed number in 32 bits.
+abbrev pub word : ℤ → ℕ
+word a = modulo a (2 ^ 32)
+
+-- ---- Magnitudes
+
+pub magnitude-add : (a b : ℤ) → magnitude (a +ℤ b) ≤ magnitude a + magnitude b
+magnitude-add a b = omega integers
+
+pub product_within : (a : ℕ) (u : ℤ) → a < 256 → magnitude u ≤ 64 → magnitude (pos a *ℤ u) ≤ 16320
+product_within a (pos n) is_byte is_small =
+    let most : a * n ≤ 255 * 64 = mul-le-mul {n₂ = 255} omega is_small in omega
+product_within a (negsuc n) is_byte is_small =
+    let most : a * suc n ≤ 255 * 64 = mul-le-mul {n₂ = 255} omega is_small in omega (integers, most)
+
+-- ---- Sizes
+
+pub extended8 : (u : ℤ) → magnitude u ≤ 64 → sign_extended size8 size32 (modulo u 256) ≡ word u
+extended8 (pos n) small = grind_qf
+extended8 (negsuc n) small = grind_qf
+
+pub extended16 :
+    (a : ℤ) → magnitude a ≤ 32640 → sign_extended size16 size32 (modulo a 65536) ≡ word a
+extended16 (pos n) small = grind_qf
+extended16 (negsuc n) small = grind_qf
+
+-- `vpmaddubsw` never has to clamp.
+pub unclamped :
+    (a : ℤ) → magnitude a ≤ 32640 → nearest true size16 (word a) % 65536 ≡ modulo a 65536
+unclamped (pos n) small = grind_qf
+unclamped (negsuc n) small = grind_qf
+
+pub word-add : (a b : ℤ) → word (a +ℤ b) ≡ (word a + word b) % 2 ^ 32
+word-add a b = modulo-add (2 ^ 32) omega a b
+
+-- ---- The two instructions
+
+abbrev pub two : (a b : ℕ) (u v : ℤ) → ℤ
+two a b u v = pos a *ℤ u +ℤ pos b *ℤ v
+
+two_within : (a b : ℕ) (u v : ℤ)
+    → a < 256 × b < 256
+    → magnitude u ≤ 64 × magnitude v ≤ 64
+    → magnitude (two a b u v) ≤ 32640
+two_within a b u v are_bytes are_small =
+    omega only (magnitude-add (pos a *ℤ u) (pos b *ℤ v), product_within a u are_bytes.0 are_small.0,
+      product_within b v are_bytes.1 are_small.1)
+
+product_in_word :
+    (a : ℕ) (u : ℤ) → a < 256 → word (pos a *ℤ u) ≡ (a * word u) % 2 ^ 32
+product_in_word a u is_byte =
+    let same : a % 2 ^ 32 ≡ a = omega in
+    modulo-mul (2 ^ 32) omega (pos a) u ∙ ap (λ n. (n * word u) % 2 ^ 32) same
+
+-- A lane of 16 bits, read as a signed number.
+pub pair_of_products : (a b : ℕ) (u v : ℤ)
+    → a < 256 × b < 256
+    → magnitude u ≤ 64 × magnitude v ≤ 64
+    → sign_extended size16 size32
+        (nearest true size16
+            ((0 + a * sign_extended size8 size32 (modulo u 256)
+                + b * sign_extended size8 size32 (modulo v 256)) % 2 ^ 32)
+          % 2 ^ 16)
+      ≡ word (two a b u v)
+pair_of_products a b u v are_bytes are_small =
+    let within = two_within a b u v are_bytes are_small in
+    let sum : (0 + a * word u + b * word v) % 2 ^ 32 ≡ word (two a b u v) =
+      omega only (word-add (pos a *ℤ u) (pos b *ℤ v), product_in_word a u are_bytes.0,
+        product_in_word b v are_bytes.1) in
+    rw (extended8 u are_small.0, extended8 v are_small.1, sum, unclamped (two a b u v) within)
+      (extended16 (two a b u v) within)

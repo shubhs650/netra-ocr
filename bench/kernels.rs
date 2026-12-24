@@ -109,7 +109,7 @@ fn conv(kh: usize, kw: usize, cin: usize, cout: usize, h: usize, w: usize) -> Jo
     let (x, mut out) = (image(h, w, cin, window.margin()), image(h, w, cout, 0));
     let mut scratch = Scratch::default();
     let cost = kh * kw * cin * cout * h * w;
-    (Box::new(move || conv.run(&x, Act::Relu, &mut out, &mut scratch)), cost)
+    (Box::new(move || conv.run(&x, Act::Relu, 0..h, &mut out, &mut scratch)), cost)
 }
 
 fn depthwise(kh: usize, kw: usize, c: usize, h: usize, w: usize) -> Job {
@@ -117,5 +117,5 @@ fn depthwise(kh: usize, kw: usize, c: usize, h: usize, w: usize) -> Job {
     let conv = Depthwise::new(window, c, &numbers(kh * kw * c), &numbers(c));
     let (x, mut out) = (image(h, w, c, window.margin()), image(h, w, c, 0));
     let mut scratch = Scratch::default();
-    (Box::new(move || conv.run(&x, Act::Relu, &mut out, &mut scratch)), kh * kw * c * h * w)
+    (Box::new(move || conv.run(&x, Act::Relu, 0..h, &mut out, &mut scratch)), kh * kw * c * h * w)
 }

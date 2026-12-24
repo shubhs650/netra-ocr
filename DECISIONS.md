@@ -27,3 +27,9 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Upside-down pages are found by the reader's confidence | It costs nothing on upright pages, and needs no model of its own |
 | 2026-12-24 | A worker without a page reads lines of another worker's page | A single page takes about half the time on 4 cores, and pages still come first, so throughput doesn't suffer |
 | 2026-12-24 | A page's ink and lines stay in one place behind a read-write lock, which workers share | Helping needs no copy, no `unsafe` and no new memory for each page |
+| 2026-12-24 | The int8 kernel is a crate of its own in `int8/`, which `src/` uses only in a proved build | `rustc` can't build contracts, and an unproved build would run the slow reference |
+| 2026-12-24 | The int8 kernel takes 6 rows by 16 outputs, and one half of the outputs at a time | It loads fewer weights than taking a row's two halves in turn, and was up to 9% faster |
+| 2026-12-24 | Its inputs lie in blocks of 8 with rows 8 bytes apart, not in groups of 4 | That is how tensors hold their channels, so nothing has to be repacked, and it is as fast |
+| 2026-12-24 | Its inputs have all 8 bits | With 7 bits, one instruction could serve two groups of inputs, but a trial in C was only about 11% faster |
+| 2026-12-24 | `int8::Panel` checks weights and biases once, when a model is loaded | The kernel's contract needs those limits, and then code without contracts can call it |
+| 2026-12-24 | Proof builds use Rattle's own Bazel rules, from the prebuilt toolchain's source | They hold the steps that lead to a verdict, and need no setup but Bazel itself |
