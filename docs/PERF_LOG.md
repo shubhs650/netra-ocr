@@ -1083,3 +1083,6 @@ the mean of the pieces' own error rates:
 Other small pieces stay the same or get slightly better (469 turned ones 29.0 to 28.7%). Of the pairs of
 lines in `train/read_order.py --split test --pages 12`, 727 of 35,801 are torn and 33 in the wrong order,
 where it was 733 and 40.
+
+Whole pages stay the same: 0.441% errors on 125 modern pages and 0.205% on 95 of old books, and in
+`train/read_columns.py` 211 steps back, and 1.50% on 147 pairs, where main (0e0e69d) has 1.48% on the same.
