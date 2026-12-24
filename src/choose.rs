@@ -13,9 +13,9 @@ use std::simd::num::SimdFloat;
 use std::simd::{StdFloat, f32x8, i32x8};
 
 /// For each sixteenth of the language model's cost, when two readers' scores are added.
-const WEIGHT: i32 = 38;
+const WEIGHT: i32 = 32;
 /// For each character, since each one also costs something.
-const BONUS: i32 = 819;
+const BONUS: i32 = 1638;
 
 /// Memory for choosing, and the texts to choose from.
 #[derive(Default)]
