@@ -62,8 +62,12 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 1. **Searchable PDFs, done.** `ocr FILE.pdf --format pdf --output NEW.pdf` puts the text behind the
    pages and leaves the rest of the file as it is ([docs/OUTPUT.md](docs/OUTPUT.md)). `tests/pdf.rs`
    has 4,000 damaged files, and `tests/searchable.py` looks for the words with PDFium.
-2. **Next:** headings, paragraphs, lists, captions and tables as regions, then rows and cells, and
-   with them Markdown, HTML and Word.
+2. **Headings, paragraphs, lists, captions and tables with their cells, a first version.** Decision
+   trees find them (`src/structure.rs`, `src/tables.rs`), and `--format markdown`, `html`, `word` and
+   `json` write them. [docs/MODEL_CARD.md](docs/MODEL_CARD.md) has the results: 95% of the lines in
+   papers are right, and 43% of the tables have no mistake.
+3. **Next:** train again with documents that `train/make_documents.py` prints, because headings get
+   lost on pages with three narrow columns. Then folders with many files, and a score for each page.
 
 ## Next
 

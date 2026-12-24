@@ -176,8 +176,8 @@ def find_steps(scores: np.ndarray, text: Text) -> list[int]:
 # ---------------------------------------------------------------------------------------------
 # Choosing between texts that two readers and the language model gave
 
-CHOICE_WEIGHT = 32  # for each sixteenth of the language model's cost
-CHOICE_BONUS = 1638  # for each character, since each one also costs something
+CHOICE_WEIGHT = 16  # for each sixteenth of the language model's cost, and for each reading
+CHOICE_BONUS = 819  # for each character and each reading, since each character also costs something
 
 
 def likelihood(scores: np.ndarray, text: list[int]) -> int:
@@ -200,15 +200,72 @@ def likelihood(scores: np.ndarray, text: list[int]) -> int:
     return int(max(after_blank[-1], after_char[-1]))
 
 
-def choose(texts: list[list[int]], readers: list[np.ndarray], charset: str, language: Language) -> int:
-    """Which of the texts the readers and the language model together find likeliest."""
-    totals = []
-    for text in texts:
-        total = sum(likelihood(scores, text) for scores in readers)
+def choose(
+    texts: list[list[int]], readings: list[np.ndarray], charset: str, language: Language
+) -> list[tuple[int, int]]:
+    """The text that all readings and the language model together find likeliest. Then it takes over
+    the parts of the others that make it likelier still. Each of its characters is given as the
+    number of its text and its place there."""
+
+    def total(chars: list[tuple[int, int]]) -> int:
+        text = [texts[k][i] for k, i in chars]
+        total = sum(likelihood(scores, text) for scores in readings)
         state = language.start()
         for class_ in text:
             symbol, extra = language.symbol(charset[class_ - 1])
             cost, state = language.after(state, symbol)
-            total += CHOICE_BONUS - CHOICE_WEIGHT * (cost + extra)
-        totals.append(total)
-    return totals.index(max(totals))
+            total += len(readings) * (CHOICE_BONUS - CHOICE_WEIGHT * (cost + extra))
+        return total
+
+    first = [k for k, text in enumerate(texts) if text not in texts[:k]]
+    rivals = [[(k, i) for i in range(len(texts[k]))] for k in first]
+    best = max(rivals, key=total)
+    most = total(best)
+    for rival in rivals:
+        for i, j, k, l in differences([texts[k][i] for k, i in best], [texts[k][i] for k, i in rival]):
+            mix = best[:i] + rival[k:l] + best[j:]
+            if (sum_ := total(mix)) > most:
+                best, most = mix, sum_
+    return best
+
+
+MOST_CELLS = 1 << 18  # texts are not mixed if the lengths of what differs have a larger product
+
+
+def differences(a: list[int], b: list[int]) -> list[tuple[int, int, int, int]]:
+    """The parts a[i:j] and b[k:l] to swap so that as few characters as possible change, from the
+    last to the first."""
+    start = 0
+    while start < min(len(a), len(b)) and a[start] == b[start]:
+        start += 1
+    a, b = a[start:], b[start:]
+    while a and b and a[-1] == b[-1]:
+        a, b = a[:-1], b[:-1]
+    if len(a) * len(b) > MOST_CELLS:
+        return []
+    cells = [[*range(len(b) + 1)]]
+    for i, ours in enumerate(a):
+        row = [i + 1]
+        for j, theirs in enumerate(b):
+            row.append(min(row[-1] + 1, cells[i][j + 1] + 1, cells[i][j] + (ours != theirs)))
+        cells.append(row)
+    found, ends = [], None
+    i, j = len(a), len(b)
+    while i or j:
+        is_pair = i > 0 and j > 0
+        if is_pair and a[i - 1] == b[j - 1] and cells[i][j] == cells[i - 1][j - 1]:
+            if ends:
+                found.append((i, ends[0], j, ends[1]))
+            ends = None
+            i, j = i - 1, j - 1
+            continue
+        ends = ends or (i, j)
+        if is_pair and cells[i][j] == cells[i - 1][j - 1] + 1:
+            i, j = i - 1, j - 1
+        elif i and cells[i][j] == cells[i - 1][j] + 1:
+            i -= 1
+        else:
+            j -= 1
+    if ends:
+        found.append((0, ends[0], 0, ends[1]))
+    return [(start + i, start + j, start + k, start + l) for i, j, k, l in found]

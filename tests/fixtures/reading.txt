@@ -8,14 +8,14 @@ finder 272 368 2bee1ce3 4085daf6eb9061cf 408047d953ddee74 bffffc50eb0abbeb bfaeb
 cropped 272 352 7415d24c 4085daf6eb9061cf 408047d953ddee74
 finder 400 304 71da2d07 3ffbee1feb923200 4080b74d3f33b5f2 bfb731a24f124b73 bffcfe0ae2d6de50
 cropped 400 304 71da2d07 3ffbee1feb923200 4080b74d3f33b5f2
-crop 432 612b036d
-crop 472 729208ae
-crop 208 d232b5d4
-crop 80 68976c15
-crop 376 5a5f9529
-crop 152 ca5e7a17
-crop 88 9ce6d600
-crop 32 d4e387db
+crop 432 612b036d wider 488 98aa20d5
+crop 472 729208ae wider 536 71dd578b
+crop 208 d232b5d4 wider 240 16ea5dc3
+crop 80 68976c15 wider 96 ea819f49
+crop 376 5a5f9529 wider 424 cf25288d
+crop 152 ca5e7a17 wider 176 a19488cf
+crop 88 9ce6d600 wider 104 83f0b49d
+crop 32 d4e387db wider 40 58473f0a
 page 1 grey e4efc968 ink 7c15749a bb79f0ae e657c7e5 1f76d8e8 1a2fe487
 contrast 249 turns 0 slope 11 height 402bf0a3d70a3d71 4033000000000000
 finder 352 512 97f4dddd 0000000000000000 0000000000000000 4000000000000000 0000000000000000
@@ -26,14 +26,14 @@ finder 368 512 9d8e7f2f 408f40cc9da810fc 4086e80623731f3c bffffc50eb0abbeb bfaeb
 cropped 368 512 9d8e7f2f 408f40cc9da810fc 4086e80623731f3c
 finder 528 384 e46a0321 4003f856d2ac5f00 40878766c8757761 bfb9916c5f3a7774 bffff5c777091551
 cropped 528 384 e46a0321 4003f856d2ac5f00 40878766c8757761
-crop 432 1781dd1e
-crop 472 45da5f88
-crop 208 52684e0f
-crop 80 5fea5c5b
-crop 376 914db004
-crop 152 393a5c1b
-crop 88 6d14ab48
-crop 32 1781f73b
+crop 432 1781dd1e wider 488 3832820f
+crop 472 45da5f88 wider 536 1291aa3b
+crop 208 52684e0f wider 240 94e8ed79
+crop 80 5fea5c5b wider 96 dd5cebe4
+crop 376 914db004 wider 424 ad7df367
+crop 152 393a5c1b wider 176 0b8f26d4
+crop 88 6d14ab48 wider 104 a4ea4c2d
+crop 32 1781f73b wider 40 66e49e4b
 page 2 grey 8f6e4e10 ink 449ac039 ad5887ab 73e31981 2cff94ae 6f6ac6f7
 contrast 250 turns 1 slope 20 height 402bf0a3d70a3d71 4033000000000000
 finder 464 320 6cd4eff8 0000000000000000 0000000000000000 4000000000000000 0000000000000000
@@ -44,14 +44,14 @@ finder 464 336 0bbd04ae 4083fb6569a893f0 408cc1763e0cbcc3 bffffc50eb0abbeb bfaeb
 cropped 464 336 0bbd04ae 4083fb6569a893f0 408cc1763e0cbcc3
 finder 352 480 9e3ea2a6 3ff98941c16fb800 408d275c918e5d35 bfb9916c5f3a7774 bffff5c777091551
 cropped 336 464 a9d89b38 3ff98941c16fb800 408d275c918e5d35
-crop 432 62773bdc
-crop 472 7175a889
-crop 208 e08aeb11
-crop 80 a70158ba
-crop 376 d372be09
-crop 152 d71c53d5
-crop 88 bd8bee99
-crop 32 e3d51d52
+crop 432 62773bdc wider 488 3e02c9b8
+crop 472 7175a889 wider 536 4fc069f0
+crop 208 e08aeb11 wider 240 9a810dec
+crop 80 a70158ba wider 96 366c140b
+crop 376 d372be09 wider 424 0a41ed02
+crop 152 d71c53d5 wider 176 b9c0514b
+crop 88 bd8bee99 wider 104 54916169
+crop 32 e3d51d52 wider 40 6a7c2068
 page 3 grey f3d59a7d ink 4c063fee 9cb9614c 99ca13a1 5ae86107 a2d1a9a5
 contrast 228 turns 0 slope 3 height 402bf0a3d70a3d70 4033000000000000
 finder 224 304 6710c511 0000000000000000 0000000000000000 4008000000000000 0000000000000000
@@ -62,14 +62,14 @@ finder 224 320 bb36e9cf 408c19869c95100a 4084d7ce4741e972 c007fd3cb0480cf0 bfb70
 cropped 224 320 bb36e9cf 408c19869c95100a 4084d7ce4741e972
 finder 480 352 3e3d85a4 4001f4823c028d80 4085671a2cb03312 bfb98365bd60ec97 bfffe43f2cb927bd
 cropped 480 352 3e3d85a4 4001f4823c028d80 4085671a2cb03312
-crop 432 d687f827
-crop 472 87cbc841
-crop 208 2d80ae63
-crop 80 321b1380
-crop 376 e14d237d
-crop 152 3b9537c8
-crop 88 3a7ca41d
-crop 32 7383be17
+crop 432 d687f827 wider 488 6ef9c74f
+crop 472 87cbc841 wider 536 85f28ac6
+crop 208 2d80ae63 wider 240 01c86e2e
+crop 80 321b1380 wider 96 16e87348
+crop 376 e14d237d wider 424 3d2846e7
+crop 152 3b9537c8 wider 176 9e8b175e
+crop 88 3a7ca41d wider 104 3faae675
+crop 32 7383be17 wider 40 f54b11eb
 page 4 grey 311b1d81 ink 6d25aaa9 9da13c1f 1733985c dc63a21a e85ba185
 contrast 234 turns 0 slope 5 height 0000000000000000 0000000000000000 turns 1 slope 3 height 0000000000000000 0000000000000000
 finder 48 80 d6aa9fce 0000000000000000 0000000000000000 4000000000000000 0000000000000000
@@ -80,14 +80,14 @@ finder 48 80 cd155116 40605c3b081b9f86 4051bb4b38ce7518 bffffc50eb0abbeb bfaeb4c
 cropped 48 32 a226b9fa 40605c3b081b9f86 4051bb4b38ce7518
 finder 80 48 f8557f0f 3fd4e86109937a00 4052622794bf856d bfb9916c5f3a7774 bffff5c777091551
 cropped 48 48 b3d6577f 40500fcc1c8e1e22 4051959c31c5b1b1
-crop 432 15fc63f7
-crop 472 06904445
-crop 208 b80da714
-crop 80 cce59b08
-crop 376 b41bda67
-crop 152 6eb042bd
-crop 88 68020f80
-crop 32 f8e14de3
+crop 432 15fc63f7 wider 488 e6b5119c
+crop 472 06904445 wider 536 88dae3dc
+crop 208 b80da714 wider 240 3a721d81
+crop 80 cce59b08 wider 96 20ed738c
+crop 376 b41bda67 wider 424 707c4f17
+crop 152 6eb042bd wider 176 0b339ef5
+crop 88 68020f80 wider 104 344436a9
+crop 32 f8e14de3 wider 40 2c86195a
 page 5 grey e5dad47d ink d202ef8d d202ef8d d202ef8d d202ef8d d202ef8d
 contrast 64 turns 0 slope 0 height 0000000000000000 0000000000000000
 finder 16 16 efb5af2e 0000000000000000 0000000000000000 4000000000000000 0000000000000000
@@ -98,14 +98,14 @@ finder 16 16 efb5af2e 3feff8a242a7531b 3ff07ac4fe709702 bffffc50eb0abbeb bfaeb4c
 cropped 0 0 00000000 3feff8a242a7531b 3ff07ac4fe709702
 finder 16 16 efb5af2e 3f646dce34596100 3ff0cc4a0e0b7dc4 bfb9916c5f3a7774 bffff5c777091551
 cropped 0 0 00000000 3f646dce34596100 3ff0cc4a0e0b7dc4
-crop 432 ba968301
-crop 472 93ff81dc
-crop 208 41b489e9
-crop 80 271dde9a
-crop 376 a14f404c
-crop 152 d5f588cb
-crop 88 e32b3905
-crop 32 c71c0011
+crop 432 ba968301 wider 488 d7130aa9
+crop 472 93ff81dc wider 536 ef4fb605
+crop 208 41b489e9 wider 240 aa8911c5
+crop 80 271dde9a wider 96 8a258aec
+crop 376 a14f404c wider 424 8a942f22
+crop 152 d5f588cb wider 176 1ca1c313
+crop 88 e32b3905 wider 104 3d17e889
+crop 32 c71c0011 wider 40 6b3cce6a
 page 6 grey d76dcd6d ink 99003725 af72155b e527ec73 2745eb41 88acd066
 contrast 233 turns 0 slope 3 height 4019666666666666 401e666666666666 turns 1 slope 72 height 402451eb851eb852 401e666666666666
 finder 704 48 7cd15698 0000000000000000 0000000000000000 3fe70a3d70a3d70a 0000000000000000
@@ -116,14 +116,14 @@ finder 704 80 e91f5815 40407c33aa5e46d9 407f4fd364cc8378 bfe707966bca49dc bf961b
 cropped 384 80 997bfed9 4043f08a3a896b87 4070eb15616e154e
 finder 96 704 89ef57e2 3fb5113ca5fc2b00 407f5a558bcf7b36 bfa268b46d864187 bfe702e188e7d1e8
 cropped 96 384 ce8569a3 c026d8bf0f9bd993 4070f888963e9805
-crop 432 98fcfcd3
-crop 472 59c4105e
-crop 208 fb98bfa5
-crop 80 30fec420
-crop 376 3baa6d9f
-crop 152 036ddc52
-crop 88 0a4d5d1f
-crop 32 b045de40
+crop 432 98fcfcd3 wider 488 585a2a9f
+crop 472 59c4105e wider 536 73957ff6
+crop 208 fb98bfa5 wider 240 fe507c0b
+crop 80 30fec420 wider 96 e9edec89
+crop 376 3baa6d9f wider 424 88ae15f6
+crop 152 036ddc52 wider 176 9da440de
+crop 88 0a4d5d1f wider 104 6e955713
+crop 32 b045de40 wider 40 b93655c8
 page 7 grey 5efc062e ink 73f245cd babd8ab5 34f006b2 8b8d86b6 9985687b
 contrast 234 turns 0 slope 11 height 4049666666666666 4033000000000000 turns 1 slope 87 height 4019666666666666 4023000000000000
 finder 64 80 746079c9 0000000000000000 0000000000000000 4000000000000000 0000000000000000
@@ -134,14 +134,14 @@ finder 80 80 3dac6d8b 4062bbaf130e0ab2 40602fdeda2bf0f6 bffffc50eb0abbeb bfaeb4c
 cropped 80 80 3dac6d8b 4062bbaf130e0ab2 40602fdeda2bf0f6
 finder 80 80 7b0c6d0f 3fd7f0ada558be00 40608f66c8757761 bfb9916c5f3a7774 bffff5c777091551
 cropped 80 80 7b0c6d0f 3fd7f0ada558be00 40608f66c8757761
-crop 432 3b2a20ef
-crop 472 3aa59b44
-crop 208 6fe38174
-crop 80 6f2e3927
-crop 376 6cd15639
-crop 152 a33e970f
-crop 88 7b7c1b21
-crop 32 808ff22e
+crop 432 3b2a20ef wider 488 3d812c23
+crop 472 3aa59b44 wider 536 623550b1
+crop 208 6fe38174 wider 240 75dadf1c
+crop 80 6f2e3927 wider 96 405ee251
+crop 376 6cd15639 wider 424 835e677d
+crop 152 a33e970f wider 176 5b51426d
+crop 88 7b7c1b21 wider 104 13313170
+crop 32 808ff22e wider 40 78e93c6b
 page 8 grey 2d0090f2 ink 6abf2b66 4e23fd1a c80b5c21 62a434eb 95c37b42
 contrast 233 turns 0 slope 9 height 4029666666666666 4033000000000000 turns 1 slope 3 height 4026dc28f5c28f5c 4023000000000000
 finder 352 64 16f13121 0000000000000000 0000000000000000 4000000000000000 0000000000000000
@@ -152,14 +152,14 @@ finder 352 80 a91d11c6 405f38ce75176726 4085fdf9181e7cde bffffc50eb0abbeb bfaeb4
 cropped 352 80 a91d11c6 405f38ce75176726 4085fdf9181e7cde
 finder 96 400 9929b1e1 3fd3f33b5f1f4900 408611e0146dce34 bfb731a24f124b72 bffcfe0ae2d6de4f
 cropped 96 400 9929b1e1 3fd3f33b5f1f4900 408611e0146dce34
-crop 432 e64d3661
-crop 472 6426fc7a
-crop 208 b1ca1576
-crop 80 838fa6ad
-crop 376 7606f8a6
-crop 152 dcf14a83
-crop 88 fb99ea6d
-crop 32 7069e723
+crop 432 e64d3661 wider 488 aaefe372
+crop 472 6426fc7a wider 536 fc50814f
+crop 208 b1ca1576 wider 240 7c8cadb1
+crop 80 838fa6ad wider 96 d816c7c8
+crop 376 7606f8a6 wider 424 7bd17fee
+crop 152 dcf14a83 wider 176 67d1d0ad
+crop 88 fb99ea6d wider 104 7217b5e1
+crop 32 7069e723 wider 40 f6e08bee
 page 9 grey fe6fcb2b ink 9c2b0286 f2538e4d 3577f61c 565662af 9edef23a
 contrast 233 turns 0 slope -72 height 4020828f5c28f5c3 4023000000000000 turns 1 slope 0 height 4029666666666666 4033000000000000
 finder 112 208 a712ed3c 0000000000000000 0000000000000000 4000000000000000 0000000000000000
@@ -170,14 +170,14 @@ finder 128 208 27dfa7ea 4078fa3ec412b8ed 406cffa79b1fd7e6 bffffc50eb0abbeb bfaeb
 cropped 112 208 a5f82506 4078fa3ec412b8ed 406cffa79b1fd7e6
 finder 352 208 f94288c4 3fefeb9231cba800 406dfe676be3e905 bfae26ec99fe2ee3 bff2d853e03edd4e
 cropped 336 192 ed7e2d81 3fefeb9231cba800 406dfe676be3e905
-crop 432 1fd60d07
-crop 472 d4b14174
-crop 208 37eebeee
-crop 80 32a6190f
-crop 376 8320d962
-crop 152 60b032f7
-crop 88 6d2121b9
-crop 32 a0837fc9
+crop 432 1fd60d07 wider 488 4f335733
+crop 472 d4b14174 wider 536 cd0f4316
+crop 208 37eebeee wider 240 3bd5c5d0
+crop 80 32a6190f wider 96 974fb90b
+crop 376 8320d962 wider 424 88e55eee
+crop 152 60b032f7 wider 176 7eb5ae3b
+crop 88 6d2121b9 wider 104 f92b6011
+crop 32 a0837fc9 wider 40 cfc6e249
 boxes 0 a3c25707 b8739fe6
 boxes 1 da49e3d1 8c8493eb
 boxes 2 119da9c9 2cff1466
@@ -798,153 +798,153 @@ word eµa 268 292 938
 word cba 296 312 526
 word a°d 320 336 599
 word he 344 356 961
-chosen 0 aeg fef °c°ac|
-chosen 1 °fbcachciba |
+chosen 0 deg ef cf°ac|
+chosen 1 °febacjciba |
 chosen 2 g|
-chosen 3 hjcµcg dh adeµaiµeµddea hacig cdeµhea|
+chosen 3 hµecg dh adeµaiµeµdde ehacg cdeµea|
 chosen 4 ei|
-chosen 5  ai µcaµfab°a hgi cjafhcµ° ° aec °f µgf°e|
-chosen 6 bµ hiai °fch|
+chosen 5  d µcaca ghgi cjafhcµ° e ae°jf µgf°e|
+chosen 6 bbiai °fch|
 chosen 7 a|
-chosen 8 °jfgfd °idbcbd gcef|
-chosen 9 gf ahbgbaf jfi d hj°µdjdb°aµc aµehfj|
+chosen 8 °fd °idbcbd gcef|
+chosen 9 gf abgbaf jfid eh°gagjb°aµc µehfj|
 chosen 10 h°eccgfja hi|
-chosen 11 d°d cdhedfhjµfg°d eµ baµcdba°bjh hbµeghd°d|
-chosen 12  g hijahedg ghc afbi |
-chosen 13 bid°adgbhadhi ch°af g b°d|
-chosen 14 ai°b d bgcfece igcjaeff|
-chosen 15 g hgbjefbe gedbfb dhfad° °ab gidg fa cbjec|
-chosen 16 gchibahghµjhµ ehiµ|
-chosen 17 h°igacabeµ µ de e°gie bi cbi° ei° hidagb|
+chosen 11 d° fcdhedfhjµf°d eµ baµcjda°ehe hbµeghd°d|
+chosen 12  g hi jahedg gh fbi |
+chosen 13 bid°adgbhachi chcaf g bd|
+chosen 14 ai°b ebcfece igcjaefj|
+chosen 15 g hgbegfe gedbfb dhfad° °ab gidg fa cbjfc|
+chosen 16 gchiahg hµjhµ ehi|
+chosen 17 h°igabecµ e e°gie bi cbi° e°hidab|
 chosen 18 d cb|
-chosen 19 fege bfa°gchc° eg afah°ajaje°cgc fa|
-chosen 20 bhahj abg µaµhda|
+chosen 19 fege a°b°gchc eg afah°ajefgcgca|
+chosen 20 bh  abg µaµhda|
 chosen 21 a ae|
-chosen 22  hbijbcfa|
-chosen 23 gjbgdjacf bafgcee bfhfµa bdaf°gebc|
-chosen 24 h°df°h ihj cbfeda° g|
-chosen 25 dfedgbaiµ°hj h cfji ddi hdada°h a|
-chosen 26 fehbedfadacb°  bµ jbi|
+chosen 22 i fhjbcfa|
+chosen 23 gjbgdjacf bafgcee bfhfa bdaf°g e b|
+chosen 24 h°d°h hfj cbfeda° g|
+chosen 25 dfedgbaiµ°hj h cfji ddi hdefah a|
+chosen 26 fhbedfadacb ° b jb|
 chosen 27 bcfi°fefbi°µ°acfiga|
-chosen 28 adµchgdjaµ fagjadc|
+chosen 28 a dµhfgdjaµ fagdc|
 chosen 29 |
 chosen 30 µ|
-chosen 31 iehbj gebµcacfhd° iaddec|
-chosen 32 d fg|
+chosen 31 iecbje geµcacfhd° iaddec|
+chosen 32 d ifg|
 chosen 33 f µiabe j|
-chosen 34 a°ehaebacgfbadbjeajbc|
-chosen 35 aefc°µj hd bgea cb ig dhej|
-chosen 36 fhegdµ|
-chosen 37 µbhfiaµbµje ehgµge°acjgµ ea cµcbeciµaµecaµc°efcf|
-chosen 38 hcµeµ abgdjcfµ|
-chosen 39 dcaeµbghac aµcefc°e °hcihµeh|
+chosen 34 aehaebacgfhadbeajbc|
+chosen 35 aefc°µc hd dheg cb ig dhej|
+chosen 36 fhgidµ|
+chosen 37 µhca°aµbµje ehgµge°ajµgµ eacµcbeciµafecaµc°ecf|
+chosen 38 hd°µ abgdjcfgµ|
+chosen 39 daeµbghac aµcec°e °cihµeh|
 chosen 40 fb|
 chosen 41 adehga|
 chosen 42 abaibµijbhµhb |
-chosen 43  gc b h fµdbeg|
-chosen 44 µa g adcfµfe°|
-chosen 45 hbfgijccd bgcjih°fabfe|
+chosen 43  gc b h gµdbeg|
+chosen 44 µa g aµcfµf°|
+chosen 45 hbfgijccd bgcjh°fabfe|
 chosen 46 de efad |
-chosen 47 fcgajgegahia d ec bja ehdga cficecbe|
-chosen 48 afi|
-chosen 49 cje cdc j ajagfbadfµ|
+chosen 47 fcgjgegahia d ec bja ehdaea cficec|
+chosen 48 ai|
+chosen 49 cbje cdcj ajaµfbadfjµ|
 chosen 50  jh|
 chosen 51 µ|
 chosen 52 hf|
-chosen 53  igd a°ghi c b|
+chosen 53 i°gd a°ghi c |
 chosen 54 facah|
-chosen 55 bgfedabicbiag fe facabcaba|
-chosen 56 cgde°e adifdbcgebe°ahafe|
-chosen 57 ibagfµafibi fhade|
-chosen 58 µ°dcbdfbgfaei|
-chosen 59 h cegjaf efea hg ic h a a |
-chosen 60  idbah °c µ|
-chosen 61 ceiµibhdµjg|
+chosen 55 bgfedabicbiag fe fiacaba|
+chosen 56 cgde°eadifbcgeahafe|
+chosen 57 ibagfµidcbi fgade|
+chosen 58 µ°cbfb faei|
+chosen 59 h cegaf efah hg ic h a a |
+chosen 60 idbah °c µ|
+chosen 61 eiµibh hµjg|
 chosen 62 bh µ|
-chosen 63 cjafgfbijbaef ac|
+chosen 63 cjafgfbijaef a |
 chosen 64 df|
 chosen 65 µg eg|
-chosen 66 hghihacµdcd|
-chosen 67 jb°hai cgj bca|
+chosen 66 hghihacdcd|
+chosen 67 jbhgai cgj bc|
 chosen 68 e|
-chosen 69 bgedcfca°fdhj cjc|
-chosen 70 cbegd°ecµ g°hihca g |
+chosen 69 bedcfca°fdhj cjc|
+chosen 70 cbehgcµ gihihca |
 chosen 71 agcegbfj agµci|
-chosen 72  d dc°ige afieadfgef|
-chosen 73 hifhcfcghah h hja h e|
+chosen 72  dcb°g d ai eadfge f|
+chosen 73 hcghfcgiah h hja h e|
 chosen 74 jbfb eah|
-chosen 75 aehgae|
-chosen 76 gebfij°jagja|
-chosen 77 c µb°aiefia bhi° di°ie|
-chosen 78 gdhba°heji|
-chosen 79 aehcjaefcd°ie hjfabceh°h|
-chosen 80 g°afag|
-chosen 81 jiµeidf °adgdiebcd°c g ba|
-chosen 82 ed °befi bh fcie acdef|
+chosen 75 cehgae|
+chosen 76 gebij°jagja|
+chosen 77 c b°aiefia bhj° di°ie|
+chosen 78 g dhba°heji|
+chosen 79 aehcjaefcd°gµ hfgabceh°h|
+chosen 80 °dafag|
+chosen 81 jiµeid°adgdibcd°c g ba|
+chosen 82 ed °befibh fe acdedf|
 chosen 83 g idhgfa°ec |
-chosen 84 cf° c c °ejaca|
-chosen 85 gh hadah|
-chosen 86 gj hihµg a|
-chosen 87 e dhiaedchcfcdiµ e iµhafahdh|
-chosen 88 ja jba° bi|
-chosen 89 ceabaicebfafa bifbafca|
-chosen 90 µbhe ia ejhdi ebd |
-chosen 91 c aih cbeifdg h h iebfj dµµ e fbjjc|
+chosen 84 cf° c c °ej jca|
+chosen 85 h hadah|
+chosen 86 aj hihµga|
+chosen 87 e dhiedchcfcdi e iµ hadh|
+chosen 88 ja b° bi|
+chosen 89 eabaicebfafa bifbafca|
+chosen 90 ghfe ia ejhdi ebd |
+chosen 91 c aicbefg h h iebfj aµµ e fbjje|
 chosen 92 a i heg°h|
 chosen 93 a° a hµaedfafgb|
-chosen 94  iefbf|
-chosen 95 giahdibj fed b°a ehb|
-chosen 96 ceihai°ieaeaejd|
-chosen 97 gbdcbaigbifaei|
+chosen 94  iefbjf|
+chosen 95 iahdibj fe b°a bhb|
+chosen 96 e ihai°ieaeaejd|
+chosen 97 gbdbaibifaba°|
 chosen 98 cfdfghbdejacie|
-chosen 99 dbfeajf °|
-chosen 100 aiedhdicb |
+chosen 99 debeajf °|
+chosen 100 aiedhdibc |
 chosen 101 e dh|
-chosen 102 igedaf ahaiaµbf|
+chosen 102 igegiadai bf|
 chosen 103 °µhfd bedfacajh dhbd|
 chosen 104 gf|
-chosen 105 hcfbahcahjecba bcegf h edafbbaja|
-chosen 106 d hia °h°|
-chosen 107 a bahd°  µihi ceg fcdbc b id iag µecheg°i|
+chosen 105 cfbahcahjecba b egf h edfbbaja|
+chosen 106 d hia °hd|
+chosen 107 a bahd° h µihi ceg cgb g id iag µeche°i|
 chosen 108 cabhbjcg|
-chosen 109 ih aich°if i ° gfbgefgahjceaegef °µdc ebd|
+chosen 109 ihe ae°ch°if i ° gfbgefahjci°egµf °µc ebd|
 chosen 110 °h iga°chµi°iµeh ga|
-chosen 111 eg feajµbji idj|
+chosen 111 g feajbi idj|
 chosen 112 c|
-chosen 113 diji° efgeaideac°f°j ach fcf°µjdbf°ac |
+chosen 113 diji° efgeaideac°afj ach cfi°dbifae |
 chosen 114  g|
-chosen 115 e d° eaf bibd gi bgjigaehdaghea bbhdg° bhghcbci °|
-chosen 116 iaj|
-chosen 117 °digficdbhigdafµebcdajgaig|
-chosen 118 fah cjd jacc|
-chosen 119 ch°µfi c jch ebdihhb dgeahµdi |
-chosen 120 dc hgfid h b a|
-chosen 121  cbhe acgjbagai aifdbfdfaiµ bh abdc gbahe|
+chosen 115 e d° eaf bibd g bgjbigaegaha gbig° bhghcbci °|
+chosen 116 iah|
+chosen 117 °dgficgbhidjfaebcdajgaig|
+chosen 118 fah jd jach|
+chosen 119 ch°µ c ch edih dgeahµdi |
+chosen 120 dc hgfid h df|
+chosen 121  cbheagbagai ad°dbfdfaiµ ba abd gbahe|
 chosen 122 beia|
-chosen 123 idhjh|
+chosen 123 idhgj|
 chosen 124 °cg|
-chosen 125 fdhiaiµj°d°hegc bµhichdad|
-chosen 126 cadeeddhe °fhijefa° |
-chosen 127 ebe°fhf iµ°agµgbeibdbgcdcfiehjµaµ°|
+chosen 125 fdhiaiµj°deiegc bµhichdad|
+chosen 126 cadeeddhe °fhijefah |
+chosen 127 ebe°fhf iµ°agµgbeibdbgcdcfiehc°|
 chosen 128  bd|
-chosen 129 b iadcdbcgieiabie°e°ifgfb°ef b g iµi |
-chosen 130  ib gc jfchejµgbiµbfj |
-chosen 131 °µdc jbjada if µahi gµah ji hjµ beg|
+chosen 129 biacdcieiabe°e°ifgfb°ef b g iµi |
+chosen 130 ib gc jfchejigbiµbfj |
+chosen 131 °µdc jbjada if hµhi gah j hµ beg|
 chosen 132 f|
-chosen 133 hd cab ih ihchfbµbejgadhdcghcaej eeg°µ|
-chosen 134 ce°iaicdceih hf e|
-chosen 135  jeb efgc°e°cbhµag° agad bdahgfbgc°ahda|
-chosen 136 bihjdcjgfdjacigµ cdidcac|
-chosen 137  i bafbfaceµ°e°µia ecgad gah|
-chosen 138 °a°hchch acjibg|
-chosen 139 ggfc igbeµi dc|
-chosen 140 hfµbegih°i dhbcbieg |
-chosen 141 d°agcihe°iµijµgd h ad jedbdgafjc|
+chosen 133 hd cab ih ihchaµbegadhchghcaej eegµ|
+chosen 134 ce°iaicdcih hf e|
+chosen 135  jeibefgc°e°cbd a° agad bdahgfbg°ah°a|
+chosen 136 bjigdcjgfdacigµ µdbaicµ|
+chosen 137  i bfbfaceµ°e°µia ecgad gch|
+chosen 138 °a°chch acjiba|
+chosen 139 gjfc °ie °i dc|
+chosen 140 hdµbegih°i µdcbeg |
+chosen 141 dfagie°iµijµgd h ad edbdgafj|
 chosen 142  edbe|
 chosen 143 becjigc|
-chosen 144  igh hadµi chdµ ie|
-chosen 145 ja db eaca jeca° djgj gdi |
-chosen 146 egfh°a°f ig iebadajb|
+chosen 144  ighihadµ chdµ h e|
+chosen 145 ja db eac jeca° djg gi |
+chosen 146 gfha°f ig iebadajb|
 chosen 147 h e bjc|
 chosen 148 di|
-chosen 149  g°µehiaaigegcµj°e fejghbgaidc|
+chosen 149  °µeiaaigegcµj°e fegahgaidc|

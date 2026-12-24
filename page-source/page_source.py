@@ -26,7 +26,7 @@ from pdfium import GREY_BITMAP, WITH_ANNOTATIONS, Pdfium, PdfiumError
 from scans import Scans
 from text_layer import sound_words
 
-GREY, WORDS, FAILED, END, JPEG, REFUSED = 1, 2, 3, 4, 5, 6
+GREY, WORDS, FAILED, END, JPEG, REFUSED, BOTH = 1, 2, 3, 4, 5, 6, 7
 MAX_SIDE = 20_000
 MAX_PIXELS = 100_000_000
 PAGE_SECONDS = 60
@@ -39,7 +39,7 @@ WANTED = b"+"  # what a child tells the parent if the engine had to wait
 
 class Options:
     file = password = pages = None
-    dpi, jobs, ocr_all = 200, 1, False
+    dpi, jobs, ocr_all, with_pixels = 200, 1, False, False
 
 
 def message(kind, turn, page=0, width=0, height=0, stride=0, dpi=0, length=0):
@@ -170,9 +170,14 @@ class Child:
             size = pdf.GetPageWidthF(page), pdf.GetPageHeightF(page)
             dpi = fitting_dpi(*size, options.dpi)
             if not options.ocr_all:
+                width, height = whole_size(size, dpi)
                 payload = self.words(page, size, dpi)
+                if payload is not None and options.with_pixels:
+                    pixels = self.grey(page, width, height)
+                    length = 4 + len(payload) + len(pixels)
+                    start = message(BOTH, turn, index, width, height, width, dpi, length)
+                    return start, struct.pack("<I", len(payload)), payload, pixels
                 if payload is not None:
-                    width, height = whole_size(size, dpi)
                     return message(WORDS, turn, index, width, height, 0, dpi, len(payload)), payload
             scan = self.scans.find(page, size, dpi)
             if scan:
@@ -390,6 +395,8 @@ def options_from(arguments):
             files += rest
         elif argument == "--ocr-all":
             options.ocr_all = True
+        elif argument == "--with-pixels":
+            options.with_pixels = True
         elif argument in ("--dpi", "--jobs", "--password", "--pages"):
             value = next(rest, None)
             if value is None:

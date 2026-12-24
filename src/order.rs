@@ -27,7 +27,7 @@ const ALIGNED_GUTTER: f64 = 0.8;
 const SHORTEST_PART: f64 = 8.0;
 
 /// A line's box in the upright page.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Box {
     pub x0: f64,
     pub x1: f64,

@@ -3,25 +3,47 @@
 //! The engine: reads pages from standard input, as `page-source` writes them, and writes their
 //! text to standard output. `ocr` starts both.
 
-use netra::output::{Format, Output};
+use netra::output::{DocumentFormat, Format, Output};
 use netra::overlay::Overlay;
 use netra::page::{GreyPage, PageText};
-use netra::read::{Models, PageWork, Share, complete, help, read_shared_page};
+use netra::read::{Models, PageWork, Share, complete, help, place_words, read_shared_page};
 use netra::serve::{Reader, Stop, serve};
+use netra::structure::Structure;
 use std::time::Instant;
 
-const USAGE: &str = "usage: netra [--models FOLDER] [--format text|body|json|hocr] [--cores N] \
-     [--stats]\n       netra --format pdf --original FILE [--replace-text] ..";
+const USAGE: &str = "usage: netra [--models FOLDER] [--cores N] [--stats] \
+     [--format text|body|json|hocr|markdown|html|word]\n       \
+     netra --format pdf --original FILE [--replace-text] ..";
 
 struct Options {
     models: String,
-    /// `None` for the PDF itself with its text.
-    format: Option<Format>,
+    format: Target,
     /// The PDF that the pages come from.
     original: Option<String>,
     replaces_text: bool,
     cores: usize,
     has_stats: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Target {
+    Text(Format),
+    Document(DocumentFormat),
+    /// The PDF itself with its text.
+    Pdf,
+}
+
+impl Target {
+    fn from_name(name: &str) -> Option<Target> {
+        let document = || DocumentFormat::from_name(name).map(Target::Document);
+        let pdf = || if name == "pdf" { Some(Target::Pdf) } else { None };
+        Format::from_name(name).map(Target::Text).or_else(document).or_else(pdf)
+    }
+
+    /// Whether it says what is a heading, a paragraph or a table.
+    fn has_structure(self) -> bool {
+        matches!(self, Target::Document(_) | Target::Text(Format::Json))
+    }
 }
 
 /// Pages with a sound text layer need no models, so a missing one only fails the others.
@@ -45,6 +67,16 @@ impl Reader for PageReader {
     ) -> Result<PageText, String> {
         let models = self.models.as_ref().map_err(|message| message.clone())?;
         Ok(read_shared_page(models, page, memory, call))
+    }
+
+    fn place(
+        &self,
+        page: &GreyPage,
+        words: PageText,
+        memory: &mut PageWork,
+    ) -> Result<PageText, String> {
+        let models = self.models.as_ref().map_err(|message| message.clone())?;
+        Ok(place_words(models, page, &words, memory))
     }
 
     fn complete(&self, page: &mut PageText) {
@@ -75,8 +107,12 @@ fn main() {
         }
     };
     let folder = &options.models;
-    let models = Models::load(folder)
+    let mut models = Models::load(folder)
         .map_err(|error| format!("the models in {} don't load: {}", folder, error.0));
+    if let Ok(models) = &mut models {
+        models.sees_look =
+            options.format.has_structure() || options.format == Target::Text(Format::Look);
+    }
     let reader = PageReader { models };
     let (mut input, mut output) = (std::io::stdin().lock(), std::io::stdout());
     let result = serve(&mut input, &mut output, &form, options.cores, &reader);
@@ -108,22 +144,31 @@ fn main() {
 }
 
 fn form(options: &Options) -> Result<Output, String> {
-    if let Some(format) = options.format {
-        return Ok(Output::Text(format));
+    let structure = || {
+        let file = format!("{}/structure.ntr", options.models);
+        Structure::read(&file).map_err(|error| format!("{} doesn't load: {}", file, error.0))
+    };
+    match options.format {
+        Target::Text(Format::Json) => Ok(Output::Text(Format::Json, Some(structure()?))),
+        Target::Text(format) => Ok(Output::Text(format, None)),
+        Target::Document(format) => Ok(Output::Document(format, structure()?)),
+        Target::Pdf => {
+            let file = options.original.as_deref().unwrap_or("");
+            let bytes =
+                std::fs::read(file).map_err(|error| format!("can't open {}: {}", file, error))?;
+            let overlay = Overlay::new(bytes, options.replaces_text);
+            overlay
+                .map(Output::Pdf)
+                .map_err(|reason| format!("can't add text to {}: {}", file, reason))
+        }
     }
-    let file = options.original.as_deref().unwrap_or("");
-    let bytes = std::fs::read(file).map_err(|error| format!("can't open {}: {}", file, error))?;
-    let overlay = Overlay::new(bytes, options.replaces_text);
-    overlay
-        .map(Output::Pdf)
-        .map_err(|reason| format!("can't add text to {}: {}", file, reason))
 }
 
 fn options() -> Result<Options, String> {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut options = Options {
         models: String::from("models"),
-        format: Some(Format::Text),
+        format: Target::Text(Format::Text),
         original: None,
         replaces_text: false,
         cores,
@@ -134,10 +179,8 @@ fn options() -> Result<Options, String> {
         match arg.as_str() {
             "--format" => {
                 let name = args.next().unwrap_or_default();
-                options.format = Format::from_name(&name);
-                if options.format.is_none() && name != "pdf" {
-                    return Err(format!("unknown format '{}'", name));
-                }
+                options.format =
+                    Target::from_name(&name).ok_or_else(|| format!("unknown format '{}'", name))?;
             }
             "--cores" => match args.next().unwrap_or_default().parse::<usize>() {
                 Ok(cores) if (1..=1024).contains(&cores) => options.cores = cores,
@@ -156,7 +199,7 @@ fn options() -> Result<Options, String> {
             _ => return Err(format!("unknown option '{}'", arg)),
         }
     }
-    if options.format.is_none() && options.original.is_none() {
+    if options.format == Target::Pdf && options.original.is_none() {
         return Err(String::from("--format pdf needs --original"));
     }
     Ok(options)
