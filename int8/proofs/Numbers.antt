@@ -84,3 +84,17 @@ pair_of_products a b u v are_bytes are_small =
         product_in_word b v are_bytes.1) in
     rw (extended8 u are_small.0, extended8 v are_small.1, sum, unclamped (two a b u v) within)
       (extended16 (two a b u v) within)
+
+-- What `vpdpbusd` adds to a sum, which wraps only once, at the end.
+pub four_products : (sum : ℤ) (a b c d : ℕ) (u v w x : ℤ)
+    → a < 256
+    → b < 256
+    → c < 256
+    → d < 256
+    → (word sum + (a * word u + b * word v + c * word w + d * word x)) % 2 ^ 32
+      ≡ word (sum +ℤ (two a b u v +ℤ two c d w x))
+four_products sum a b c d u v w x is_a is_b is_c is_d =
+    omega only (word-add sum (two a b u v +ℤ two c d w x), word-add (two a b u v) (two c d w x),
+      word-add (pos a *ℤ u) (pos b *ℤ v), word-add (pos c *ℤ w) (pos d *ℤ x),
+      product_in_word a u is_a, product_in_word b v is_b, product_in_word c w is_c,
+      product_in_word d x is_d)

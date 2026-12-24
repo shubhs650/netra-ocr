@@ -1,0 +1,66 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the compiler asks of `wide`. `Lib` has the same for 16 outputs.
+
+from RattleGenerated.Prelude use ThisTarget
+mod WideGoals ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.int8.crate.proofs.Wide use implements
+from Prim.Native.Nat use ◌<◌
+from Rattle.int8.specs use dot
+use Rattle.int8.crate.assembly as assembly
+use Rattle.int8.crate.needs as needs
+from RattleIntegers.Integer use pos
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.int8.crate.proofs.Reference use all_bytes, all_small, one_more, stays_small
+from native.List use get_elem?-eq-get_or, get_or-set-ne, get_or-set_same, length, length-set
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub wide-add_products-asm-by_hand {𝓁} : assembly.wide-add_products {𝓁}
+wide-add_products-asm-by_hand _ sums x stride w valid asked =
+    implements sums.old x.now stride w.now asked.whole (all_bytes x.now valid.1.0.1)
+      (all_small w.now asked.small_weights) asked.in_reach asked.short
+
+pub wide-one_sum-loop-i-init {𝓁} : needs.wide-one_sum-loop-i-init-goal {𝓁}
+unfolding dot
+wide-one_sum-loop-i-init known = grind integers
+
+pub wide-one_sum-overflow_add-sum {𝓁} : needs.wide-one_sum-overflow_add-sum-goal {𝓁}
+wide-one_sum-overflow_add-sum known =
+    let a = known.args in
+    let asked = known.requires in
+    let fits =
+      stays_small 32 a.x.now a.w.now a.stride a.row a.output known.loop-i.i known.element-x.is
+        known.element-w.is known.loop-i.sum
+        (all_bytes a.x.now λ i is_in.
+          known.ranges.x-items i _ (get_elem?-eq-get_or a.x.now 0 is_in))
+        (all_small a.w.now asked.small_weights)
+        (grind_qf (asked.short, known.loop-i-test.is, known.count.is, known.len.ensures.value))
+        known.loop-i.invariant.1 in
+    rw (known.input.is, known.weight.is) (omega (integers, fits))
+
+pub wide-one_sum-loop-i-preserved {𝓁} : needs.wide-one_sum-loop-i-preserved-goal {𝓁}
+wide-one_sum-loop-i-preserved known =
+    let a = known.args in
+    (omega (known.i.is, known.loop-i-test.is),
+      rw (known.sum.is, known.input.is, known.weight.is, known.i.is)
+        (one_more 32 a.x.now a.w.now a.stride a.row a.output known.loop-i.i known.element-x.is
+          known.element-w.is known.loop-i.sum known.loop-i.invariant.1))
+
+pub wide-add_products-loop-slot-preserved {𝓁} : needs.wide-add_products-loop-slot-preserved-goal {𝓁}
+wide-add_products-loop-slot-preserved known =
+    let now = known.loop-slot.invariant in
+    let slot = known.loop-slot.slot in
+    let all = known.loop-slot.sums in
+    let inside : slot < length all = omega (known.loop-slot-test.is, now.1) in
+    let next = known.slot.is in
+    (refl, length-set all slot _ ∙ now.1, λ i is_done.
+      let cases : (slot ≡ i) ⊎ (i < slot) = omega in
+      elim cases [
+        | inl here ↦
+            rw (← here)
+              (get_or-set_same all slot _ (pos 0) inside ∙ known.one_sum-sums.ensures.value)
+        | inr below ↦ get_or-set-ne all slot i _ (pos 0) (λ same. omega) ∙ now.2 i below
+      ])

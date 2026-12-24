@@ -1,0 +1,70 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What both kernels need for their references and panels.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.int8.crate.proofs.Dot use dot-next, dot_within
+from Rattle.int8.crate.proofs.Numbers use magnitude-add, product_within
+from Rattle.int8.specs use AreWithin, MOST_INPUTS, dot
+from RattleIntegers.Integer use magnitude, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from native.List use get_elem?, get_or, get_or-eq_default, length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some as Some
+from std.Path use refl, ◌≡◌
+
+-- ---- Items past the end count as 0
+
+pub all_bytes : (x : List ℕ)
+    → ((i : ℕ) → i < length x → get_or x i 0 < 256)
+    → (i : ℕ)
+    → get_or x i 0 < 256
+all_bytes x valid i =
+    let cases : (i < length x) ⊎ (length x ≤ i) = omega in
+    elim cases [
+      | inl is_in ↦ valid i is_in
+      | inr is_past ↦ rw (get_or-eq_default x 0 is_past) omega
+    ]
+
+pub all_small : (w : List ℤ)
+    → AreWithin 64 w
+    → (i : ℕ)
+    → magnitude (get_or w i (pos 0)) ≤ 64
+all_small w small i =
+    let cases : (i < length w) ⊎ (length w ≤ i) = omega in
+    elim cases [
+      | inl is_in ↦ small i is_in
+      | inr is_past ↦ rw (get_or-eq_default w (pos 0) is_past) omega
+    ]
+
+pub found : {A : Type 0} (all : List A) (i : ℕ) (d : A) {item : A}
+    → get_elem? all i ≡ Some item
+    → get_or all i d ≡ item
+found [] i d is = absurd grind_qf
+found (_ ∷ _) zero d is = grind_qf
+found (_ ∷ rest) (suc i) d is = found rest i d is
+
+mod _ (outputs : ℕ) (x : List ℕ) (w : List ℤ) (stride row output i : ℕ) {a : ℕ} {u : ℤ}
+    (input_is : get_elem? x (stride * (i / 8) + 8 * row + i % 8) ≡ Some a)
+    (weight_is : get_elem? w (4 * outputs * (i / 4) + 4 * output + i % 4) ≡ Some u) where
+  pub one_more : (sum : ℤ)
+      → sum ≡ dot outputs x w stride row output i
+      → sum +ℤ pos a *ℤ u ≡ dot outputs x w stride row output (i + 1)
+  one_more sum before =
+      rw (dot-next outputs x w stride row output i, found x _ 0 input_is,
+          found w _ (pos 0) weight_is, before)
+        refl
+
+  pub stays_small : (sum : ℤ)
+      → ((i : ℕ) → get_or x i 0 < 256)
+      → ((i : ℕ) → magnitude (get_or w i (pos 0)) ≤ 64)
+      → i < MOST_INPUTS
+      → sum ≡ dot outputs x w stride row output i
+      → magnitude (sum +ℤ pos a *ℤ u) < 2 ^ 31
+  stays_small sum are_bytes are_small few before =
+      let byte : a < 256 = rw (← found x _ 0 input_is) (are_bytes _) in
+      let small : magnitude u ≤ 64 = rw (← found w _ (pos 0) weight_is) (are_small _) in
+      rw before
+        (omega only (few, dot_within outputs x w stride row output are_bytes are_small i,
+          product_within a u byte small,
+          magnitude-add (dot outputs x w stride row output i) (pos a *ℤ u)))

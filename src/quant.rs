@@ -91,7 +91,7 @@ impl Quantized {
                 scales[at / LANES].as_mut_array()[at % LANES] = scale[o];
                 biases[at / LANES].as_mut_array()[at % LANES] = bias[o];
             }
-            let kernel = Panel::new(weights, &[0; OUTPUTS])?;
+            let kernel = Panel::new(weights)?;
             panels.push(Outputs { kernel, scale: scales, bias: biases });
         }
         let tile = (TILE_BYTES / (kb * LANES * size_of::<Number>()) / ROWS).max(1) * ROWS;

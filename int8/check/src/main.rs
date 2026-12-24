@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tests the int8 kernel against the plain formula, and then measures its speed.
+//! Tests an int8 kernel against the plain formula, and then measures its speed. It is the one in
+//! `int8::wide` if the feature `wide` is on.
 //!
 //!     tools/prove.sh kernel [THREADS]
 //!
 //! The proof covers the kernel already. This checks what the proof has to take on trust, such as
 //! the processor and the compiler's front end, and that the contract says what we mean.
 
-use int8::{OUTPUTS, Panel, ROWS};
+use int8::ROWS;
+#[cfg(feature = "wide")]
+use int8::wide::{OUTPUTS, Panel};
+#[cfg(not(feature = "wide"))]
+use int8::{OUTPUTS, Panel};
 use std::hint::black_box;
 use std::sync::Barrier;
 use std::time::Instant;
@@ -37,7 +42,7 @@ fn main() {
 
     println!("threads: {}", threads);
     for k in [64, 128, 256, 512] {
-        measure(&format!("int8 matrix {}x16, 6 rows", k), threads, || one_tile(k));
+        measure(&format!("int8 matrix {}x{}, 6 rows", k, OUTPUTS), threads, || one_tile(k));
     }
     for (k, outputs, rows) in [(64, 64, 396), (128, 128, 396), (256, 256, 126)] {
         let name = format!("int8 matrix {}x{}, {} rows", k, outputs, rows);
@@ -67,7 +72,7 @@ fn check(blocks: usize, stride: usize, kind: usize, random: &mut Random) {
     for it in x.iter_mut() {
         *it = if kind < 2 { (random.next() % 256) as u8 } else { 255 };
     }
-    let mut w = vec![0i8; 128 * blocks];
+    let mut w = vec![0i8; 8 * OUTPUTS * blocks];
     for it in w.iter_mut() {
         *it = match kind {
             0 | 2 => random.weight(),
@@ -76,24 +81,16 @@ fn check(blocks: usize, stride: usize, kind: usize, random: &mut Random) {
             _ => -64,
         };
     }
-    let mut biases = [0i32; OUTPUTS];
-    for (o, it) in biases.iter_mut().enumerate() {
-        *it = match kind {
-            3 => 1 << 30,
-            4 => -(1 << 30),
-            _ => (random.next() % 1000) as i32 - 500 + o as i32,
-        };
-    }
 
-    let panel = Panel::new(w.clone(), &biases).expect("these weights are in range");
+    let panel = Panel::new(w.clone()).expect("these weights are in range");
     let mut sums = [7i32; ROWS * OUTPUTS];
     panel.multiply(&x, stride, &mut sums);
     for row in 0..ROWS {
         for output in 0..OUTPUTS {
-            let mut sum = biases[output] as i64;
+            let mut sum = 0;
             for i in 0..8 * blocks {
                 let input = x[stride * (i / 8) + 8 * row + i % 8] as i64;
-                sum += input * w[64 * (i / 4) + 4 * output + i % 4] as i64;
+                sum += input * w[4 * OUTPUTS * (i / 4) + 4 * output + i % 4] as i64;
             }
             let got = sums[OUTPUTS * row + output] as i64;
             assert!(got == sum, "row {}, output {}: {} is not {}", row, output, got, sum);
@@ -102,12 +99,10 @@ fn check(blocks: usize, stride: usize, kind: usize, random: &mut Random) {
 }
 
 fn check_refusals() {
-    let biases = [0i32; OUTPUTS];
-    assert!(Panel::new(vec![0; 64], &biases).is_none());
-    assert!(Panel::new(vec![65; 128], &biases).is_none());
-    assert!(Panel::new(vec![-65; 128], &biases).is_none());
-    assert!(Panel::new(vec![0; 128 * 4097], &biases).is_none());
-    assert!(Panel::new(vec![0; 128], &[(1 << 30) + 1; OUTPUTS]).is_none());
+    assert!(Panel::new(vec![0; 4 * OUTPUTS]).is_none());
+    assert!(Panel::new(vec![65; 8 * OUTPUTS]).is_none());
+    assert!(Panel::new(vec![-65; 8 * OUTPUTS]).is_none());
+    assert!(Panel::new(vec![0; 8 * OUTPUTS * 4097]).is_none());
 }
 
 const RUNS: usize = 40;
@@ -145,11 +140,11 @@ fn measure(name: &str, threads: usize, make: impl Fn() -> Job + Sync) {
 }
 
 fn some_panel(k: usize, random: &mut Random) -> Panel {
-    let mut w = vec![0i8; 16 * k];
+    let mut w = vec![0i8; OUTPUTS * k];
     for it in w.iter_mut() {
         *it = random.weight();
     }
-    Panel::new(w, &[0; OUTPUTS]).expect("these weights are in range")
+    Panel::new(w).expect("these weights are in range")
 }
 
 /// One call of the kernel, with all its data in the first-level cache.

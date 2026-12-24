@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The same for processors with AVX-512 VNNI, with twice as many outputs at once.
+//!
+//! `specs/Wide.antt` has the code. It runs only in a proved build for such a processor.
+
+ghost { from native.List use get_or };
+
+use crate::are_small;
+use std::marker::Model;
+
+/// Outputs that the kernel gives for each row.
+pub const OUTPUTS: usize = 32;
+
+/// The weights of 32 outputs, checked once, so that `multiply` can't overflow.
+#[derive(Drop)]
+pub struct Panel {
+    weights: Vec<i8>,
+    ghost whole: { length weights % 256 ≡ 0 },
+    ghost short: { length weights ≤ 32 * specs.MOST_INPUTS },
+    ghost small_weights: { specs.AreWithin 64 weights },
+}
+
+impl Model for Panel {
+    ghost Value = { List ℤ };
+    ghost Panel = { λ weights. weights };
+}
+
+impl Panel {
+    /// Takes the weights in the order that `add_products` describes.
+    ///
+    /// It gives `None` unless there are 32 for each input, a multiple of 8 inputs and at most
+    /// 32,768, and no weight beyond 64 either way.
+    #[total]
+    pub fn new(weights: Vec<i8>) -> Option<Panel>
+        ensures made { (p : List ℤ) → result ≡ Some p → p ≡ weights }
+    {
+        if weights.len() % 256 != 0 || weights.len() > 1048576 || !are_small(&weights) {
+            return None;
+        }
+        Some(Panel { weights })
+    }
+
+    /// The sums of 6 rows and 32 outputs. It panics if `x` is too short.
+    pub fn multiply(&self, x: &[u8], stride: usize, sums: &mut [i32; 192])
+        ensures { specs.AddsProducts 32 x.now stride self.now sums.new }
+    {
+        assert!(is_in_reach(stride, self.weights.len(), x.len()));
+        add_products(sums, x, stride, &self.weights);
+    }
+}
+
+/// Whether the inputs hold every block that has weights.
+#[total]
+fn is_in_reach(stride: usize, weights: usize, inputs: usize) -> bool
+    requires { weights % 256 ≡ 0 }
+    ensures { result ≡ true → specs.IsInReach 32 stride weights inputs }
+{
+    if weights == 0 {
+        return true;
+    }
+    match stride.checked_mul(weights / 256 - 1) {
+        Some(last) => inputs >= 48 && last <= inputs - 48,
+        None => false,
+    }
+}
+
+/// Adds up the products of 6 rows of inputs and 32 columns of weights.
+///
+/// Input `8 * b + i` of row `r` is at `stride * b + 8 * r + i`, for `i` below 8, so a row's inputs
+/// lie in blocks of 8. That is how the engine's tensors hold their channels, with pixels as rows.
+/// Weight `i` of output `o` is at `128 * (i / 4) + 4 * o + i % 4`, and the sum of row `r` and
+/// output `o` at `32 * r + o`.
+#[total]
+pub asm fn add_products(sums: &mut [i32; 192], x: &[u8], stride: usize, w: &[i8])
+    requires whole { length w.now % 256 ≡ 0 }
+    requires short { length w.now ≤ 32 * specs.MOST_INPUTS }
+    requires in_reach { specs.IsInReach 32 stride (length w.now) (length x.now) }
+    requires small_weights { specs.AreWithin 64 w.now }
+    ensures { specs.AddsProducts 32 x.now stride w.now sums.new }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" { specs.in_avx512 }
+{
+    let mut slot = 0;
+    while slot < 192 {
+        sums[slot] = one_sum(x, stride, w, slot / 32, slot % 32);
+        slot += 1;
+    }
+}
+
+/// One row's inputs times one output's weights, by the formula.
+#[total]
+fn one_sum(x: &[u8], stride: usize, w: &[i8], row: usize, output: usize) -> i32
+    requires whole { length w.now % 256 ≡ 0 }
+    requires short { length w.now ≤ 32 * specs.MOST_INPUTS }
+    requires in_reach { specs.IsInReach 32 stride (length w.now) (length x.now) }
+    requires small_weights { specs.AreWithin 64 w.now }
+    requires inside { row < 6 × output < 32 }
+    ensures { result ≡ specs.dot 32 x.now w.now stride row output (length w.now / 32) }
+{
+    let count = w.len() / 32;
+    let mut sum = 0;
+    let mut i = 0;
+    while i < count {
+        let input = x[stride * (i / 8) + 8 * row + i % 8] as i32;
+        let weight = w[128 * (i / 4) + 4 * output + i % 4] as i32;
+        sum += input * weight;
+        i += 1;
+    }
+    sum
+}

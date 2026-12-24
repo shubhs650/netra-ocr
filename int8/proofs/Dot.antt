@@ -11,38 +11,37 @@ from native.List use get_or
 from std.List use List
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
-mod _ (x : List ℕ) (w : List ℤ) (stride r o : ℕ) where
+mod _ (outputs : ℕ) (x : List ℕ) (w : List ℤ) (stride r o : ℕ) where
   abbrev upto : ℕ → ℤ
-  upto = dot x w stride r o
+  upto = dot outputs x w stride r o
 
   abbrev term : ℕ → ℤ
-  term i = pos (input x stride r i) *ℤ weight w o i
+  term i = pos (input x stride r i) *ℤ weight outputs w o i
 
   pub dot-next : (i : ℕ) → upto (i + 1) ≡ upto i +ℤ term i
   dot-next i = ap upto {y = suc i} omega ∙ unfold dot in refl
 
   -- The four products as the code adds them.
-  abbrev pub group : (b q : ℕ) → ℤ
-  group b q =
+  abbrev pub group : (b q g : ℕ) → ℤ
+  group b q g =
       let a = λ (j : ℕ). get_or x (stride * b + 8 * r + 4 * q + j) 0 in
-      let u = λ (j : ℕ). get_or w (128 * b + 64 * q + 4 * o + j) (pos 0) in
+      let u = λ (j : ℕ). get_or w (4 * outputs * g + 4 * o + j) (pos 0) in
       two (a 0) (a 1) (u 0) (u 1) +ℤ two (a 2) (a 3) (u 2) (u 3)
 
   mod _ (b q g : ℕ) (is : g ≡ 2 * b + q) (has_q : q < 2) where
     term_in : (j : ℕ) → j < 4
         → term (4 * g + j)
           ≡ pos (get_or x (stride * b + 8 * r + 4 * q + j) 0)
-            *ℤ get_or w (128 * b + 64 * q + 4 * o + j) (pos 0)
+            *ℤ get_or w (4 * outputs * g + 4 * o + j) (pos 0)
     term_in j is_in =
         let block : (4 * g + j) / 8 ≡ b = omega in
         let input_at : stride * b + 8 * r + (4 * g + j) % 8 ≡ stride * b + 8 * r + 4 * q + j =
           omega in
-        let weight_at :
-            64 * ((4 * g + j) / 4) + 4 * o + (4 * g + j) % 4 ≡ 128 * b + 64 * q + 4 * o + j =
-          omega in
-        rw (block, input_at, weight_at) refl
+        let group : (4 * g + j) / 4 ≡ g = omega in
+        let rest : (4 * g + j) % 4 ≡ j = omega in
+        rw (block, input_at, group, rest) refl
 
-    pub dot-group : upto (4 * (g + 1)) ≡ upto (4 * g) +ℤ group b q
+    pub dot-group : upto (4 * (g + 1)) ≡ upto (4 * g) +ℤ group b q g
     dot-group =
         let four = ap upto (let it : 4 * (g + 1) ≡ 4 * g + 3 + 1 = omega in it) in
         let three = ap upto (let it : 4 * g + 3 ≡ 4 * g + 2 + 1 = omega in it) in
@@ -62,7 +61,7 @@ mod _ (x : List ℕ) (w : List ℤ) (stride r o : ℕ) where
   dot_within are_bytes are_small zero = omega
   dot_within are_bytes are_small (suc i) =
       omega only (dot_within are_bytes are_small i, magnitude-add (upto i) (term i),
-        product_within (input x stride r i) (weight w o i) (are_bytes _) (are_small _))
+        product_within (input x stride r i) (weight outputs w o i) (are_bytes _) (are_small _))
 
   pub dot-none : upto 0 ≡ pos 0
   unfolding dot

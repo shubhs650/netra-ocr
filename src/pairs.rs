@@ -23,17 +23,15 @@ const SUMS: usize = ROWS * OUTPUTS;
 /// The weights of 16 outputs for 8 inputs: for each two inputs, those of 8 outputs side by side.
 type Weights = [[i16x16; 2]; PAIRS];
 
-/// The weights and biases of 16 outputs.
+/// The weights of 16 outputs.
 pub struct Panel {
     weights: Vec<Weights>,
-    /// `None` if they are all 0.
-    biases: Option<[i32; OUTPUTS]>,
 }
 
 impl Panel {
     /// Weight `i` of output `o` is at `64 * (i / 4) + 4 * o + i % 4`. It gives `None` unless there
     /// is a multiple of 8 inputs, at most 32,768, and no weight is beyond 64 either way.
-    pub fn new(weights: Vec<i8>, biases: &[i32; OUTPUTS]) -> Option<Panel> {
+    pub fn new(weights: Vec<i8>) -> Option<Panel> {
         let inputs = weights.len() / OUTPUTS;
         let is_whole = weights.len() % (LANES * OUTPUTS) == 0 && inputs <= MOST_INPUTS;
         if !is_whole || weights.iter().any(|w| !(-LARGEST..=LARGEST).contains(w)) {
@@ -47,19 +45,13 @@ impl Panel {
                 pair.as_mut_array()[2 * (o % LANES) + i % 2] = weight as i16;
             }
         }
-        let has_biases = biases.iter().any(|&b| b != 0);
-        Some(Panel { weights: panel, biases: has_biases.then_some(*biases) })
+        Some(Panel { weights: panel })
     }
 
-    /// The sums of 6 rows and 16 outputs, each from its bias: that of row `r` and output `o` is
-    /// number `16 r + o`. Input `8 b + i` of row `r` is `x[b * stride + 8 r + i]`.
+    /// The sums of 6 rows and 16 outputs. That of row `r` and output `o` is number `16 r + o`.
+    /// Input `8 b + i` of row `r` is `x[b * stride + 8 r + i]`.
     pub fn multiply(&self, x: &[Number], stride: usize, sums: &mut [i32; SUMS]) {
         multiply(x, stride, &self.weights, sums);
-        if let Some(biases) = &self.biases {
-            for (i, sum) in sums.iter_mut().enumerate() {
-                *sum += biases[i % OUTPUTS];
-            }
-        }
     }
 }
 
