@@ -9,6 +9,7 @@ use crate::act::Act;
 use crate::conv::{Scratch, padded_row};
 use crate::shape::Window;
 use crate::tensor::{LANES, Tensor, V, blocks, zero};
+use std::ops::Range;
 use std::simd::StdFloat;
 
 const TAPS: usize = 9;
@@ -39,13 +40,20 @@ impl Depthwise {
         Depthwise { window, bias: biases, groups }
     }
 
-    pub fn run(&self, x: &Tensor, act: Act, out: &mut Tensor, scratch: &mut Scratch) {
+    pub fn run(
+        &self,
+        x: &Tensor,
+        act: Act,
+        rows: Range<usize>,
+        out: &mut Tensor,
+        scratch: &mut Scratch,
+    ) {
         let w = &self.window;
         scratch.grow_zeros(x.nb * x.stride);
         let taps = w.kh * w.kw;
         // What a tap reads: a vector for each output, `sw` apart.
         let reach = (out.w - 1) * w.sw + 1;
-        for y in 0..out.h {
+        for y in rows {
             for b in 0..x.nb {
                 let to = out.run_mut(y, b);
                 for g in 0..self.groups.len() {

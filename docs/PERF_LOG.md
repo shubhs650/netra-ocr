@@ -44,3 +44,18 @@ These have the size that the plan expects, but no training, so they only show sp
 For 45 full-width lines this is about 90 ms, so both models need about 125 ms a page before any
 cleaning, cutting or decoding. The finder runs at half the kernels' rate because its largest
 images don't fit in the second-level cache.
+
+## 2026-12-24: large images in strips (machine A)
+
+`bench/run.sh scaling build/draft-finder.ntr 1184 832`: the draft line finder, where each thread
+has its own page. "Layers" is the order from before this change.
+
+| Threads | Layers, pages/s | Strips, pages/s |
+| --- | --- | --- |
+| 1 | 27.4 | 34.2 |
+| 2 | 52.8 | 68.6 |
+| 4 | 93.6 (85% of perfect scaling) | 122.7 (90%) |
+
+On one thread, `bench/run.sh network` gives 26.9 ms a page against 35.5 before, and 10.5 MB of
+images against 50.4. Strips of 4, 8 and 16 rows gave 35.1, 34.2 and 34.6 pages/s, which is within
+the noise. The line reader is small enough for the cache, and keeps the old order.

@@ -109,9 +109,15 @@ fn apply(file: &File, node: &Node, values: &[Image]) -> Result<Image, Error> {
             for y in 0..a.h {
                 for x in 0..a.w {
                     for c in 0..cout {
-                        let other = if b.h == 1 && b.w == 1 { b.at(0, 0, c) } else { b.at(y, x, c) };
+                        let other =
+                            if b.h == 1 && b.w == 1 { b.at(0, 0, c) } else { b.at(y, x, c) };
                         let value = a.at(y, x, c);
-                        out.set(y, x, c, if node.op == op::ADD { value + other } else { value * other });
+                        out.set(
+                            y,
+                            x,
+                            c,
+                            if node.op == op::ADD { value + other } else { value * other },
+                        );
                     }
                 }
             }
