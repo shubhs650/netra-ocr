@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .language import Language, best_text, find_steps, whole_scores
+from .language import Language, best_text, choose, find_steps, whole_scores
 from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, Frame, Line, Page
 
 # ---------------------------------------------------------------------------------------------
@@ -928,19 +928,32 @@ class Models:
 
     def read_line(self, page: Page, place: Line) -> Reading:
         crop = page.cut(place)
-        classes = len(self.charset) + 1
-        for reader in (self.reader, self.careful):
-            scores = run(reader, crop)[:, 0]
-            width = 4.0 * classes / scores.shape[0]
-            scores = scores.T.reshape(-1, classes)
-            chars = decode(scores, self.charset, width)
-            if not self.careful or all(char.confidence >= UNSURE for char in chars):
-                break
+        found = [self.decoded(self.reader, crop)]
+        is_doubtful = any(char.confidence < UNSURE for char in found[0][0])
+        if self.careful and is_doubtful:
+            found.insert(0, self.decoded(self.careful, crop))
+        chars = found[0][0]
         certainty, count = sum(char.confidence for char in chars), len(chars)
         # What is no text stays out anyway.
         if self.language and certainty >= LEAST_CERTAIN * count:
-            chars = improve(chars, scores, self.charset, width, self.language)
+            texts = []
+            for each, scores, width in found:
+                texts += [each, improve(each, scores, self.charset, width, self.language)]
+            chars = texts[1]
+            if len(found) > 1:
+                numbers = [[self.charset.index(char.char) + 1 for char in text] for text in texts]
+                scores = [whole_scores(scores) for _, scores, _ in found]
+                chars = texts[choose(numbers, scores, self.charset, self.language)]
         return Reading(chars, crop, certainty, count)
+
+    def decoded(self, reader, crop: np.ndarray) -> tuple[list[Char], np.ndarray, float]:
+        """What a reader alone says, its scores as [steps, classes], and how many of the crop's
+        columns belong to a step."""
+        scores = run(reader, crop)[:, 0]
+        classes = len(self.charset) + 1
+        width = 4.0 * classes / scores.shape[0]
+        scores = scores.T.reshape(-1, classes)
+        return decode(scores, self.charset, width), scores, width
 
     def try_turn(self, page: Page, turn: Turn) -> Attempt:
         """Finds the lines after a turn, and reads a few of them, also upside down if need be."""

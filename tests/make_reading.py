@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "train"))
 from make_language import Counts, choose_nodes, choose_symbols, weigh_backoffs  # noqa: E402
 from make_language import write as write_language  # noqa: E402
 from netra import pipeline as p  # noqa: E402
-from netra.language import Language  # noqa: E402
+from netra.language import Language, choose, whole_scores  # noqa: E402
 from netra.page import Frame, Line, Page  # noqa: E402
 
 
@@ -200,23 +200,36 @@ def show_chars(chars):
     return " ".join(f"{ord(c.char)},{c.x0:.0f},{c.x1:.0f}" for c in chars)
 
 
+def made_scores(steps, noise, n, extra):
+    """Each step has a favorite, which often stays for the next step or is the blank."""
+    classes = len(CHARSET) + 1
+    t, c = np.mgrid[0:steps, 0:classes]
+    favorite = mix(t // 2, n) % (2 * classes) % (classes + 3) % classes
+    return ((mix(t, c + noise) % 64).astype(np.float32) / 16 + extra * (c == favorite)).astype(np.float32)
+
+
 def scores():
     language = Language(MODELS / "language.nlm")
     for n, (steps, per_column) in enumerate(((40, 1), (64, 2), (1, 1), (90, 1))):
-        classes = len(CHARSET) + 1
-        t, c = np.mgrid[0 : steps * per_column, 0:classes]
-        # Each step has a favorite, which often stays for the next step or is the blank.
-        favorite = mix(t // 2, n) % (2 * classes) % (classes + 3) % classes
-        values = (mix(t, c + n) % 64).astype(np.float32) / 16 + 5 * (c == favorite)
+        values = made_scores(steps * per_column, n, n, 5)
         crop = (mix(np.arange(4 * steps) // 3, n) % 4 == 0).astype(np.float32) * np.ones((32, 1), "f4")
-        chars = p.decode(values.astype(np.float32), CHARSET, 4.0 / per_column)
+        chars = p.decode(values, CHARSET, 4.0 / per_column)
         yield f"scores {n} {show_chars(chars)}"
         for word in p.split_words(chars, crop):
             yield f"word {word.text} {word.x0:.0f} {word.x1:.0f} {round(word.confidence * 1000)}"
-        chars = p.improve(chars, values.astype(np.float32), CHARSET, 4.0 / per_column, language)
+        chars = p.improve(chars, values, CHARSET, 4.0 / per_column, language)
         yield f"improved {show_chars(chars)}"
         for word in p.split_words(chars, crop):
             yield f"word {word.text} {word.x0:.0f} {word.x1:.0f} {round(word.confidence * 1000)}"
+    # Two readers that often disagree, and four texts to choose from.
+    for n in range(150):
+        steps, per_column = 1 + int(mix(n, 1)) % 40, 1 + n % 2
+        readers = [made_scores(steps * per_column, noise, n, 3) for noise in (n, n + 500)]
+        a, b = ([CHARSET.index(c.char) + 1 for c in p.decode(s, CHARSET, 4.0)] for s in readers)
+        i, j = (int(mix(n, 2)) % max(len(text), 1) for text in (a, b))
+        texts = [a, a[:i] + a[i + 1 :], b, b[: j + 1] + b[j:]]
+        chosen = texts[choose(texts, [whole_scores(s) for s in readers], CHARSET, language)]
+        yield f"chosen {n} {''.join(CHARSET[k - 1] for k in chosen)}|"
 
 
 def made_up_reader():

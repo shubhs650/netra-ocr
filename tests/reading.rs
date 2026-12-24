@@ -3,9 +3,10 @@
 //! Runs each step of reading a page on made-up pages, maps and scores, and compares the results
 //! with those of the plain Python version, which `tests/make_reading.py` wrote to a file.
 
+use netra::choose::Chooser;
 use netra::clean::Ink;
 use netra::crc::Crc;
-use netra::ctc::Decoder;
+use netra::ctc::{Char, Decoder};
 use netra::cut::{Cutter, Frame, Place, finder_scale};
 use netra::language::Language;
 use netra::lines::Lines;
@@ -342,19 +343,7 @@ fn scores(out: &mut String, language: &Language) {
     let mut decoder = Decoder::default();
     for (n, (steps, per_column)) in [(40, 1), (64, 2), (1, 1), (90, 1)].into_iter().enumerate() {
         let n = n as i64;
-        let mut scores = Tensor::default();
-        scores.reshape(1, steps as usize, (classes * per_column) as usize, 0);
-        for t in 0..steps * per_column {
-            // Each step has a favorite, which often stays for the next step or is the blank.
-            let favorite = mix(t / 2, n) % (2 * classes) % (classes + 3) % classes;
-            for c in 0..classes {
-                let extra = if c == favorite { 5.0 } else { 0.0 };
-                let value = (mix(t, c + n) % 64) as f32 / 16.0 + extra;
-                let channel = (t % per_column * classes + c) as usize;
-                let run = scores.run_mut(0, channel / 8);
-                run[(t / per_column) as usize].as_mut_array()[channel % 8] = value;
-            }
-        }
+        let scores = made_scores(steps, per_column, classes, n, n, 5.0);
         let mut crop = Plane::new(32, 4 * steps as usize);
         for (i, pixel) in crop.data.iter_mut().enumerate() {
             let x = i as i64 % (4 * steps);
@@ -367,6 +356,51 @@ fn scores(out: &mut String, language: &Language) {
         out.push_str("improved ");
         show_chars(out, &mut decoder, &crop);
     }
+
+    // Two readers that often disagree, and four texts to choose from.
+    let mut second = Decoder::default();
+    let mut chooser = Chooser::default();
+    for n in 0..150 {
+        let (steps, per_column) = (1 + mix(n, 1) % 40, 1 + n % 2);
+        let a = made_scores(steps, per_column, classes, n, n, 3.0);
+        let b = made_scores(steps, per_column, classes, n + 500, n, 3.0);
+        decoder.decode(&a, &charset);
+        second.decode(&b, &charset);
+        let mut texts = [&decoder, &decoder, &second, &second].map(|d| d.chars.clone());
+        let at = |chars: &[Char]| mix(n, 2) as usize % chars.len().max(1);
+        if !texts[1].is_empty() {
+            let i = at(&texts[1]);
+            texts[1].remove(i);
+        }
+        if !texts[3].is_empty() {
+            let i = at(&texts[3]);
+            let char = texts[3][i];
+            texts[3].insert(i, char);
+        }
+        chooser.clear();
+        texts.iter().for_each(|text| chooser.offer(text));
+        let readers = [(&a, &decoder.tops[..]), (&b, &second.tops[..])];
+        let chosen = chooser.choose(readers, &known, language);
+        let text: String = chosen.iter().map(|c| c.char).collect();
+        let _ = writeln!(out, "chosen {} {}|", n, text);
+    }
+}
+
+/// Each step has a favorite, which often stays for the next step or is the blank.
+fn made_scores(steps: i64, per_column: i64, classes: i64, noise: i64, n: i64, extra: f32) -> Tensor {
+    let mut scores = Tensor::default();
+    scores.reshape(1, steps as usize, (classes * per_column) as usize, 0);
+    for t in 0..steps * per_column {
+        let favorite = mix(t / 2, n) % (2 * classes) % (classes + 3) % classes;
+        for c in 0..classes {
+            let extra = if c == favorite { extra } else { 0.0 };
+            let value = (mix(t, c + noise) % 64) as f32 / 16.0 + extra;
+            let channel = (t % per_column * classes + c) as usize;
+            let run = scores.run_mut(0, channel / 8);
+            run[(t / per_column) as usize].as_mut_array()[channel % 8] = value;
+        }
+    }
+    scores
 }
 
 fn show_chars(out: &mut String, decoder: &mut Decoder, crop: &Plane) {

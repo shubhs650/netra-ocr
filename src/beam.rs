@@ -12,8 +12,8 @@ use std::simd::cmp::SimdPartialOrd;
 use std::simd::f32x8;
 
 /// Scores are in 1/1024.
-const STEP: f32 = 1024.0;
-const LEAST: f32 = -64.0 * STEP;
+pub const STEP: f32 = 1024.0;
+pub const LEAST: f32 = -64.0 * STEP;
 /// Classes this far below the step's best don't count.
 const MARGIN: i32 = 5 * 1024;
 /// Texts that are kept at each step, at most.
@@ -24,7 +24,7 @@ const FAR: i32 = 5 * 1024;
 const WEIGHT: i32 = 26;
 /// For each character, since each one also costs something.
 const BONUS: i32 = 1434;
-const IMPOSSIBLE: i32 = -(1 << 30);
+pub const IMPOSSIBLE: i32 = -(1 << 30);
 /// For what is already kept, below everything else.
 const TAKEN: i32 = i32::MIN;
 /// Instead of a text's index: there is none, or none yet.
@@ -305,7 +305,7 @@ impl Beam {
 }
 
 /// A score below the step's best one, as an integer.
-fn whole_score(score: f32, best: f32) -> i32 {
+pub fn whole_score(score: f32, best: f32) -> i32 {
     ((score - best) * STEP + 0.5).floor().max(LEAST) as i32
 }
 

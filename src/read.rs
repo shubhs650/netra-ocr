@@ -2,6 +2,7 @@
 
 //! Reads a page: from grey pixels to text in reading order. docs/PIPELINE.md explains the steps.
 
+use crate::choose::Chooser;
 use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
 use crate::cut::{Cutter, LINE_HEIGHT, Place, finder_scale};
@@ -115,6 +116,9 @@ pub struct PageWork {
     reader: Workspace,
     careful: Workspace,
     decoder: Decoder,
+    /// For what the careful reader gives.
+    second: Decoder,
+    chooser: Chooser,
     /// Nanoseconds in each of `STAGES`, over all pages.
     pub nanos: [u64; STAGES.len()],
 }
@@ -134,6 +138,8 @@ impl PageWork {
             + self.reader.bytes()
             + self.careful.bytes()
             + self.decoder.bytes()
+            + self.second.bytes()
+            + self.chooser.bytes()
     }
 }
 
@@ -457,22 +463,44 @@ fn read_line(
     watch.lap(&mut work.nanos, 5);
     let scores = models.reader.run(&work.plane, &mut work.reader);
     watch.lap(&mut work.nanos, 6);
-    let Ok(mut scores) = scores else { return Reading::default() };
-    let decoder = &mut work.decoder;
+    let Ok(scores) = scores else { return Reading::default() };
+    let PageWork { decoder, second, chooser, .. } = work;
     decoder.decode(scores, &models.charset);
-    if let Some(careful) = models.careful.as_ref().filter(|_| decoder.least_confidence() < UNSURE) {
+    let is_doubtful = decoder.least_confidence() < UNSURE;
+    let mut again = None;
+    if let Some(careful) = models.careful.as_ref().filter(|_| is_doubtful) {
         watch.lap(&mut work.nanos, 7);
-        let again = careful.run(&work.plane, &mut work.careful);
+        again = careful.run(&work.plane, &mut work.careful).ok();
         watch.lap(&mut work.nanos, 6);
-        let Ok(again) = again else { return Reading::default() };
-        scores = again;
-        decoder.decode(scores, &models.charset);
+        if let Some(again) = again {
+            second.decode(again, &models.charset);
+        }
     }
-    let certainty: f32 = decoder.chars.iter().map(|char| char.confidence).sum();
-    let count = decoder.chars.len();
+    let last = if again.is_some() { &*second } else { &*decoder };
+    let certainty: f32 = last.chars.iter().map(|char| char.confidence).sum();
+    let count = last.chars.len();
     // What is no text stays out anyway.
     let is_text = certainty >= LEAST_CERTAIN * count as f32;
-    if let Some(language) = models.language.as_ref().filter(|_| is_text) {
+    let language = models.language.as_ref().filter(|_| is_text);
+    if let Some(again) = again {
+        // The careful reader comes first, and so it wins if two texts are as likely.
+        chooser.clear();
+        for (reader, scores) in [(&mut *second, again), (&mut *decoder, scores)] {
+            chooser.offer(&reader.chars);
+            if let Some(language) = language {
+                reader.improve(scores, &models.charset, &models.classes, language);
+                chooser.offer(&reader.chars);
+            }
+        }
+        if let Some(language) = language {
+            let readers = [(again, &second.tops[..]), (scores, &decoder.tops[..])];
+            let chosen = chooser.choose(readers, &models.classes, language);
+            decoder.chars.clear();
+            decoder.chars.extend_from_slice(chosen);
+        } else {
+            decoder.chars.clone_from(&second.chars);
+        }
+    } else if let Some(language) = language {
         decoder.improve(scores, &models.charset, &models.classes, language);
     }
     decoder.split_words(&work.plane);
