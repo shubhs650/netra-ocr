@@ -557,6 +557,8 @@ class Models:
         return split_words(decode(scores, self.charset, 4.0 / steps), crop)
 
     def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:
+        """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""
+        dpi = 200 if dpi < 50 else dpi
         page = Page(grey, max(dpi, max(grey.shape) * 1.2 / FINDER_LIMIT * FINDER_DPI))
         fits, frame = self.lines(page)
         places = [on_page(line, frame) for line in fits]

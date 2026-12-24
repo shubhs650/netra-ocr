@@ -168,7 +168,42 @@ def scores():
             yield f"word {word.text} {word.x0:.0f} {word.x1:.0f} {round(word.confidence * 1000)}"
 
 
+def write_models(folder):
+    """Two tiny models with random weights, whose results are nonsense of all kinds."""
+    import torch
+    from netra.graph import Graph, Net
+
+    torch.manual_seed(3)
+    g = Graph()
+    x = g.conv(0, 8, 3, stride=2, act="relu")
+    x = g.conv(g.depthwise(x, 5, stride=2, act="relu"), 8, act="relu")
+    g.conv(x, 3)
+    finder = Net(g, batch_norm=False)
+    g = Graph()
+    x = g.conv(0, 8, (4, 3), stride=(4, 2), pad=(0, 1), act="relu")
+    x = g.conv(x, 16, (8, 1), pad=(0, 0), act="relu")
+    x = g.depthwise(x, (1, 5), stride=(1, 2), act="relu")
+    g.conv(x, len(CHARSET) + 1)
+    reader = Net(g, batch_norm=False)
+    # Scales each output so that it varies on a page of noise as a trained model's does.
+    noise = torch.rand(1, 1, 160, 160)
+    core, height, score = (-1.0, 4.0), (0.0, 0.3), (0.0, 4.0)
+    wanted = ((finder, noise, [core, core, height]), (reader, noise[:, :, :32], [score] * 14))
+    with torch.no_grad():
+        for net, image, outputs in wanted:
+            last = net.convs[str(len(net.graph.nodes) - 1)]
+            found = net(image)[0].flatten(1)
+            for c, (mean, spread) in enumerate(outputs):
+                scale = spread / float(found[c].std())
+                last.weight[c] *= scale
+                last.bias[c] = mean - scale * (float(found[c].mean()) - float(last.bias[c]))
+    folder.mkdir(exist_ok=True)
+    finder.eval().export({"model": "finder"}).write(folder / "finder.ntr")
+    reader.eval().export({"model": "reader", "charset": CHARSET}).write(folder / "reader.ntr")
+
+
 if __name__ == "__main__":
+    write_models(Path(__file__).parent / "fixtures" / "models")
     lines = [line for part in (pages, maps, layouts, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
