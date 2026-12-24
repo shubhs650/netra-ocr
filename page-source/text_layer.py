@@ -2,21 +2,80 @@
 """The text that a PDF's page has besides its picture."""
 
 import ctypes
+import math
 
-from pdfium import IMAGE, Rect
+from pdfium import IMAGE, PdfiumError, Rect
 
 HYPHEN = 2  # PDFium's mark for a hyphen at the end of a line, in place of the line break
+LEAST = 16  # characters in a text layer that can stand in for the page's image
 
 
-def codes_of(pdf, textpage):
-    get = pdf.text_GetUnicode
-    return [get(textpage, i) for i in range(pdf.text_CountChars(textpage))]
+def sound_words(pdf, page, width, height):
+    """The words of a sound text layer, or None: (block, line, left, top, right, bottom, text).
+    The boxes are for a page of this size in pixels."""
+    textpage = TextPage(pdf, page)
+    turns, rotation = textpage.quarter_turns(), pdf.page_GetRotation(page)
+    try:
+        if turns:
+            # PDFium puts only upright lines in their order, so it gets an upright page.
+            textpage.close()
+            pdf.page_SetRotation(page, (rotation - turns) % 4)
+            textpage = TextPage(pdf, page)
+        if not is_sound(pdf, page, textpage.codes):
+            return None
+        sides = (height, width) if turns % 2 else (width, height)
+        words = words_of(pdf, page, textpage, *sides)
+    finally:
+        textpage.close()
+        if turns:
+            pdf.page_SetRotation(page, rotation)
+    if sum(len(word[-1]) for word in words) < LEAST:
+        return None
+    if turns:
+        for word in words:
+            word[2:6] = turned_box(word[2:6], turns, width, height)
+    return words
+
+
+class TextPage:
+    def __init__(self, pdf, page):
+        self.pdf, self.page = pdf, page
+        self.handle = pdf.text_LoadPage(page)
+        if not self.handle:
+            raise PdfiumError("PDFium can't load the page's text")
+        get = pdf.text_GetUnicode
+        self.codes = [get(self.handle, i) for i in range(pdf.text_CountChars(self.handle))]
+
+    def close(self):
+        if self.handle:
+            self.pdf.text_ClosePage(self.handle)
+        self.handle = None
+
+    def quarter_turns(self):
+        """How far most of the text is turned clockwise on the page as it is shown, from 0 to 3."""
+        counts = [0] * 4
+        for i in range(0, len(self.codes), len(self.codes) // 32 + 1):
+            if character(self.codes[i]).isalnum():
+                angle = self.pdf.text_GetCharAngle(self.handle, i)
+                counts[round(angle / (math.pi / 2)) % 4] += 1
+        return (counts.index(max(counts)) + self.pdf.page_GetRotation(self.page)) % 4
+
+
+def turned_box(box, turns, width, height):
+    """A box from an upright page, on the page as it is shown, which has this size and the text
+    turned clockwise."""
+    left, top, right, bottom = box
+    if turns == 1:
+        return width - bottom, left, width - top, right
+    if turns == 2:
+        return width - right, height - bottom, width - left, height - top
+    return top, height - right, bottom, height - left
 
 
 def is_sound(pdf, page, codes):
     """Whether the text layer can stand in for reading the page's image."""
     shown = [c for c in map(character, filter(None, codes)) if not c.isspace()]
-    if len(shown) < 16:
+    if len(shown) < LEAST:
         return False
     is_bad = lambda c: c == "\ufffd" or "\ue000" <= c <= "\uf8ff" or (c < " " and c != "\x02")
     if sum(map(is_bad, shown)) > 0.01 * len(shown):
@@ -48,8 +107,9 @@ def character(code):
     return chr(code) if code < 0x110000 and not 0xD800 <= code < 0xE000 else "\ufffd"
 
 
-def words_of(pdf, page, textpage, codes, width, height):
-    """The words of the text layer: (block, line, left, top, right, bottom, text), in pixels."""
+def words_of(pdf, page, textpage, width, height):
+    """The words with their places, as in `sound_words`, without those outside the page."""
+    codes, textpage = textpage.codes, textpage.handle
     sides = l, r, b, t = [ctypes.c_double() for _ in range(4)]
     refs = [ctypes.byref(side) for side in sides]
     get_box, to_device = pdf.text_GetCharBox, pdf.PageToDevice
@@ -60,14 +120,16 @@ def words_of(pdf, page, textpage, codes, width, height):
 
     def to_pixels(px, py):
         to_device(page, 0, 0, width, height, 0, px, py, x, y)
-        return min(max(x.value, 0), width), min(max(y.value, 0), height)
+        return x.value, y.value
 
     def end_word():
         nonlocal chars, box
         if chars and box:
             (x0, y0), (x1, y1) = to_pixels(box[0], box[3]), to_pixels(box[2], box[1])
-            bounds = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
-            words.append([block, line, *bounds, "".join(chars)])
+            left, right = max(min(x0, x1), 0), min(max(x0, x1), width)
+            top, bottom = max(min(y0, y1), 0), min(max(y0, y1), height)
+            if left <= right and top <= bottom:
+                words.append([block, line, left, top, right, bottom, "".join(chars)])
         chars, box = [], None
 
     def end_line():

@@ -2,30 +2,61 @@
 # usage: ocr FILE.pdf [--format text|body|json|hocr] [--cores N] [--dpi N] [--pages 1-3,7]
 #                     [--ocr-all] [--password TEXT] [--models FOLDER] [--stats]
 #
-# Reads a PDF and writes its text to standard output. Pages with a sound text layer aren't read
-# from their image, unless you pass --ocr-all. The format body is text without running heads,
-# footers and page numbers.
+# Reads a PDF and writes its text to standard output.
+#
+#   --format F        text, or body for text without running heads, footers and page numbers,
+#                     or json or hocr for the place of each line and word too
+#   --cores N         how many cores to use, if not all
+#   --dpi N           dots per inch at which pages are drawn, 200 if not given
+#   --pages LIST      which pages, such as 1-3,7 or 5- for all from the fifth on
+#   --ocr-all         read each page's image, even if the PDF has the page's text
+#   --password TEXT   opens an encrypted PDF
+#   --models FOLDER   other models than those that come with ocr
+#   --stats           show how many pages were read, and how fast
+#
+# Exit codes: 0 if all went well, 1 if there is no complete output, 2 if something is wrong with
+# the command, 3 if single pages failed.
 set -euo pipefail
 root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 usage() { sed -n '2,3s/^# *//p' "$0" >&2; exit 2; }
+wrong() { echo "ocr: $1" >&2; exit 2; }
 
 file=""; cores=$(nproc); models="$root/models"; engine=(); source=()
+list='^[0-9]+(-[0-9]*)?(,[0-9]+(-[0-9]*)?)*$'
 while [ $# -gt 0 ]; do
-  case $1 in
-    --cores) [ $# -ge 2 ] || usage; cores=$2; shift ;;
-    --format) [ $# -ge 2 ] || usage; engine+=("$1" "$2"); shift ;;
-    --models) [ $# -ge 2 ] || usage; models=$2; shift ;;
-    --stats) engine+=("$1") ;;
-    --dpi | --pages | --password) [ $# -ge 2 ] || usage; source+=("$1" "$2"); shift ;;
-    --ocr-all) source+=("$1") ;;
-    -h | --help) usage ;;
-    -*) echo "ocr: unknown option '$1'" >&2; usage ;;
-    *) [ -z "$file" ] || usage; file=$1 ;;
+  option=$1
+  case $option in
+    --cores | --format | --models | --dpi | --pages | --password)
+      [ $# -ge 2 ] || wrong "$option needs a value"
+      value=$2; shift ;;
+  esac
+  case $option in
+    --cores)
+      [[ $value =~ ^[0-9]{1,4}$ ]] && ((10#$value >= 1 && 10#$value <= 1024)) ||
+        wrong "--cores needs a number from 1 to 1024, not '$value'"
+      cores=$value ;;
+    --format)
+      [[ $value =~ ^(text|body|json|hocr)$ ]] ||
+        wrong "--format needs text, body, json or hocr, not '$value'"
+      engine+=("$option" "$value") ;;
+    --models) models=$value ;;
+    --dpi)
+      [[ $value =~ ^[0-9]{1,5}$ ]] && ((10#$value >= 1 && 10#$value <= 10000)) ||
+        wrong "--dpi needs a number from 1 to 10000, not '$value'"
+      source+=("$option" "$value") ;;
+    --pages)
+      [[ $value =~ $list ]] || wrong "--pages needs page numbers such as 1-3,7, not '$value'"
+      source+=("$option" "$value") ;;
+    --password) source+=("$option" "$value") ;;
+    --stats) engine+=("$option") ;;
+    --ocr-all) source+=("$option") ;;
+    -h | --help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -?*) echo "ocr: unknown option '$option'" >&2; usage ;;
+    *) [ -z "$file" ] || wrong "it reads one file, not both '$file' and '$option'"; file=$option ;;
   esac
   shift
 done
 [ -n "$file" ] || usage
-[[ $cores =~ ^[1-9][0-9]*$ ]] || { echo "ocr: --cores needs a number" >&2; exit 2; }
 
 is_fresh() { # a release has no sources
   [ -x "$1" ] && { [ ! -d "$root/src" ] ||

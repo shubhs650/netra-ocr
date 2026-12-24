@@ -24,9 +24,9 @@ import time
 
 from pdfium import GREY_BITMAP, WITH_ANNOTATIONS, Pdfium, PdfiumError
 from scans import Scans
-from text_layer import codes_of, is_sound, words_of
+from text_layer import sound_words
 
-GREY, WORDS, FAILED, END, JPEG = 1, 2, 3, 4, 5
+GREY, WORDS, FAILED, END, JPEG, REFUSED = 1, 2, 3, 4, 5, 6
 MAX_SIDE = 20_000
 MAX_PIXELS = 100_000_000
 PAGE_SECONDS = 60
@@ -112,14 +112,19 @@ class Child:
     def run(self):
         """Sends pages until none is left. Returns the exit code."""
         pdf, board, me = self.pdf, self.board, self.me
+        file, wanted = self.options.file, self.options.pages
         try:
-            self.document = pdf.open(self.options.file, self.options.password)
+            self.document = pdf.open(file, self.options.password)
         except PdfiumError as error:
-            print(f"page source: can't open {self.options.file}: {error}", file=sys.stderr)
+            self.send(refusal(f"can't open {file}: {error}"))
             return 1
         total = pdf.GetPageCount(self.document)
+        pages = chosen(wanted, total)
+        if not pages:
+            has = "1 page" if total == 1 else f"{total} pages"
+            self.send(refusal(f"{file} has {has}, and none of them is in --pages {wanted}"))
+            return 1
         board.total = total
-        pages = chosen(self.options.pages, total)
         while (turn := board.take_turn()) < len(pages):
             board.starts[me] = time.monotonic_ns()
             board.turns[me] = turn
@@ -173,17 +178,9 @@ class Child:
 
     def words(self, page, size, dpi):
         """The page's text layer, or None if it isn't sound."""
-        pdf = self.pdf
-        textpage = pdf.text_LoadPage(page)
-        if not textpage:
-            raise PdfiumError("PDFium can't load the page's text")
-        try:
-            codes = codes_of(pdf, textpage)
-            if not is_sound(pdf, page, codes):
-                return None
-            words = words_of(pdf, page, textpage, codes, *whole_size(size, dpi))
-        finally:
-            pdf.text_ClosePage(textpage)
+        words = sound_words(self.pdf, page, *whole_size(size, dpi))
+        if words is None:
+            return None
         payload = bytearray()
         for *place, word in words:
             word = word.encode()
@@ -227,8 +224,19 @@ def scan_size(sides, size, dpi):
 
 
 def failure(turn, page, reason):
-    reason = reason.encode()[:1000].decode(errors="ignore").encode()
+    reason = shortened(reason)
     return message(FAILED, turn, page, length=len(reason)), reason
+
+
+def refusal(reason):
+    """The last message if no more pages can come. The engine shows the reason to the user."""
+    reason = shortened(reason)
+    return message(REFUSED, 0, length=len(reason)), reason
+
+
+def shortened(text):
+    # The name of a file may have bytes that aren't UTF-8.
+    return text.encode(errors="replace")[:4000].decode(errors="ignore").encode()
 
 
 def is_drained():
@@ -327,12 +335,11 @@ class Parent:
         if code > 0:
             return False  # It has said why.
         if not is_open:
-            print(f"page source: can't open {self.options.file}: {reason}", file=sys.stderr)
+            write_all(*refusal(f"can't open {self.options.file}: {reason}"))
             return False
         board.lock(1)
         if board.writer >= 0:
-            print("page source: a process ended in the middle of a page", file=sys.stderr)
-            return False
+            return False  # The engine sees that the message has no end.
         if turn >= 0:
             page = chosen(self.options.pages, board.total)[turn]
             write_all(*failure(turn, page, reason))
@@ -354,13 +361,14 @@ class Parent:
 
 
 def chosen(text, total):
-    """Page indices from text such as 1-3,7, or all."""
+    """Page indices from text such as 1-3,7 or 5-, or all."""
     if not text:
         return range(total)
     pages = set()
     for part in text.split(","):
-        first, _, last = part.partition("-")
-        pages.update(range(int(first) - 1, min(int(last or first), total)))
+        first, dash, last = part.partition("-")
+        end = int(last or first) if last or not dash else total
+        pages.update(range(int(first) - 1, min(end, total)))
     return sorted(p for p in pages if 0 <= p < total)
 
 
@@ -401,13 +409,15 @@ def main():
         print(f"page source: {error}\nusage: {__doc__.splitlines()[2].strip()}", file=sys.stderr)
         return 2
     if not os.path.isfile(options.file):
-        print(f"page source: no such file: {options.file}", file=sys.stderr)
+        is_there = os.path.exists(options.file)
+        reason = "it isn't a file" if is_there else "there is no such file"
+        write_all(*refusal(f"can't open {options.file}: {reason}"))
         return 1
     try:
         pdf = Pdfium()
     except (ImportError, OSError, AttributeError):
         install = f"{sys.executable} -m pip install pypdfium2"
-        print(f"page source: PDFium is missing. Install it with: {install}", file=sys.stderr)
+        write_all(*refusal(f"PDFium is missing. Install it with: {install}"))
         return 2
     try:
         fcntl.fcntl(1, fcntl.F_SETPIPE_SZ, PIPE_BYTES)

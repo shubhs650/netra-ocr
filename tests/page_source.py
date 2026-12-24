@@ -57,10 +57,12 @@ def fake_draw(self, turn, index):
 
 def child(case, jobs):
     """What runs in a process of its own, with its output in a pipe."""
+    pages = {"has all pages from the third on": "3-", "has none of the pages": "13,20-"}
     page_source.PAGE_SECONDS = 0.3
     page_source.Child.draw = fake_draw
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     options = page_source.options_from(["--jobs", str(jobs), "FILE"])
+    options.pages = pages.get(case)
     sys.exit(0 if page_source.Parent(FakePdf(case), options).run() else 1)
 
 
@@ -72,7 +74,7 @@ def messages(stream):
         payload = stream[at + 64 : at + 64 + length]
         if (mark, version) != (b"NPG1", 1) or len(payload) != length:
             return None
-        if kind == 1 and payload != bytes([turn]) * LONG:
+        if kind == 1 and payload != bytes([turn]) * LONG or kind == 6 and not payload:
             return None
         found.append((kind, turn))
         at += 64 + length
@@ -89,9 +91,11 @@ CASES = {
     "crashes on pages": (0, expected((0, 3, 4, PAGES - 1))),
     "hangs on a page": (0, expected((5,))),
     "fails on a page": (0, expected((5,))),
-    "crashes at the start": (1, []),
-    "hangs at the start": (1, []),
-    "is no PDF": (1, []),
+    "has all pages from the third on": (0, [(1, turn) for turn in range(10)] + [(4, 10)]),
+    "has none of the pages": (1, [(6, 0)]),
+    "crashes at the start": (1, [(6, 0)]),
+    "hangs at the start": (1, [(6, 0)]),
+    "is no PDF": (1, [(6, 0)]),
     "dies in a message": (1, None),
 }
 

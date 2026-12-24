@@ -8,8 +8,8 @@
 //! There are only a few page buffers, so when all workers are busy the page source has to wait.
 
 use crate::crew::{Crew, Task};
-use crate::jpeg::Decoder;
 use crate::heads::mark_heads;
+use crate::jpeg::Decoder;
 use crate::message::{receive, Message, MAX_PAGES};
 use crate::output::{Finished, Format, Source};
 use crate::page::{GreyPage, PageText};
@@ -17,6 +17,8 @@ use crate::queue::Queue;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+
+const BROKEN_PIPE: i32 = 32;
 
 struct Job {
     turn: usize,
@@ -54,12 +56,22 @@ pub trait Reader: Sync {
     fn help(&self, share: &Self::Share, memory: &mut Self::Memory);
 }
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Totals {
     pub pages: usize,
     /// Pages that were read from their image.
     pub read: usize,
     pub failed: usize,
+    /// The first page in the output that failed: its place in the document, from 0, and why.
+    pub first_failed: Option<(usize, String)>,
+}
+
+/// Why `serve` stopped before the last page.
+#[derive(Debug)]
+pub enum Stop {
+    /// Nobody reads the output any more, as with `| head`.
+    NobodyReads,
+    Broken(String),
 }
 
 /// Results that wait for an earlier page, and the output.
@@ -68,13 +80,32 @@ struct Sink<'a, W> {
     waiting: BTreeMap<usize, String>,
     next: usize,
     totals: Totals,
-    is_broken: bool,
+    /// The place in the output of `first_failed`.
+    failed_turn: usize,
+    error: Option<Stop>,
 }
 
 impl<W: Write> Sink<'_, W> {
     fn write(&mut self, text: &str) {
-        if !self.is_broken && self.output.write_all(text.as_bytes()).is_err() {
-            self.is_broken = true;
+        if self.error.is_none() {
+            let result = self.output.write_all(text.as_bytes());
+            self.note(result);
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.error.is_none() {
+            let result = self.output.flush();
+            self.note(result);
+        }
+    }
+
+    fn note(&mut self, result: std::io::Result<()>) {
+        if let Err(error) = result {
+            self.error = Some(match error.raw_os_error() {
+                Some(BROKEN_PIPE) => Stop::NobodyReads,
+                _ => Stop::Broken(format!("can't write the output: {}", error)),
+            });
         }
     }
 
@@ -85,8 +116,18 @@ impl<W: Write> Sink<'_, W> {
             self.next += 1;
         }
         // A page that is done shouldn't wait for the next one.
-        if !self.is_broken && self.output.flush().is_err() {
-            self.is_broken = true;
+        self.flush();
+    }
+
+    fn count(&mut self, turn: usize, finished: &Finished, is_read: bool) {
+        self.totals.pages += 1;
+        self.totals.read += is_read as usize;
+        if let Err(reason) = &finished.result {
+            self.totals.failed += 1;
+            if self.totals.failed == 1 || turn < self.failed_turn {
+                self.failed_turn = turn;
+                self.totals.first_failed = Some((finished.page, reason.clone()));
+            }
         }
     }
 }
@@ -101,7 +142,7 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
     format: Format,
     threads: usize,
     reader: &R,
-) -> Result<Totals, &'static str> {
+) -> Result<Totals, Stop> {
     let threads = threads.max(1);
     // One page for each worker, one that waits, and one that is on its way.
     let buffers = threads + 2;
@@ -115,7 +156,8 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
         waiting: BTreeMap::new(),
         next: 0,
         totals: Totals::default(),
-        is_broken: false,
+        failed_turn: 0,
+        error: None,
     });
     lock(&sink).write(format.start());
 
@@ -153,15 +195,12 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                             (text, Source::TextLayer)
                         }),
                     };
-                    let is_failed = result.is_err();
                     let finished = Finished { page: job.page, dpi: job.dpi, result };
                     let text = format.page(job.turn, &finished);
                     let mut sink = lock(&sink);
-                    sink.totals.pages += 1;
-                    sink.totals.read += is_read as usize;
-                    sink.totals.failed += is_failed as usize;
+                    sink.count(job.turn, &finished, is_read);
                     sink.add(job.turn, text);
-                    if sink.is_broken {
+                    if sink.error.is_some() {
                         // Nobody reads the output, so stop the receiver too.
                         empty.close();
                         crew.close();
@@ -181,13 +220,11 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
         sink.write(&text);
     }
     sink.write(format.end());
-    if !sink.is_broken && sink.output.flush().is_err() {
-        sink.is_broken = true;
+    sink.flush();
+    if let Some(error) = sink.error.take() {
+        return Err(error);
     }
-    if sink.is_broken {
-        return Err("can't write the output");
-    }
-    received.map(|()| sink.totals)
+    received.map(|()| std::mem::take(&mut sink.totals)).map_err(Stop::Broken)
 }
 
 /// Turns a page whose pixels are a JPEG file into one with pixels.
@@ -204,7 +241,7 @@ fn receive_all<I: Read, H>(
     input: &mut I,
     empty: &Queue<GreyPage>,
     crew: &Crew<Job, H>,
-) -> Result<(), &'static str> {
+) -> Result<(), String> {
     let mut seen: Vec<bool> = Vec::new();
     let mut count = 0;
     let mut buffer = None;
@@ -218,7 +255,10 @@ fn receive_all<I: Read, H>(
         let work = match received.message {
             Message::End => {
                 let is_whole = count == turn && seen.len() == turn;
-                return if is_whole { Ok(()) } else { Err("the page source left pages out") };
+                if !is_whole {
+                    return Err(String::from("the page source left pages out"));
+                }
+                return Ok(());
             }
             Message::Grey => Work::Image(page),
             Message::Jpeg => Work::Jpeg(page),
@@ -226,13 +266,14 @@ fn receive_all<I: Read, H>(
                 buffer = Some(page);
                 Work::Done(Ok(text))
             }
+            Message::Refused(reason) => return Err(reason),
             Message::Failed(reason) => {
                 buffer = Some(page);
                 Work::Done(Err(reason))
             }
         };
         if turn >= MAX_PAGES || matches!(seen.get(turn), Some(true)) {
-            return Err("the page source sent a page twice");
+            return Err(String::from("the page source sent a page twice"));
         }
         if seen.len() <= turn {
             seen.resize(turn + 1, false);

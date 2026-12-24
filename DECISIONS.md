@@ -86,3 +86,5 @@ One line of reasoning each, newest last.
 | 2026-12-24 | They stay in the text, JSON and hOCR, and only the format `body` leaves them out | Leaving out text that somebody needs is worse than keeping a page number |
 | 2026-12-24 | Dark boxes with light text are painted over before the page is cleaned, by their exact pixels | The finder missed such lines, so turning round the light and dark of a line that it found was not enough. Turning round whole tiles leaves black edges |
 | 2026-12-24 | An area only counts as a box if it ends sharply toward something lighter | Without that rule, 38 of 80 pages with made-up shadows were taken for boxes, and those had seven times as many wrong characters |
+| 2026-12-24 | The page source turns a page upright before it asks PDFium for the text | PDFium sorts lines by their place on the page, and gave those of text that reads downwards from last to first |
+| 2026-12-24 | If a PDF can't be opened, the page source sends the reason through the pipe, and only the engine writes it | Both used to write a message, and the second one was no help |
