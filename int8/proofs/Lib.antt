@@ -1,0 +1,202 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+mod Numbers
+mod Dot
+mod Table
+mod Lanes
+mod Kernel
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Dot use dot-next, dot_within
+from Kernel use implements
+from Numbers use magnitude-add, product_within
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.int8.specs use AreWithin, IsWithin, dot
+use Rattle.int8.crate.assembly as assembly
+use Rattle.int8.crate.needs as needs
+from RattleIntegers.Integer use magnitude, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.List use
+    get_elem?, get_elem?-eq-get_or, get_or, get_or-eq_default, get_or-set-ne, get_or-set_same,
+    length, length-set, set
+
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some as Some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Items past the end count as 0
+
+all_bytes : (x : List ℕ)
+    → ((i : ℕ) → i < length x → get_or x i 0 < 256)
+    → (i : ℕ)
+    → get_or x i 0 < 256
+all_bytes x valid i =
+    let cases : (i < length x) ⊎ (length x ≤ i) = omega in
+    elim cases [
+      | inl is_in ↦ valid i is_in
+      | inr is_past ↦ rw (get_or-eq_default x 0 is_past) omega
+    ]
+
+all_small : (w : List ℤ)
+    → AreWithin 64 w
+    → (i : ℕ)
+    → magnitude (get_or w i (pos 0)) ≤ 64
+all_small w small i =
+    let cases : (i < length w) ⊎ (length w ≤ i) = omega in
+    elim cases [
+      | inl is_in ↦ small i is_in
+      | inr is_past ↦ rw (get_or-eq_default w (pos 0) is_past) omega
+    ]
+
+-- ---- The machine code
+
+pub add_products-asm-by_hand {𝓁} : assembly.add_products {𝓁}
+add_products-asm-by_hand _ sums x stride w valid asked =
+    implements sums.old x.now stride w.now asked.whole (all_bytes x.now valid.1.0.1)
+      (all_small w.now asked.small_weights) asked.in_reach asked.short asked.small_sums valid.0.0
+
+-- ---- The reference
+
+pub add_dot-loop-i-init {𝓁} : needs.add_dot-loop-i-init-goal {𝓁}
+unfolding dot
+add_dot-loop-i-init known = grind integers
+
+found : {A : Type 0} (all : List A) (i : ℕ) (d : A) {item : A}
+    → get_elem? all i ≡ Some item
+    → get_or all i d ≡ item
+found [] i d is = absurd grind_qf
+found (_ ∷ _) zero d is = grind_qf
+found (_ ∷ rest) (suc i) d is = found rest i d is
+
+mod _ (x : List ℕ) (w : List ℤ) (stride row output i : ℕ) {a : ℕ} {u : ℤ}
+    (input_is : get_elem? x (stride * (i / 8) + 8 * row + i % 8) ≡ Some a)
+    (weight_is : get_elem? w (64 * (i / 4) + 4 * output + i % 4) ≡ Some u) where
+  one_more : (start sum : ℤ)
+      → sum ≡ start +ℤ dot x w stride row output i
+      → sum +ℤ pos a *ℤ u ≡ start +ℤ dot x w stride row output (i + 1)
+  one_more start sum before =
+      rw (dot-next x w stride row output i, found x _ 0 input_is, found w _ (pos 0) weight_is,
+          before)
+        (omega integers)
+
+  stays_small : (start sum : ℤ)
+      → ((i : ℕ) → get_or x i 0 < 256)
+      → ((i : ℕ) → magnitude (get_or w i (pos 0)) ≤ 64)
+      → magnitude start ≤ 2 ^ 30
+      → i < 32768
+      → sum ≡ start +ℤ dot x w stride row output i
+      → magnitude (sum +ℤ pos a *ℤ u) < 2 ^ 31
+  stays_small start sum are_bytes are_small small_start few before =
+      let byte : a < 256 = rw (← found x _ 0 input_is) (are_bytes _) in
+      let small : magnitude u ≤ 64 = rw (← found w _ (pos 0) weight_is) (are_small _) in
+      rw before
+        (omega only (small_start, few, dot_within x w stride row output are_bytes are_small i,
+          product_within a u byte small,
+          magnitude-add start (dot x w stride row output i),
+          magnitude-add (start +ℤ dot x w stride row output i) (pos a *ℤ u)))
+
+pub add_dot-overflow_add-sum {𝓁} : needs.add_dot-overflow_add-sum-goal {𝓁}
+add_dot-overflow_add-sum known =
+    let a = known.args in
+    let asked = known.requires in
+    let fits =
+      stays_small a.x.now a.w.now a.stride a.row a.output known.loop-i.i known.element-x.is
+        known.element-w.is a.start known.loop-i.sum
+        (all_bytes a.x.now λ i is_in.
+          known.ranges.x-items i _ (get_elem?-eq-get_or a.x.now 0 is_in))
+        (all_small a.w.now asked.small_weights) asked.small_start
+        (grind_qf (asked.short, known.loop-i-test.is, known.count.is, known.len.ensures.value))
+        known.loop-i.invariant.1 in
+    rw (known.input.is, known.weight.is) (omega (integers, fits))
+
+pub add_dot-loop-i-preserved {𝓁} : needs.add_dot-loop-i-preserved-goal {𝓁}
+add_dot-loop-i-preserved known =
+    let a = known.args in
+    (omega (known.i.is, known.loop-i-test.is),
+      rw (known.sum.is, known.input.is, known.weight.is, known.i.is)
+        (one_more a.x.now a.w.now a.stride a.row a.output known.loop-i.i known.element-x.is
+          known.element-w.is a.start known.loop-i.sum known.loop-i.invariant.1))
+
+pub add_products-add_dot-sums-requires-clause-small_start {𝓁} :
+    needs.add_products-add_dot-sums-requires-clause-small_start-goal {𝓁}
+add_products-add_dot-sums-requires-clause-small_start known =
+    let now = known.loop-slot.invariant in
+    let old = known.args.sums.old in
+    let slot = known.loop-slot.slot in
+    let is : known.element-sums.value ≡ get_or old slot (pos 0) =
+      sym (found known.loop-slot.sums slot (pos 0) known.element-sums.is) ∙ now.3 slot omega in
+    let inside : slot < length old = omega (known.loop-slot-test.is, known.ranges.sums-length) in
+    rw is (known.requires.small_sums slot inside)
+
+pub add_products-loop-slot-preserved {𝓁} : needs.add_products-loop-slot-preserved-goal {𝓁}
+add_products-loop-slot-preserved known =
+    let now = known.loop-slot.invariant in
+    let slot = known.loop-slot.slot in
+    let all = known.loop-slot.sums in
+    let is : known.element-sums.value ≡ get_or known.args.sums.old slot (pos 0) =
+      sym (found all slot (pos 0) known.element-sums.is) ∙ now.3 slot omega in
+    let inside : slot < length all = omega (known.loop-slot-test.is, now.1) in
+    let next = known.slot.is in
+    (refl, length-set all slot _ ∙ now.1,
+      (λ i is_done.
+        let cases : (slot ≡ i) ⊎ (i < slot) = omega in
+        elim cases [
+          | inl here ↦
+              rw (← here)
+                (get_or-set_same all slot _ (pos 0) inside ∙ known.add_dot-sums.ensures.value
+                  ∙ rw is refl)
+          | inr below ↦ get_or-set-ne all slot i _ (pos 0) (λ same. omega) ∙ now.2 i below
+        ]),
+      λ i is_left. get_or-set-ne all slot i _ (pos 0) (λ same. omega) ∙ now.3 i omega)
+
+-- ---- Weights that are checked once
+
+below_next : (i n next : ℕ) {P : ℕ → Type 0}
+    → next ≡ n + 1
+    → ((j : ℕ) → j < n → P j)
+    → P n
+    → i < next
+    → P i
+below_next i n next {P = P} is before last is_in =
+    let cases : (i < n) ⊎ (n ≡ i) = omega in
+    elim cases [ inl below ↦ before i below | inr here ↦ subst P here last ]
+
+pub impl-Panel-new-weigh-preserved {𝓁} : needs.impl-Panel-new-weigh-preserved-goal {𝓁}
+impl-Panel-new-weigh-preserved known =
+    let now = known.weigh.invariant in
+    let is : get_or known.args.weights known.weigh.i (pos 0) ≡ known.element-value.value =
+      found known.args.weights _ (pos 0)
+        (grind_qf (known.deref-weight.ensures.value, known.element-value.is)) in
+    let small : IsWithin 64 (get_or known.args.weights known.weigh.i (pos 0)) =
+      rw is (omega (integers, known.if-weight-lt.is, known.if-weight-gt64.is)) in
+    (refl, λ i is_in.
+      below_next i known.weigh.i _ {P = λ i. IsWithin 64 (get_or known.args.weights i (pos 0))}
+        known.i.is now.1 small is_in)
+
+pub impl-Panel-new-fill-preserved {𝓁} : needs.impl-Panel-new-fill-preserved-goal {𝓁}
+impl-Panel-new-fill-preserved known =
+    let now = known.fill.invariant in
+    let biases = known.args.biases.now in
+    let slot = known.fill.slot in
+    let before = known.fill.start in
+    let bias = known.element-biases.value in
+    let after = set before slot bias in
+    let is : get_or biases (slot % 16) (pos 0) ≡ bias =
+      found biases _ (pos 0) known.element-biases.is in
+    let written : get_or after slot (pos 0) ≡ bias =
+      get_or-set_same before slot bias (pos 0) (omega (now.1, known.fill-test.is)) in
+    let small : IsWithin (2 ^ 30) bias =
+      omega (integers, known.if-bias-lt.is, known.if-bias-gt.is) in
+    (refl, length-set before slot bias ∙ now.1,
+      λ i is_in.
+        below_next i slot _
+          {P = λ i.
+            IsWithin (2 ^ 30) (get_or after i (pos 0))
+            × (get_or after i (pos 0) ≡ get_or biases (i % 16) (pos 0))}
+          known.slot.is
+          (λ j below.
+            rw (get_or-set-ne before slot j bias (pos 0) (λ same. omega)) (now.2 j below))
+          (rw written small, written ∙ sym is) is_in)

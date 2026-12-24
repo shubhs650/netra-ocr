@@ -1,0 +1,51 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.int8.crate.given use add_dot-given, add_products-given, impl-Panel-new-given
+from Rattle.int8.specs use IsWithin, dot
+from RattleIntegers.Integer use pos, ◌+ℤ◌
+from native.List use get_or, length
+from std.Path use ◌≡◌
+
+abbrev pub add_dot {𝓁} : add_dot-given {𝓁, _}
+add_dot = record {
+  loop-i = λ now.
+      let a = now.args in
+      (now.i ≤ now.count)
+      × (now.sum ≡ a.start +ℤ dot a.x.now a.w.now a.stride a.row a.output now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub add_products {𝓁} : add_products-given {𝓁, _}
+add_products = record {
+  loop-slot = λ now.
+      let a = now.args in
+      let old = a.sums.old in
+      (now.sums.new ≡ a.sums.new)
+      × (length now.sums.old ≡ 96)
+      × ((i : ℕ)
+          → i < now.slot
+          → get_or now.sums.old i (pos 0)
+            ≡ get_or old i (pos 0)
+              +ℤ dot a.x.now a.w.now a.stride (i / 16) (i % 16) (length a.w.now / 16))
+      × ((i : ℕ) → now.slot ≤ i → get_or now.sums.old i (pos 0) ≡ get_or old i (pos 0));
+  loop-slot-measure = λ now. 96 - now.slot;
+}
+
+abbrev pub impl-Panel-new {𝓁} : impl-Panel-new-given {𝓁, _}
+impl-Panel-new = record {
+  weigh = λ now.
+      (now.weights ≡ now.args.weights)
+      × ((i : ℕ) → i < now.i → IsWithin 64 (get_or now.weights i (pos 0)));
+  weigh-measure = λ now. length now.weights - now.i;
+  fill = λ now.
+      (now.weights ≡ now.args.weights)
+      × (length now.start ≡ 96)
+      × ((i : ℕ)
+          → i < now.slot
+          → IsWithin (2 ^ 30) (get_or now.start i (pos 0))
+            × (get_or now.start i (pos 0) ≡ get_or now.args.biases.now (i % 16) (pos 0)));
+  fill-measure = λ now. 96 - now.slot;
+}

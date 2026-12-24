@@ -1,0 +1,37 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A list given by a function, and the only list with those items.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub table : {A : Type 0} → (count : ℕ) → (ℕ → A) → List A
+table zero _ = []
+table (suc count) f = f 0 ∷ table count λ i. f (suc i)
+
+pub length-table : {A : Type 0} (count : ℕ) (f : ℕ → A) → length (table count f) ≡ count
+unfolding table
+length-table zero f = refl
+length-table (suc count) f = omega (length-table count λ i. f (suc i))
+
+pub get_or-table : {A : Type 0} (d : A) (count : ℕ) (f : ℕ → A) (i : ℕ)
+    → i < count
+    → get_or (table count f) i d ≡ f i
+unfolding table
+get_or-table d zero f i is_in = absurd omega
+get_or-table d (suc count) f zero _ = refl
+get_or-table d (suc count) f (suc i) is_in = get_or-table d count (λ i. f (suc i)) i omega
+
+pub is_table : {A : Type 0} (d : A) (count : ℕ) (f : ℕ → A) (all : List A)
+    → length all ≡ count
+    → ((i : ℕ) → i < count → get_or all i d ≡ f i)
+    → all ≡ table count f
+unfolding table
+is_table d zero f [] _ _ = refl
+is_table d zero f (_ ∷ rest) has_length _ = absurd omega
+is_table d (suc count) f [] has_length _ = absurd omega
+is_table d (suc count) f (first ∷ rest) has_length each =
+    let later = is_table d count (λ i. f (suc i)) rest omega λ i is_in. each (suc i) omega in
+    let head = each 0 omega in λ i. head i ∷ later i

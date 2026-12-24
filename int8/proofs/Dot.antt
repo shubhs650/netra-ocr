@@ -1,0 +1,69 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The formula, one input or one group of four at a time, and how large it gets.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.int8.crate.proofs.Numbers use magnitude-add, product_within, two
+from Rattle.int8.specs use dot, input, weight
+from RattleIntegers.Integer use magnitude, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.List use get_or
+from std.List use List
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+mod _ (x : List ℕ) (w : List ℤ) (stride r o : ℕ) where
+  abbrev upto : ℕ → ℤ
+  upto = dot x w stride r o
+
+  abbrev term : ℕ → ℤ
+  term i = pos (input x stride r i) *ℤ weight w o i
+
+  pub dot-next : (i : ℕ) → upto (i + 1) ≡ upto i +ℤ term i
+  dot-next i = ap upto {y = suc i} omega ∙ unfold dot in refl
+
+  -- The four products as the code adds them.
+  abbrev pub group : (b q : ℕ) → ℤ
+  group b q =
+      let a = λ (j : ℕ). get_or x (stride * b + 8 * r + 4 * q + j) 0 in
+      let u = λ (j : ℕ). get_or w (128 * b + 64 * q + 4 * o + j) (pos 0) in
+      two (a 0) (a 1) (u 0) (u 1) +ℤ two (a 2) (a 3) (u 2) (u 3)
+
+  mod _ (b q g : ℕ) (is : g ≡ 2 * b + q) (has_q : q < 2) where
+    term_in : (j : ℕ) → j < 4
+        → term (4 * g + j)
+          ≡ pos (get_or x (stride * b + 8 * r + 4 * q + j) 0)
+            *ℤ get_or w (128 * b + 64 * q + 4 * o + j) (pos 0)
+    term_in j is_in =
+        let block : (4 * g + j) / 8 ≡ b = omega in
+        let input_at : stride * b + 8 * r + (4 * g + j) % 8 ≡ stride * b + 8 * r + 4 * q + j =
+          omega in
+        let weight_at :
+            64 * ((4 * g + j) / 4) + 4 * o + (4 * g + j) % 4 ≡ 128 * b + 64 * q + 4 * o + j =
+          omega in
+        rw (block, input_at, weight_at) refl
+
+    pub dot-group : upto (4 * (g + 1)) ≡ upto (4 * g) +ℤ group b q
+    dot-group =
+        let four = ap upto (let it : 4 * (g + 1) ≡ 4 * g + 3 + 1 = omega in it) in
+        let three = ap upto (let it : 4 * g + 3 ≡ 4 * g + 2 + 1 = omega in it) in
+        let two' = ap upto (let it : 4 * g + 2 ≡ 4 * g + 1 + 1 = omega in it) in
+        let first : term (4 * g) ≡ term (4 * g + 0) = ap term {y = 4 * g + 0} omega in
+        rw (four, dot-next (4 * g + 3), three, dot-next (4 * g + 2), two', dot-next (4 * g + 1),
+            dot-next (4 * g), first, term_in 0 omega, term_in 1 omega, term_in 2 omega,
+            term_in 3 omega)
+          (omega integers)
+
+  pub dot_within :
+      ((i : ℕ) → get_or x i 0 < 256)
+      → ((i : ℕ) → magnitude (get_or w i (pos 0)) ≤ 64)
+      → (k : ℕ)
+      → magnitude (upto k) ≤ 16320 * k
+  unfolding dot
+  dot_within are_bytes are_small zero = omega
+  dot_within are_bytes are_small (suc i) =
+      omega only (dot_within are_bytes are_small i, magnitude-add (upto i) (term i),
+        product_within (input x stride r i) (weight w o i) (are_bytes _) (are_small _))
+
+  pub dot-none : upto 0 ≡ pos 0
+  unfolding dot
+  dot-none = refl

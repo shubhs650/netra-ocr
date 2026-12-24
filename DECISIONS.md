@@ -31,3 +31,9 @@ One line of reasoning each, newest last.
 | 2026-12-24 | It keeps up to 16 texts, and drops those 5 below the best | As accurate as with a limit of 7, with 3.0 texts kept on average and not 4.2; 8 texts gave 1.49% and 32 gave 1.43% |
 | 2026-12-24 | Lines with a mean confidence below 0.6 are left out | On 150 made pages, leaving them out cost fewer errors than keeping them, for every length of text |
 | 2026-12-24 | Pages turn over below a mean confidence of 0.9 | On 100 made pages in four turns each, upside-down text never read with more than 0.86, and one page of 400 was turned wrong |
+| 2026-12-24 | The int8 kernel is a crate of its own in `int8/`, which `src/` uses only in a proved build | `rustc` can't build contracts, and an unproved build would run the slow reference |
+| 2026-12-24 | The int8 kernel takes 6 rows by 16 outputs, and one half of the outputs at a time | It loads fewer weights than taking a row's two halves in turn, and was up to 9% faster |
+| 2026-12-24 | Its inputs lie in blocks of 8 with rows 8 bytes apart, not in groups of 4 | That is how tensors hold their channels, so nothing has to be repacked, and it is as fast |
+| 2026-12-24 | Its inputs have all 8 bits | With 7 bits, one instruction could serve two groups of inputs, but a trial in C was only about 11% faster |
+| 2026-12-24 | `int8::Panel` checks weights and biases once, when a model is loaded | The kernel's contract needs those limits, and then code without contracts can call it |
+| 2026-12-24 | Proof builds use Rattle's own Bazel rules, from the prebuilt toolchain's source | They hold the steps that lead to a verdict, and need no setup but Bazel itself |

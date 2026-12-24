@@ -138,3 +138,41 @@ The whole command on the same PDF, with starting Python and rendering, best of 3
 | --- | --- | --- |
 | `taskset -c 1 ./ocr attn.pdf --ocr-all --cores 1` | 2.13 s | 142 ms |
 | `./ocr attn.pdf --ocr-all --cores 4` | 0.76 s | 51 ms |
+
+## 2026-12-24: int8 matrix kernel (machine B)
+
+**Machine B:** cloud VM, 4 vCPU of an Intel Xeon at 2.3 GHz (family 6, model 167), 48 KB of
+first-level data cache and 2 MB of second-level cache per core, 15 GB of memory, Linux.
+
+`tools/prove.sh kernel THREADS` for int8, and `bench/run.sh kernels 1` for `f32`, both at the commit
+that added this section. In G/s. The layers leave out the step that scales sums back to 8 bits, so a
+real int8 layer will be a little slower:
+
+| Kernel | int8, 1 thread | int8, 4 threads | f32, 1 thread |
+| --- | --- | --- | --- |
+| Matrix 64 to 16, 6 rows | 99.8 | 391.3 | |
+| Matrix 128 to 16, 6 rows | 101.9 | 397.2 | 55.7 |
+| Matrix 256 to 16, 6 rows | 111.3 | 439.8 | |
+| Matrix 512 to 16, 6 rows | 113.6 | 442.0 | |
+| 64 to 64, 396 rows (400 for f32) | 91.3 | 354.9 | 49.4 |
+| 128 to 128, 396 rows (400 for f32) | 99.3 | 380.5 | 53.1 |
+| 256 to 256, 126 rows (128 for f32) | 102.8 | 404.1 | 53.5 |
+
+So int8 multiplies 1.8 to 1.9 times as fast as `f32`. The same kernel in C, with AVX2 intrinsics and
+6 rows by 16 outputs, reached 81 (gcc) and 111 (clang) for 128 to 16, and 85 and 113 for 512 to 16.
+The kernel's plain reference, which runs in an unproved build, reaches 1.9.
+
+What changed the speed, on one thread:
+
+| Change | 128 to 16 | 512 to 16 | 128 to 128 |
+| --- | --- | --- | --- |
+| Both halves of a row's outputs in turn | 94.8 | 101.4 | 94.4 |
+| All rows for one half, then for the other | 100.1 | 110.1 | 96.1 |
+| Inputs in blocks of 8, as tensors have them | 101.9 | 113.6 | 99.3 |
+
+Keeping the weights in registers and the constant of ones in memory was slower in a trial (73 to
+78). Inputs of 7 bits would save an instruction for every second group of inputs. In C that gave 117
+to 126 G/s, about 11% more at best, which doesn't make up for the lost bit.
+
+The engine's other code is as fast in a proved build as in an unproved one: `bench/kernels.rs` gave
+the same speeds within 2%.

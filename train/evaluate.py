@@ -58,6 +58,15 @@ def make_lines(job):
     return out
 
 
+def read_lines(job):
+    import torch
+
+    torch.set_num_threads(1)
+    reader, crops = job
+    net, _ = load(reader)
+    return [best_path(run(net, crop)[:, 0].T) for crop in crops]
+
+
 def tesseract(images: list[np.ndarray], mode: int, scale: float = 1.0) -> list[str]:
     """What Tesseract reads in each image, on one thread."""
     with tempfile.TemporaryDirectory() as folder:
@@ -86,11 +95,14 @@ def show(name, engine, pairs):
 
 
 def lines(a, pool):
-    net, _ = load(a.reader)
     for name in a.sets or SETS:
         parts = 8
         made = [x for p in pool.map(make_lines, [(name, i, a.count // parts) for i in range(parts)]) for x in p]
-        pairs = [(text, best_path(run(net, crop)[:, 0].T)) for crop, _, text in made]
+        cuts = [[m[0] for m in made[i :: a.workers]] for i in range(a.workers)]
+        read = [None] * len(made)
+        for i, some in enumerate(pool.map(read_lines, [(a.reader, c) for c in cuts])):
+            read[i :: a.workers] = some
+        pairs = [(m[2], text) for m, text in zip(made, read)]
         show(name, "netra", pairs)
         if a.worst:
             worst = [p for p in pairs if p[0] != p[1]]
