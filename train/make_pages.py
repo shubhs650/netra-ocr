@@ -29,12 +29,12 @@ def one(job):
     from netra.targets import targets
 
     cv2.setNumThreads(1)
-    out, name, split, i, level, skew, images = job
+    out, name, split, i, level, skew, kind, images = job
     if split not in _maker:
         _maker[split] = PageMaker(split, 0)
     maker = _maker[split]
     maker.rng.seed(f"{name} {i}")
-    page = maker.make(level, skew)
+    page = maker.make(level, skew, kind)
     if images:
         cv2.imwrite(str(out / f"{i:05d}.png"), page.grey)
         lines = [{"text": t, **asdict(line)} for t, line in zip(page.texts, page.lines)]
@@ -59,12 +59,13 @@ def main():
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--level", type=float, default=None, help="damage, from 0 to 1; mixed if left out")
     p.add_argument("--skew", type=float, default=None, help="degrees; mixed if left out")
+    p.add_argument("--kind", help="one of PageMaker.MIXES, such as plain; mixed if left out")
     p.add_argument("--images", action="store_true")
     a = p.parse_args()
     out = DATA / ("page-images" if a.images else "pages") / a.name
     out.mkdir(parents=True, exist_ok=True)
     suffix = ".json" if a.images else ".npz"
-    jobs = [(out, a.name, a.split, i, a.level, a.skew, a.images) for i in range(a.first, a.first + a.pages)
+    jobs = [(out, a.name, a.split, i, a.level, a.skew, a.kind, a.images) for i in range(a.first, a.first + a.pages)
             if not (out / f"{i:05d}{suffix}").exists()]
     start = time.time()
     with ProcessPoolExecutor(a.workers) as pool:

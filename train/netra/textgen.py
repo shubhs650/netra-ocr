@@ -211,7 +211,7 @@ class Text:
         return r.choice([
             lambda: f"{s()} = {s()} {r.choice('+-·×/')} {s()}", lambda: f"{s()} = {self.number()} {r.choice(UNITS)}",
             lambda: f"∆{v()} ≈ {self.number()}", lambda: f"{s()}({v()}) = {s()}/{s()} + {self.number()}",
-            lambda: f"{r.choice('σταβημρΦΩ')} = {self.quantity()}", chemical, lambda: f"{chemical()} → {chemical()}",
+            lambda: f"{r.choice('σταβηµρΦΩ')} = {self.quantity()}", chemical, lambda: f"{chemical()} → {chemical()}",
             lambda: f"{s()} {r.choice('≤≥≠≈<>')} {self.number()}", lambda: f"√{v()} · ∑{s()}", lambda: f"p < 0.0{r.randint(1, 5)}",
             lambda: f"{self.number()}°{r.choice('CFNSEW')}", lambda: f"n = {r.randint(2, 500)}; {v()}² = 0.{r.randrange(1000):03d}",
         ])()
@@ -248,7 +248,7 @@ class Text:
             glue = r.choice([" ", " ", ", ", "; ", " / ", " | ", " (", " - "])
             more = r.choice([lambda: self.prose(r.randint(5, 25)), r.choices(makers, weights)[0]])()
             out += glue + more + (")" if glue == " (" else "")
-        return out
+        return to_charset(out)
 
     def line(self, length: int) -> str:
         """One line of about `length` characters."""

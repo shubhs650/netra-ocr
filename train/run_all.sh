@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# usage: train/run_all.sh [full | small]
+#
+# Trains both models from nothing: downloads the fonts and texts, makes the data, trains, and
+# measures the result. Run the same command again after a stop, and it goes on where it was.
+#
+#   full    for a computer with a GPU: about 12 million lines, each seen about 4 times
+#   small   for 4 CPU cores and a night
+#
+# Everything it makes is in ../netra-data, or where NETRA_DATA points. The models end up in
+# models/, where the engine looks for them.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+size=${1:-full}
+data=${NETRA_DATA:-../netra-data}
+cores=$(nproc)
+case $size in
+  full)  shards=3000; pages=20000; makers=$((cores > 3 ? cores - 2 : 1))
+         reader=(--steps 120000 --columns 163840 --rate 4e-3 --every 5000)
+         finder=(--steps 40000 --batch 24 --every 2000) ;;
+  small) shards=700; pages=4000; makers=1
+         reader=(--steps 40000 --every 2000)
+         finder=(--steps 12000) ;;
+  *) echo "usage: train/run_all.sh [full | small]" >&2; exit 2 ;;
+esac
+
+python -c "import torch, cv2, numba, PIL, fontTools" 2>/dev/null ||
+  { echo "Install what train/requirements.txt says first." >&2; exit 1; }
+python -c "import torch; print('GPU:', torch.cuda.get_device_name() if torch.cuda.is_available() else 'none, using the CPU')"
+
+[ -f "$data/fonts.done" ] || { python train/fetch_fonts.py && touch "$data/fonts.done"; }
+[ -f "$data/text.done" ] || { python train/fetch_text.py && touch "$data/text.done"; }
+
+python train/make_lines.py --name val-clean --split test --level 0 --shards 1 --workers 1
+python train/make_lines.py --name val-mixed --split test --shards 1 --workers 1
+python train/make_pages.py --name val --split test --pages 60 --workers "$makers"
+python train/make_pages.py --name train --pages "$pages" --workers "$makers"
+
+# Lines are made while the reader learns. It takes the shards that it has used least.
+mkdir -p "$data/logs"
+python train/make_lines.py --name train --shards "$shards" --workers "$makers" >"$data/logs/lines.log" 2>&1 &
+lines=$!
+trap 'kill $lines 2>/dev/null || true' EXIT
+until [ "$(ls "$data"/lines/train/*.npz 2>/dev/null | wc -l)" -ge 24 ]; do
+  kill -0 $lines 2>/dev/null || { cat "$data/logs/lines.log" >&2; exit 1; }
+  sleep 5
+done
+
+python train/train_finder.py --run "$size-finder" "${finder[@]}"
+python train/train_reader.py --run "$size-reader" --arch "${ARCH:-base}" "${reader[@]}"
+
+mkdir -p models
+cp "$data/runs/$size-finder/finder.ntr" "$data/runs/$size-reader/reader.ntr" models/
+python train/evaluate.py lines --reader models/reader.ntr
+python train/evaluate.py pages --finder models/finder.ntr --reader models/reader.ntr
+echo "Done. The new models are in models/."
