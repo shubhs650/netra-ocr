@@ -31,8 +31,9 @@ python="${NETRA_PYTHON:-python3}"
   echo "ocr: $python lacks pypdfium2. Install it with: $python -m pip install pypdfium2" >&2
   exit 2
 }
-is_fresh() {
-  [ -x "$1" ] && [ -z "$(find "$root/src" "$root/programs" "$root/int8" -newer "$1" -print -quit)" ]
+is_fresh() { # a release has no sources
+  [ -x "$1" ] && { [ ! -d "$root/src" ] ||
+    [ -z "$(find "$root/src" "$root/programs" "$root/int8" -newer "$1" -print -quit)" ]; }
 }
 # The proved engine is faster, but `tools/prove.sh engine` takes minutes to build it. It makes one
 # more for CPUs with AVX-512 VNNI, which crashes on others.

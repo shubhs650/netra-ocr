@@ -113,6 +113,11 @@ class Net(nn.Module):
 
     @staticmethod
     def _conv(node, conv, x):
+        top, bottom, left, right = node.pad
+        if isinstance(conv, nn.Conv2d) and (top, left) == (bottom, right):
+            conv.padding = (top, left)  # it does this without a copy of the image
+        elif any(node.pad):
+            x = F.pad(x, (left, right, top, bottom))
         if node.op == "depthwise" and x.device.type == "cpu" and torch.is_autocast_enabled("cpu"):
             # PyTorch's 16-bit depthwise layers take up to 5 times as long to train on a CPU.
             with torch.autocast("cpu", enabled=False):
@@ -124,9 +129,6 @@ class Net(nn.Module):
         for i, node in enumerate(self.graph.nodes):
             x = values[node.in0]
             if node.op in ("conv", "depthwise"):
-                top, bottom, left, right = node.pad
-                if any(node.pad):
-                    x = F.pad(x, (left, right, top, bottom))
                 x = self._conv(node, self.convs[str(i)], x)
                 if str(i) in self.norms:
                     x = self.norms[str(i)](x)
