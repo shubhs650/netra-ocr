@@ -23,7 +23,7 @@ from netra.boxes import repaint  # noqa: E402
 from netra.heads import Seen, find_kinds  # noqa: E402
 from netra.hyphens import Split, body_lines, find_joints, gain  # noqa: E402
 from netra.language import Language, choose, whole_scores  # noqa: E402
-from netra.page import Frame, Line, Page  # noqa: E402
+from netra.page import Frame, Line, Page, widen  # noqa: E402
 
 
 def mix(a, b):
@@ -116,7 +116,8 @@ def pages():
             yield f"cropped {sizes} {bits(frame.ox, frame.oy)}"
         for x, y, ux, uy, length, height, bend in PLACES:
             crop = page.cut(Line(x * w, y * h, ux, uy, length, height, bend))
-            yield f"crop {crop.shape[1]} {crc(crop)}"
+            wide = widen(crop)
+            yield f"crop {crop.shape[1]} {crc(crop)} wider {wide.shape[1]} {crc(wide)}"
 
 
 def boxes():
@@ -353,15 +354,16 @@ def scores():
         yield f"improved {show_chars(chars)}"
         for word in p.split_words(chars, crop):
             yield f"word {word.text} {word.x0:.0f} {word.x1:.0f} {round(word.confidence * 1000)}"
-    # Two readers that often disagree, and four texts to choose from.
+    # Two or three readings that often disagree, and four texts to choose from.
     for n in range(150):
         steps, per_column = 1 + int(mix(n, 1)) % 40, 1 + n % 2
-        readers = [made_scores(steps * per_column, noise, n, 3) for noise in (n, n + 500)]
-        a, b = ([CHARSET.index(c.char) + 1 for c in p.decode(s, CHARSET, 4.0)] for s in readers)
+        noises = (n, n + 500, n + 900)[: 2 + n % 5 % 2]
+        readings = [made_scores(steps * per_column, noise, n, 3) for noise in noises]
+        a, b = ([CHARSET.index(c.char) + 1 for c in p.decode(s, CHARSET, 4.0)] for s in readings[:2])
         i, j = (int(mix(n, 2)) % max(len(text), 1) for text in (a, b))
         texts = [a, a[:i] + a[i + 1 :], b, b[: j + 1] + b[j:]]
-        chosen = texts[choose(texts, [whole_scores(s) for s in readers], CHARSET, language)]
-        yield f"chosen {n} {''.join(CHARSET[k - 1] for k in chosen)}|"
+        chosen = choose(texts, [whole_scores(s) for s in readings], CHARSET, language)
+        yield f"chosen {n} {''.join(CHARSET[texts[k][i] - 1] for k, i in chosen)}|"
 
 
 def made_up_reader():

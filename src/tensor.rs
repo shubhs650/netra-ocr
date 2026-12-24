@@ -152,6 +152,15 @@ impl Tensor {
         out
     }
 
+    /// Becomes the same as another tensor, and keeps its memory.
+    pub fn copy_from(&mut self, from: &Tensor) {
+        let Tensor { h, w, c, nb, margin, stride, kept, .. } = *from;
+        (self.h, self.w, self.c, self.nb) = (h, w, c, nb);
+        (self.margin, self.stride, self.kept) = (margin, stride, kept);
+        self.data.clear();
+        self.data.extend_from_slice(&from.data[..kept * nb * stride]);
+    }
+
     /// Bytes that this tensor keeps.
     pub fn bytes(&self) -> usize {
         self.data.capacity() * size_of::<V>()

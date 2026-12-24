@@ -8,7 +8,7 @@ use netra::choose::Chooser;
 use netra::clean::Ink;
 use netra::crc::Crc;
 use netra::ctc::{Char, Decoder};
-use netra::cut::{Cutter, Frame, Place, finder_scale};
+use netra::cut::{Cutter, Frame, Place, finder_scale, widen};
 use netra::heads::find_kinds;
 use netra::hyphens::{body_lines, gain, mark_joints};
 use netra::language::Language;
@@ -169,7 +169,7 @@ fn pages(out: &mut String) {
     let crc = Crc::new();
     // All pages use the same memory, as they do in the engine.
     let (mut ink, mut skew, mut cutter) = (Ink::default(), Skew::default(), Cutter::default());
-    let mut plane = Plane::default();
+    let (mut plane, mut wide) = (Plane::default(), Plane::default());
     for (n, &(w, h, slope, is_turned, shade, noise, flip, dpi)) in PAGES.iter().enumerate() {
         let page = Made { w, h, slope, is_turned, shade, noise, flip, dpi }.page();
         ink.read(&page);
@@ -205,7 +205,9 @@ fn pages(out: &mut String) {
         for [x, y, ux, uy, length, height, bend] in PLACES {
             let (cx, cy) = (x * w as f64, y * h as f64);
             cutter.line(&ink, &Place { cx, cy, ux, uy, length, height, bend }, &mut plane);
-            let _ = writeln!(out, "crop {} {:08x}", plane.w, crc_of_plane(&crc, &plane));
+            let _ = write!(out, "crop {} {:08x} ", plane.w, crc_of_plane(&crc, &plane));
+            widen(&plane, &mut wide);
+            let _ = writeln!(out, "wider {} {:08x}", wide.w, crc_of_plane(&crc, &wide));
         }
     }
     assert!(SLOPE_UNITS == 512.0);
@@ -525,8 +527,9 @@ fn scores(out: &mut String, language: &Language) {
         show_chars(out, &mut decoder, &crop);
     }
 
-    // Two readers that often disagree, and four texts to choose from.
+    // Two or three readings that often disagree, and four texts to choose from.
     let mut second = Decoder::default();
+    let mut third = Decoder::default();
     let mut chooser = Chooser::default();
     for n in 0..150 {
         let (steps, per_column) = (1 + mix(n, 1) % 40, 1 + n % 2);
@@ -534,6 +537,8 @@ fn scores(out: &mut String, language: &Language) {
         let b = made_scores(steps, per_column, classes, n + 500, n, 3.0);
         decoder.decode(&a, &charset);
         second.decode(&b, &charset);
+        let c = made_scores(steps, per_column, classes, n + 900, n, 3.0);
+        third.decode(&c, &charset);
         let mut texts = [&decoder, &decoder, &second, &second].map(|d| d.chars.clone());
         let at = |chars: &[Char]| mix(n, 2) as usize % chars.len().max(1);
         if !texts[1].is_empty() {
@@ -546,9 +551,11 @@ fn scores(out: &mut String, language: &Language) {
             texts[3].insert(i, char);
         }
         chooser.clear();
-        texts.iter().for_each(|text| chooser.offer(text));
-        let readers = [(&a, &decoder.tops[..]), (&b, &second.tops[..])];
-        let chosen = chooser.choose(readers, &known, language);
+        texts.iter().for_each(|text| chooser.offer(text, 1.0));
+        let readings =
+            [(&a, &decoder.tops[..]), (&b, &second.tops[..]), (&c, &third.tops[..])];
+        let count = 2 + n as usize % 5 % 2;
+        let chosen = chooser.choose(&readings[..count], &known, language);
         let text: String = chosen.iter().map(|c| c.char).collect();
         let _ = writeln!(out, "chosen {} {}|", n, text);
     }

@@ -570,6 +570,34 @@ fn stretch(crop: &Image, out: &mut Plane) {
     }
 }
 
+/// Makes a line an eighth wider. Each 8 columns become 9, whose centers lie 8/9 of a column apart,
+/// and a new column mixes the two old ones around its center.
+pub fn widen(from: &Plane, out: &mut Plane) {
+    const EACH: usize = LINE_MULTIPLE;
+    let w = from.w / EACH * (EACH + 1);
+    (out.h, out.w) = (from.h, w.next_multiple_of(LINE_MULTIPLE));
+    out.data.resize(out.h * out.w, 0.0);
+    // Shares of the old columns at the left and at the right.
+    let left: [f32; EACH + 1] = std::array::from_fn(|i| (1 + 2 * i) as f32 / 18.0);
+    let right: [f32; EACH + 1] = std::array::from_fn(|i| (17 - 2 * i) as f32 / 18.0);
+    for y in 0..from.h {
+        let row = from.row(y);
+        let to = &mut out.data[y * out.w..(y + 1) * out.w];
+        // With a column of paper before the first one and after the last one.
+        let mut old = [0.0; EACH + 2];
+        for (k, new) in to[..w].chunks_exact_mut(EACH + 1).enumerate() {
+            let at = k * EACH;
+            old[0] = old[EACH];
+            old[1..=EACH].copy_from_slice(&row[at..at + EACH]);
+            old[EACH + 1] = row.get(at + EACH).copied().unwrap_or(0.0);
+            for (i, v) in new.iter_mut().enumerate() {
+                *v = old[i] * left[i] + old[i + 1] * right[i];
+            }
+        }
+        to[w..].fill(0.0);
+    }
+}
+
 /// Puts `paper` at 0, and `span` above it at 1, after inverting the pixels if `flip` is 255.
 fn scale_values(from: &[u8], flip: u8, paper: u8, span: u8, out: &mut [f32]) {
     let one = |v: u8| (v ^ flip).saturating_sub(paper).min(span) as f32 / span as f32;

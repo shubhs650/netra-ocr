@@ -1,21 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Chooses between texts for a doubtful line. Two readers have scored the line, and the text wins
-//! that both and the language model together find likeliest. All scores are integers.
+//! Chooses between texts for a doubtful line. It was read two or three times, and the text wins that
+//! all readings and the language model together find likeliest. Then it takes over the parts of the
+//! other texts that make it likelier still. All scores are integers.
 //! `train/netra/language.py` is the plain version.
 
 use crate::beam::{IMPOSSIBLE, whole_score};
 use crate::ctc::{Char, Top, step_scores};
 use crate::language::{Classes, Language};
 use crate::tensor::{LANES, Tensor};
+use std::ops::Range;
 use std::simd::cmp::SimdOrd;
 use std::simd::num::SimdFloat;
 use std::simd::{StdFloat, f32x8, i32x8};
 
-/// For each sixteenth of the language model's cost, when two readers' scores are added.
-const WEIGHT: i32 = 32;
-/// For each character, since each one also costs something.
-const BONUS: i32 = 1638;
+/// For each sixteenth of the language model's cost, and for each reading.
+const WEIGHT: i32 = 16;
+/// For each character and each reading, since each character also costs something.
+const BONUS: i32 = 819;
+
+/// Texts are not mixed if they differ over parts whose lengths have a larger product.
+const MOST_CELLS: usize = 1 << 18;
 
 /// Memory for choosing, and the texts to choose from.
 #[derive(Default)]
@@ -23,7 +28,22 @@ pub struct Chooser {
     /// Only the first `count` are the last line's.
     rivals: Vec<Rival>,
     count: usize,
+    best: Rival,
+    mix: Rival,
+    differences: Differences,
     memory: Vec<f32>,
+}
+
+/// One reading's scores for the line, and each step's best ones.
+pub type Scores<'a> = (&'a Tensor, &'a [Top]);
+
+/// Where two texts differ, and memory to find out.
+#[derive(Default)]
+struct Differences {
+    /// From the last to the first: the part of the one text, and the part of the other.
+    found: Vec<(Range<usize>, Range<usize>)>,
+    /// How many characters have to change to turn the start of the one into that of the other.
+    cells: Vec<u16>,
 }
 
 /// A text, and what it takes to find the best path that gives it.
@@ -41,11 +61,12 @@ struct Rival {
 
 impl Chooser {
     pub fn bytes(&self) -> usize {
-        let of_rival = |r: &Rival| {
-            r.chars.capacity() * size_of::<Char>()
-                + (r.fresh.capacity() + r.after_blank.capacity() + r.after_char.capacity()) * 4
-        };
-        self.rivals.iter().map(of_rival).sum::<usize>() + self.memory.capacity() * 4
+        self.rivals.iter().map(Rival::bytes).sum::<usize>()
+            + self.best.bytes()
+            + self.mix.bytes()
+            + self.differences.found.capacity() * size_of::<(Range<usize>, Range<usize>)>()
+            + self.differences.cells.capacity() * 2
+            + self.memory.capacity() * 4
     }
 
     /// Starts with a new line.
@@ -53,8 +74,9 @@ impl Chooser {
         self.count = 0;
     }
 
-    /// Adds a text, unless it is there already.
-    pub fn offer(&mut self, chars: &[Char]) {
+    /// Adds a text, unless it is there already. The line is `scale` times as wide as the crop that
+    /// the characters' places are for.
+    pub fn offer(&mut self, chars: &[Char], scale: f32) {
         let is_same = |rival: &Rival| {
             let mut pairs = rival.chars.iter().zip(chars);
             rival.chars.len() == chars.len() && pairs.all(|(a, b)| a.class == b.class)
@@ -67,52 +89,143 @@ impl Chooser {
         }
         let rival = &mut self.rivals[self.count];
         rival.chars.clear();
-        rival.chars.extend_from_slice(chars);
+        let places = |char: &Char| Char { x0: char.x0 * scale, x1: char.x1 * scale, ..*char };
+        rival.chars.extend(chars.iter().map(places));
         self.count += 1;
     }
 
-    /// The likeliest text. If two are as likely, the one that came first. Each reader comes with
-    /// its scores for the line, and each step's best ones.
+    /// The likeliest text, with the best parts of the others. If two are as likely, the one that
+    /// came first.
     pub fn choose(
         &mut self,
-        readers: [(&Tensor, &[Top]); 2],
+        readings: &[Scores],
         classes: &Classes,
         language: &Language,
     ) -> &[Char] {
-        if self.count == 0 {
-            return &[];
-        }
-        let rivals = &mut self.rivals[..self.count];
+        let Chooser { rivals, count, best, mix, differences, memory } = self;
+        let rivals = &mut rivals[..*count];
+        best.chars.clear();
         if rivals.len() > 1 {
-            for rival in rivals.iter_mut() {
-                rival.weigh(classes, language);
-            }
-            for (scores, tops) in readers {
-                rivals.iter_mut().for_each(Rival::start);
-                for (t, top) in tops.iter().enumerate() {
-                    let scores = step_scores(scores, t, classes.symbols.len(), &mut self.memory);
-                    rivals.iter_mut().for_each(|rival| rival.step(t, scores, top));
-                }
-                rivals.iter_mut().for_each(Rival::finish);
-            }
+            score(rivals, readings, classes, language, memory);
         }
-        let mut best = 0;
+        let mut likeliest = 0;
         for (i, rival) in rivals.iter().enumerate() {
-            best = if rival.total > rivals[best].total { i } else { best };
+            likeliest = if rival.total > rivals[likeliest].total { i } else { likeliest };
         }
-        &rivals[best].chars
+        if let Some(rival) = rivals.get(likeliest) {
+            best.chars.extend_from_slice(&rival.chars);
+            best.total = rival.total;
+        }
+        if rivals.len() > 1 {
+            for rival in rivals.iter() {
+                differences.find(&best.chars, &rival.chars);
+                for (ours, theirs) in &differences.found {
+                    mix.chars.clear();
+                    mix.chars.extend_from_slice(&best.chars[..ours.start]);
+                    mix.chars.extend_from_slice(&rival.chars[theirs.clone()]);
+                    mix.chars.extend_from_slice(&best.chars[ours.end..]);
+                    score(std::slice::from_mut(mix), readings, classes, language, memory);
+                    // What comes further left stays in its place.
+                    if mix.total > best.total {
+                        std::mem::swap(mix, best);
+                    }
+                }
+            }
+        }
+        &best.chars
+    }
+}
+
+/// Gives each text its total over all readings and the language model.
+fn score(
+    rivals: &mut [Rival],
+    readings: &[Scores],
+    classes: &Classes,
+    language: &Language,
+    memory: &mut Vec<f32>,
+) {
+    for rival in rivals.iter_mut() {
+        rival.weigh(classes, language, readings.len() as i32);
+    }
+    for &(scores, tops) in readings {
+        rivals.iter_mut().for_each(Rival::start);
+        for (t, top) in tops.iter().enumerate() {
+            let scores = step_scores(scores, t, classes.symbols.len(), memory);
+            rivals.iter_mut().for_each(|rival| rival.step(t, scores, top));
+        }
+        rivals.iter_mut().for_each(Rival::finish);
+    }
+}
+
+impl Differences {
+    /// Finds the parts to change so that as few characters as possible change.
+    fn find(&mut self, ours: &[Char], theirs: &[Char]) {
+        self.found.clear();
+        let is_same = |(a, b): &(&Char, &Char)| a.class == b.class;
+        let start = ours.iter().zip(theirs).take_while(is_same).count();
+        let (a, b) = (&ours[start..], &theirs[start..]);
+        let end = a.iter().rev().zip(b.iter().rev()).take_while(is_same).count();
+        let (a, b) = (&a[..a.len() - end], &b[..b.len() - end]);
+        let w = b.len() + 1;
+        if a.is_empty() && b.is_empty() || a.len() * b.len() > MOST_CELLS {
+            return;
+        }
+        self.cells.clear();
+        self.cells.extend(0..w as u16);
+        for (i, ours) in a.iter().enumerate() {
+            let mut left = i as u16 + 1;
+            self.cells.push(left);
+            for (j, theirs) in b.iter().enumerate() {
+                let above = &self.cells[i * w + j..i * w + j + 2];
+                let change = (ours.class != theirs.class) as u16;
+                left = (left + 1).min(above[1] + 1).min(above[0] + change);
+                self.cells.push(left);
+            }
+        }
+        let (mut i, mut j) = (a.len(), b.len());
+        let mut ends = None;
+        while i > 0 || j > 0 {
+            let cost = self.cells[i * w + j];
+            let across = if i > 0 && j > 0 { self.cells[(i - 1) * w + j - 1] } else { u16::MAX - 1 };
+            if cost == across && a[i - 1].class == b[j - 1].class {
+                self.add(start, (i, j), &mut ends);
+                (i, j) = (i - 1, j - 1);
+                continue;
+            }
+            ends = ends.or(Some((i, j)));
+            if cost == across + 1 {
+                (i, j) = (i - 1, j - 1);
+            } else if i > 0 && cost == self.cells[(i - 1) * w + j] + 1 {
+                i -= 1;
+            } else {
+                j -= 1;
+            }
+        }
+        self.add(start, (0, 0), &mut ends);
+    }
+
+    /// Ends a difference at its left, if there is one.
+    fn add(&mut self, start: usize, (i, j): (usize, usize), ends: &mut Option<(usize, usize)>) {
+        if let Some((k, l)) = ends.take() {
+            self.found.push((start + i..start + k, start + j..start + l));
+        }
     }
 }
 
 impl Rival {
-    /// Starts the total with what the language model says.
-    fn weigh(&mut self, classes: &Classes, language: &Language) {
+    fn bytes(&self) -> usize {
+        self.chars.capacity() * size_of::<Char>()
+            + (self.fresh.capacity() + self.after_blank.capacity() + self.after_char.capacity()) * 4
+    }
+
+    /// Starts the total with what the language model says, as strong as so many readings need it.
+    fn weigh(&mut self, classes: &Classes, language: &Language, readings: i32) {
         self.total = 0;
         let mut state = language.start();
         for char in &self.chars {
             let (symbol, extra) = classes.symbols[char.class as usize];
             let cost = language.cost(&state, symbol) + extra as i32;
-            self.total += (BONUS - WEIGHT * cost) as i64;
+            self.total += (readings * (BONUS - WEIGHT * cost)) as i64;
             state = language.after(&state, symbol);
         }
         self.fresh.clear();
