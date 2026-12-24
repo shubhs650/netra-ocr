@@ -733,12 +733,19 @@ class Attempt:
     is_sure: bool
 
 
+# A line with a character of less confidence than this goes to the careful reader too.
+UNSURE = 0.9
+
+
 class Models:
     def __init__(self, finder: str, reader: str, language: str | None = None):
-        """Without a language model given, takes the one next to the reader, if there is one."""
+        """Takes the careful reader next to the reader, if there is one. Also the language model,
+        if none is given."""
         self.finder, _ = load(finder)
         self.reader, texts = load(reader)
         self.charset = texts["charset"]
+        careful = Path(reader).parent / "careful.ntr"
+        self.careful = load(careful)[0] if careful.exists() else None
         beside = Path(reader).parent / "language.nlm"
         path = language or (beside if beside.exists() else None)
         self.language = Language(path) if path else None
@@ -754,11 +761,14 @@ class Models:
 
     def read_line(self, page: Page, place: Line) -> Reading:
         crop = page.cut(place)
-        scores = run(self.reader, crop)[:, 0]
         classes = len(self.charset) + 1
-        width = 4.0 * classes / scores.shape[0]
-        scores = scores.T.reshape(-1, classes)
-        chars = decode(scores, self.charset, width)
+        for reader in (self.reader, self.careful):
+            scores = run(reader, crop)[:, 0]
+            width = 4.0 * classes / scores.shape[0]
+            scores = scores.T.reshape(-1, classes)
+            chars = decode(scores, self.charset, width)
+            if not self.careful or all(char.confidence >= UNSURE for char in chars):
+                break
         certainty, count = sum(char.confidence for char in chars), len(chars)
         # What is no text stays out anyway.
         if self.language and certainty >= LEAST_CERTAIN * count:

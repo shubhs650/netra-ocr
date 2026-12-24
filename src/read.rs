@@ -31,11 +31,15 @@ const PROBE_LENGTH: f64 = 15.0;
 const SURE: f32 = 0.9;
 /// Lines with less than this mean confidence are mostly specks, pictures or the page behind.
 const LEAST_CERTAIN: f32 = 0.6;
+/// A line with a character of less confidence than this goes to the careful reader too.
+const UNSURE: f32 = 0.9;
 
 /// All models. The threads share them.
 pub struct Models {
     finder: Net,
     reader: Net,
+    /// A larger reader, if there is one. It reads the lines again that the first is unsure of.
+    careful: Option<Net>,
     charset: Vec<char>,
     /// It helps with doubtful lines, if there is one.
     language: Option<Language>,
@@ -46,31 +50,51 @@ fn check(holds: bool, message: &'static str) -> Result<(), Error> {
     if holds { Ok(()) } else { Err(Error(message)) }
 }
 
+/// A reader whose steps have a score for the blank and for each of the characters.
+fn new_reader(file: &File, characters: usize) -> Result<Net, Error> {
+    let net = Net::new(file)?;
+    let is_whole = net.output_channels() % (characters + 1) == 0;
+    check(is_whole, "reader: its scores don't match its charset")?;
+    Ok(net)
+}
+
 impl Models {
-    /// Loads `finder.ntr`, `reader.ntr` and, if it is there, `language.nlm`.
+    /// Loads `finder.ntr`, `reader.ntr` and, if they are there, `careful.ntr` and `language.nlm`.
     pub fn load(folder: &str) -> Result<Models, Error> {
         let finder = File::read(&format!("{}/finder.ntr", folder))?;
         let reader = File::read(&format!("{}/reader.ntr", folder))?;
+        let careful = format!("{}/careful.ntr", folder);
         let language = format!("{}/language.nlm", folder);
-        let language = match std::fs::metadata(&language) {
-            Ok(_) => Some(Language::read(&language)?),
-            Err(_) => None,
-        };
-        Models::new(&finder, &reader, language)
+        let is_there = |path: &str| std::fs::metadata(path).is_ok();
+        let careful = if is_there(&careful) { Some(File::read(&careful)?) } else { None };
+        let language = if is_there(&language) { Some(Language::read(&language)?) } else { None };
+        Models::new(&finder, &reader, careful.as_ref(), language)
     }
 
-    pub fn new(finder: &File, reader: &File, language: Option<Language>) -> Result<Models, Error> {
+    pub fn new(
+        finder: &File,
+        reader: &File,
+        careful: Option<&File>,
+        language: Option<Language>,
+    ) -> Result<Models, Error> {
         let Some(charset) = reader.text("charset") else {
             return Err(Error("reader: the weights file has no charset"));
         };
         let charset: Vec<char> = charset.chars().collect();
-        let (finder, reader) = (Net::new(finder)?, Net::new(reader)?);
+        let finder = Net::new(finder)?;
         check(finder.output_channels() == 3, "finder: it should give 3 maps")?;
-        let classes = charset.len() + 1;
-        let is_whole = reader.output_channels() % classes == 0;
-        check(is_whole, "reader: its scores don't match its charset")?;
+        let careful = match careful {
+            Some(file) => {
+                let is_same = file.text("charset") == reader.text("charset");
+                check(is_same, "careful: its charset is not the reader's")?;
+                Some(new_reader(file, charset.len())?)
+            }
+            None => None,
+        };
+        let reader = new_reader(reader, charset.len())?;
         let known = language.as_ref().map(|language| language.classes(&charset));
-        Ok(Models { finder, reader, charset, language, classes: known.unwrap_or_default() })
+        let classes = known.unwrap_or_default();
+        Ok(Models { finder, reader, careful, charset, language, classes })
     }
 }
 
@@ -88,6 +112,7 @@ pub struct PageWork {
     finder: Workspace,
     lines: Lines,
     reader: Workspace,
+    careful: Workspace,
     decoder: Decoder,
     /// Nanoseconds in each of `STAGES`, over all pages.
     pub nanos: [u64; STAGES.len()],
@@ -106,6 +131,7 @@ impl PageWork {
             + self.finder.bytes()
             + self.lines.bytes()
             + self.reader.bytes()
+            + self.careful.bytes()
             + self.decoder.bytes()
     }
 }
@@ -416,9 +442,17 @@ fn read_line(
     watch.lap(&mut work.nanos, 5);
     let scores = models.reader.run(&work.plane, &mut work.reader);
     watch.lap(&mut work.nanos, 6);
-    let Ok(scores) = scores else { return Reading::default() };
+    let Ok(mut scores) = scores else { return Reading::default() };
     let decoder = &mut work.decoder;
     decoder.decode(scores, &models.charset);
+    if let Some(careful) = models.careful.as_ref().filter(|_| decoder.least_confidence() < UNSURE) {
+        watch.lap(&mut work.nanos, 7);
+        let again = careful.run(&work.plane, &mut work.careful);
+        watch.lap(&mut work.nanos, 6);
+        let Ok(again) = again else { return Reading::default() };
+        scores = again;
+        decoder.decode(scores, &models.charset);
+    }
     let certainty: f32 = decoder.chars.iter().map(|char| char.confidence).sum();
     let count = decoder.chars.len();
     // What is no text stays out anyway.

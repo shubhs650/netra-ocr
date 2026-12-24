@@ -46,3 +46,5 @@ One line of reasoning each, newest last.
 | 2026-12-24 | It takes 6 rows by 32 outputs | In C, 12x16 was held back by its loads, and 12x32, 14x32 and 8x48 were 5 to 10% faster, which is about 1% of a page. The rows stay as they are |
 | 2026-12-24 | One program for each kind of CPU, and `ocr` picks | A proof with AVX-512 code holds only on such CPUs, so it can't cover one program for both kinds |
 | 2026-12-24 | The int8 kernels take no biases | The engine adds them as `f32`, and copying start values cost 13 ns a call, a sixth of a call with 128 inputs |
+| 2026-12-24 | Real lines for training come from Internet Archive scans of books that Project Gutenberg has typed and proofread | Made lines can't show everything that old print and scanners do, and this text is free of an OCR engine's errors |
+| 2026-12-24 | A larger second reader for lines with a character below 0.9 confidence | With the first weights, the 23% of real old print with such a character held 72% of the errors, and the least confident 30% of clean made text held 86%. A line's least confident character finds errors as well as the best path's whole probability does |

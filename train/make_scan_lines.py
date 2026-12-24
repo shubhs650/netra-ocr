@@ -224,9 +224,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--models", default="models")
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--first", type=int, default=0, help="the list's first book to use; the shards' names start with it")
     p.add_argument("--books", type=int, default=10000)
     a = p.parse_args()
-    rows = [r.split("\t") for r in LIST.read_text().splitlines()[1 : a.books + 1]]
+    rows = [r.split("\t") for r in LIST.read_text().splitlines()[1:][a.first :][: a.books]]
     # The generator prints words of these books, and some of them only for tests.
     printed = {r.split("\t")[0] for r in (SOURCES / "books.tsv").read_text().splitlines()}
     rows = [r for r in rows if r[0] not in printed]
@@ -241,7 +242,7 @@ def main():
         lines = waiting[split]
         while len(lines) >= least and lines:
             some, lines[:] = lines[:SHARD], lines[SHARD:]
-            write(folders[split] / f"{shards[split]:05d}.npz", some)
+            write(folders[split] / f"{a.first:04d}-{shards[split]:03d}.npz", some)
             shards[split] += 1
 
     with ProcessPoolExecutor(a.workers) as pool:

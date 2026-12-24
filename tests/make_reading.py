@@ -195,8 +195,19 @@ def scores():
             yield f"word {word.text} {word.x0:.0f} {word.x1:.0f} {round(word.confidence * 1000)}"
 
 
+def made_up_reader():
+    from netra.graph import Graph, Net
+
+    g = Graph()
+    x = g.conv(0, 8, (4, 3), stride=(4, 2), pad=(0, 1), act="relu")
+    x = g.conv(x, 16, (8, 1), pad=(0, 0), act="relu")
+    x = g.depthwise(x, (1, 5), stride=(1, 2), act="relu")
+    g.conv(x, len(CHARSET) + 1)
+    return Net(g, batch_norm=False)
+
+
 def write_models(folder):
-    """Two tiny models with random weights, whose results are nonsense of all kinds."""
+    """Tiny models with random weights, whose results are nonsense of all kinds."""
     import torch
     from netra.graph import Graph, Net
 
@@ -206,16 +217,14 @@ def write_models(folder):
     x = g.conv(g.depthwise(x, 5, stride=2, act="relu"), 8, act="relu")
     g.conv(x, 3)
     finder = Net(g, batch_norm=False)
-    g = Graph()
-    x = g.conv(0, 8, (4, 3), stride=(4, 2), pad=(0, 1), act="relu")
-    x = g.conv(x, 16, (8, 1), pad=(0, 0), act="relu")
-    x = g.depthwise(x, (1, 5), stride=(1, 2), act="relu")
-    g.conv(x, len(CHARSET) + 1)
-    reader = Net(g, batch_norm=False)
+    reader = made_up_reader()
     # Scales each output so that it varies on a page of noise as a trained model's does.
     noise = torch.rand(1, 1, 160, 160)
+    careful = made_up_reader()
     core, height, score = (-1.0, 4.0), (0.0, 0.3), (0.0, 8.0)
-    wanted = ((finder, noise, [core, core, height]), (reader, noise[:, :, :32], [score] * 14))
+    readers = {"reader": reader, "careful": careful}
+    wanted = [(finder, noise, [core, core, height])]
+    wanted += [(net, noise[:, :, :32], [score] * 14) for net in readers.values()]
     with torch.no_grad():
         for net, image, outputs in wanted:
             last = net.convs[str(len(net.graph.nodes) - 1)]
@@ -225,7 +234,8 @@ def write_models(folder):
                 last.weight[c] *= scale
                 last.bias[c] = mean - scale * (float(found[c].mean()) - float(last.bias[c]))
     finder.eval().export({"model": "finder"}).write(folder / "finder.ntr")
-    reader.eval().export({"model": "reader", "charset": CHARSET}).write(folder / "reader.ntr")
+    for name, net in readers.items():
+        net.eval().export({"model": "reader", "charset": CHARSET}).write(folder / f"{name}.ntr")
 
 
 def write_made_up_language(path):
