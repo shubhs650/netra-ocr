@@ -33,7 +33,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M1 | Both compilers agree | Yes: identical bits on all fixtures |
 | M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
 | M3 | Bit-stable output | Yes: 482 results are the same bits from Python and both compilers, and 400 odd pages give the same text from both compilers and in repeated runs |
-| M3 | Text error within 0.1 points of the PyTorch pipeline | Yes: 5.492% and 5.498% on 60 made pages with the first weights, with the same text in 3,855 of 3,856 lines |
+| M3 | Text error within 0.1 points of the PyTorch pipeline | Yes: 2.70% and 2.73% on 60 made pages, many of them badly damaged, with the weights of commit b4ed9c4 and the same text in all 3,935 lines. With the weights before those, 5.50% and 5.50%. |
 | M4 | No crash on 1,000 malformed inputs | Yes: 3,000 damaged page streams, and 1,000 damaged PDFs |
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up |
