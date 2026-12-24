@@ -37,12 +37,24 @@ def finder_scale(page, rng) -> float:
     return 2 / (times * rng.uniform(0.8, 1.25))
 
 
+def save(path: Path, page, rng):
+    """What the finder sees of a page, and what it should give for it."""
+    from netra.fastpage import FastPage
+    from netra.targets import targets
+
+    image, frame = FastPage(page.grey).finder_input(scale=finder_scale(page, rng))
+    core, size, counts = targets(image.shape, frame, page.lines, page.ignore)
+    part = path.with_suffix(".part")
+    with open(part, "wb") as f:
+        np.savez_compressed(f, image=np.round(image * 255).astype(np.uint8), core=core,
+                            size=size.astype(np.float16), counts=counts)
+    part.rename(path)
+
+
 def one(job):
     import cv2
 
-    from netra.fastpage import FastPage
     from netra.pagegen import PageMaker
-    from netra.targets import targets
 
     cv2.setNumThreads(1)
     out, name, split, i, level, skew, kind, images = job
@@ -56,13 +68,7 @@ def one(job):
         lines = [{"text": t, **asdict(line)} for t, line in zip(page.texts, page.lines)]
         (out / f"{i:05d}.json").write_text(json.dumps({"dpi": 200, "lines": lines}, ensure_ascii=False))
         return i
-    image, frame = FastPage(page.grey).finder_input(scale=finder_scale(page, maker.rng))
-    core, size, counts = targets(image.shape, frame, page.lines, page.ignore)
-    part = out / f"{i:05d}.part"
-    with open(part, "wb") as f:
-        np.savez_compressed(f, image=np.round(image * 255).astype(np.uint8), core=core,
-                            size=size.astype(np.float16), counts=counts)
-    part.rename(out / f"{i:05d}.npz")
+    save(out / f"{i:05d}.npz", page, maker.rng)
     return i
 
 

@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Makes lines for the reader from modern PDFs, whose own text says what each line is.
+
+    python train/make_pdf_lines.py --reader models/reader.ntr --workers 4
+
+It prints the pages that fetch_pdfs.py got, cuts out their lines as the engine does, and damages
+most of them as made lines are. The result is DATA/lines/pdf, in the shards that make_lines.py
+describes, and DATA/lines/pdf-test from documents that training never sees.
+
+The text of a PDF can be wrong: its fonts may name the wrong characters. So a reader that was
+trained before reads each clean line first, and lines or fonts that it reads as something else
+altogether are left out.
+"""
+
+import argparse
+import csv
+import random
+import sys
+import time
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fetch_pdfs import LIST, PDFS  # noqa: E402
+from make_lines import SHARD, write  # noqa: E402
+from netra.charset import plain  # noqa: E402
+from netra.paths import DATA  # noqa: E402
+
+MOST_LINES = 260  # of one document
+MOST_PAGES = 8
+MOST_READ = 320  # of its lines are checked
+MOST_WRONG = 0.25  # of a line's characters, or else its text may not be what is printed
+MOST_WRONG_FONT = 0.12
+_state = {}
+
+
+def cut(maker, page, line, level):
+    """The line as uint8 (255 is ink), after `level` of damage, or `None` if it can't be read."""
+    from netra.damage import damage
+    from netra.render import UNREADABLE, fewest_columns, likeness
+
+    x0, x1, top, bottom = line.box
+    high = bottom - top
+    around, above = 40, int(max(high * 0.9, 24))
+    a, b = max(int(top) - above, 0), int(bottom) + above
+    c, d = max(int(x0) - around, 0), int(x1) + around
+    grey = page.grey[a:b, c:d]
+    box = (x0 - c, x1 - c, top - a, bottom - a)
+    if level > 0:
+        ink = 255 - grey
+        grey = damage(np.ascontiguousarray(ink), maker.rng, level)
+        if likeness(ink, grey, box) < UNREADABLE:
+            return None
+    crop = maker.crop(grey, box, 1.0 if level >= 0 else 0.0)
+    if not fewest_columns(line.text) <= crop.shape[1] // 4 <= 512:
+        return None
+    return np.round(crop * 255).astype(np.uint8)
+
+
+def document(job):
+    """The lines of one document: what is printed, and its text."""
+    import cv2
+    import pypdfium2
+    import torch
+
+    from netra.pipeline import load, run
+    from netra.pdftext import Page
+    from netra.render import LineMaker
+    from netra.score import best_path, distance
+
+    name, reader, seed, clean = job
+    if not _state:
+        cv2.setNumThreads(1)
+        torch.set_num_threads(1)
+        _state.update(maker=LineMaker("train", 0), net=load(reader)[0])
+    maker, net = _state["maker"], _state["net"]
+    rng = maker.rng
+    rng.seed(f"{name} {seed}")
+    path = PDFS / f"{name}.pdf"
+    try:
+        doc = pypdfium2.PdfDocument(path)
+        count = len(doc)
+    except pypdfium2.PdfiumError:
+        return name, [], "can't be opened"
+    found = []
+    # The first page has the title and the authors, so it always counts.
+    numbers = [0, *rng.sample(range(1, count), min(count - 1, MOST_PAGES - 1))]
+    for number in numbers:
+        if len(found) >= MOST_READ:
+            break
+        dpi = 200 if rng.random() < 0.5 else rng.uniform(130, 300)
+        try:
+            page = Page(doc, number, dpi)
+            if page.page.get_rotation() or max(page.grey.shape) > 6000:
+                continue
+            lines = [line for line in page.lines() if line.size * 200 / dpi > 12 and line.size > 11]
+        except (pypdfium2.PdfiumError, ValueError):
+            continue
+        rng.shuffle(lines)
+        short = 0
+        for line in lines[:80]:
+            short += len(line.text) < 4
+            if len(line.text) < 4 and short > 12:
+                continue
+            crop = cut(maker, page, line, -1)
+            if crop is None or crop.max() < 100:
+                continue
+            read = best_path(run(net, crop.astype(np.float32) / 255)[:, 0].T)
+            wrong = distance(plain(read), plain(line.text))
+            found.append((page, line, read, wrong))
+    letters, errors = defaultdict(int), defaultdict(int)
+    for _, line, _, wrong in found:
+        letters[line.font] += len(line.text)
+        errors[line.font] += wrong
+    # A font with few letters is often one of signs, which its PDF calls letters.
+    bad = {f for f in letters if errors[f] > (5 if letters[f] > 40 else 0) and errors[f] > MOST_WRONG_FONT * letters[f]}
+    good = [f for f in found if f[1].font not in bad and f[3] <= max(1, MOST_WRONG * len(f[1].text))]
+    rng.shuffle(good)
+    out, seen = [], set()
+    for page, line, read, _ in good:
+        if len(out) >= MOST_LINES:
+            break
+        if line.text in seen:  # the head of each page
+            continue
+        seen.add(line.text)
+        level = 0.0 if clean or rng.random() < 0.35 else rng.random() ** 1.3
+        crop = cut(maker, page, line, level)
+        if crop is not None:
+            out.append((crop, line.text, read))
+    return name, out, f"{len(numbers)} pages, {len(found)} lines, {len(good)} good, {len(bad)} fonts left out"
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--reader", default="models/reader.ntr")
+    p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--split", default="train")
+    p.add_argument("--name", default=None, help="the folder in DATA/lines")
+    p.add_argument("--round", type=int, default=0, help="another one gives other pages and other damage")
+    p.add_argument("--clean", action="store_true", help="no damage")
+    p.add_argument("--documents", type=int, default=None)
+    p.add_argument("--show", action="store_true", help="print the lines that read differently")
+    a = p.parse_args()
+    out = DATA / "lines" / (a.name or {"train": "pdf", "test": "pdf-test"}[a.split])
+    out.mkdir(parents=True, exist_ok=True)
+    with open(LIST) as f:
+        names = [r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split]
+    names = [n for n in names if (PDFS / f"{n}.pdf").exists()]
+    rng = random.Random(a.round)
+    rng.shuffle(names)
+    jobs = [(n, a.reader, a.round, a.clean) for n in names[: a.documents]]
+    start, waiting, shard, total = time.time(), [], 0, 0
+
+    def flush(count):
+        nonlocal waiting, shard
+        rng.shuffle(waiting)
+        write(out / f"{a.round:02}{shard:03}.npz", waiting[:count])
+        waiting, shard = waiting[count:], shard + 1
+
+    with ProcessPoolExecutor(a.workers) as pool:
+        for i, (name, lines, about) in enumerate(pool.map(document, jobs), 1):
+            total += len(lines)
+            waiting += [(crop, text) for crop, text, _ in lines]
+            if a.show:
+                for _, text, read in lines:
+                    if read != text:
+                        print(f"{name}\n  {text}\n  {read}")
+            if i % 20 == 0 or not lines:
+                print(f"{i} of {len(jobs)}, {total} lines, {time.time() - start:.0f} s; {name}: {about}", flush=True)
+            if len(waiting) >= 5 * SHARD:
+                flush(SHARD)
+    while waiting and (len(waiting) > SHARD // 4 or not shard):
+        flush(SHARD)
+
+
+if __name__ == "__main__":
+    main()
