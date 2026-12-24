@@ -81,7 +81,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - A page with text in two directions is read in one of them. If they are about equal, a tiny change
   decides which, as on pages 14 and 15 of the paper in `docs/PERF_LOG.md`.
 - `tools/rattle-build.sh`, and so `ocr`, makes a program that no proof covers, and that takes
-  126 ms for a page against 106. `tools/prove.sh engine` makes a proved one from the same source, and
+  102 ms for a page against 81 with AVX2, or 58 with AVX-512 VNNI. `tools/prove.sh engine` makes a proved one from the same source, and
   one more for CPUs with AVX-512 VNNI. `ocr` takes the best that is there and up to date.
 - The compiler says that `Depthwise::run` "is simplified only in part". Its inner loops are in
   other functions, so this costs little.

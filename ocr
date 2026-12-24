@@ -71,7 +71,12 @@ is_fresh() { # a release has no sources
 # more for CPUs with AVX-512 VNNI, which crashes on others.
 engine() {
   local program="$root/build/netra-proved-wide"
-  "$root/tools/has-wide.sh" && is_fresh "$program" || program="$root/build/netra-proved"
+  if ! "$root/tools/has-wide.sh"; then
+    grep -qm1 '^flags.* avx2 ' /proc/cpuinfo ||
+      { echo "ocr: the engine needs a CPU with AVX2, and this one has none" >&2; exit 1; }
+    program="$root/build/netra-proved"
+  fi
+  is_fresh "$program" || program="$root/build/netra-proved"
   is_fresh "$program" || program="$root/build/netra"
   if ! is_fresh "$program"; then
     echo "ocr: building the engine first" >&2
@@ -88,6 +93,8 @@ engine() {
 statuses=(0 0)
 "${NETRA_PYTHON:-python3}" "$root/page-source/page_source.py" "${source[@]}" --jobs "$cores" \
   -- "$file" | engine || statuses=("${PIPESTATUS[@]}")
-# If the page source fails, the engine does too, but knows less about it.
-[ "${statuses[0]}" = 0 ] && exit "${statuses[1]}"
-exit "${statuses[0]}"
+# If the page source fails, the engine does too. The other way round, the page source ends with 141.
+case ${statuses[0]} in
+  0 | 1 | 141) exit "${statuses[1]}" ;;
+  *) exit "${statuses[0]}" ;;
+esac

@@ -182,7 +182,8 @@ fn hocr(out: &mut String, finished: &Finished) {
     };
     let whole = [0, 0, page.width as i32, page.height as i32];
     out.push_str(&format!("  <div class='ocr_page' id='page_{}' title='", number));
-    out.push_str(&format!("{}; ppageno {}'>\n", bbox(whole), finished.page));
+    out.push_str(&format!("{}; ppageno {}; ", bbox(whole), finished.page));
+    out.push_str(&format!("scan_res {} {}'>\n", finished.dpi, finished.dpi));
     let mut word_number = 0;
     let mut i = 0;
     let mut paragraph = 0;
@@ -231,13 +232,14 @@ fn bbox(b: Bounds) -> String {
     format!("bbox {} {} {} {}", b[0], b[1], b[2], b[3])
 }
 
-/// Text in XML, which has no way to write most control characters.
+/// Text in XML, which has no way to write some characters.
 fn markup(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
+            '\u{FFFE}' | '\u{FFFF}' => out.push(' '),
             c if (c as u32) < 0x20 && c != '\t' && c != '\n' => out.push(' '),
             c => out.push(c),
         }
