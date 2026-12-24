@@ -101,8 +101,8 @@ result counts. The commands are at the top of `train/evaluate.py`.
 | 2,000 damaged lines | 4.63 | **3.33** | 9.41 |
 | 2,000 clean lines, 5.5 to 7.5 points | 1.94 | **1.41** | 5.11 |
 | 2,000 clean lines in display fonts | 3.94 | **2.18** | 6.42 |
-| 40 clean pages | | 1.53 | **1.25** |
-| 40 damaged pages | | **4.40** | 9.16 |
+| 40 clean pages | | **1.04** | 1.08 |
+| 40 damaged pages | | **1.27** | 1.84 |
 
 The gate for clean print is under 1%. On the 2,000 lines that all earlier weights were measured on, 1.05%
 misses it. On 48,000 lines, which include these, 0.98% meets it, but only just: 90% of random samples of
@@ -115,10 +115,10 @@ language model can't help.
 On the lines of 5.5 to 7.5 points, a single line holds 0.05 points. Its 39 leader dots are read as
 hyphens.
 
-On the clean pages Tesseract is a little better, because of one page in an odd outline font with a gap
-in every letter. It holds nearly all of our errors, at 30%, where Tesseract has 15%. On the other 39
-pages we have 0.29% and Tesseract 0.65%. One of the damaged pages is so thin that neither can read
-it. On the other 39, we have 1.11% and Tesseract 6.27%.
+The pages are other ones than in earlier versions of this table, since the generator changed, so don't
+compare them with those. With the finder before, they have 1.04 and 0.98%. One of the clean pages holds
+70% of our errors there, and the other 39 have 0.32%. One of the damaged pages holds half, and the
+other 39 have 0.65%.
 
 "All steps" are the careful reader and the language model. Without the careful reader, the four sets
 of lines have 1.21, 3.89, 1.60 and 2.84% errors.
@@ -143,9 +143,32 @@ of lines have 1.21, 3.89, 1.60 and 2.84% errors.
 
 **The finder** covers the middle half of each line. On real modern pages, what it finds and the truth
 share 89.7% of the area that either has, where the first weights had 87.7%, and on made pages 88.3%
-and 86.2%. The last 4,600 steps were for small images that hold a number or a short word alone. Of
+and 86.2%. 4,600 later steps were for small images that hold a number or a short word alone. Of
 612 such images from test PDFs, with 1 to 8 characters, the engine read 90.8% right before and
-93.3% after. Whole pages stayed the same. It finds 97% of the lines of modern pages. Most of the rest are pieces of formulas.
+93.3% after. It finds 97% of the lines of modern pages. Most of the rest are pieces of formulas.
+
+**Columns** came last, in 3,000 steps from the average of two earlier runs. That average took the lines
+of two columns for one more often than the finder of v0.1, which cost more on old scans than all else
+had gained. The made pages had no narrow columns. Now they have indexes, encyclopedia pages, two book
+pages in one image, and old print with up to 1.3 ems more space after a full stop. The last is needed:
+a first try without it, and with more weight on the space between columns, tore 35 lines on 262 old
+book pages at such spaces. All rows are measured with the same engine and readers:
+
+| | v0.1 | Before | Now |
+| --- | --- | --- | --- |
+| 108 pairs of old book pages side by side, 0.4 letter heights apart: lines that cross, of about 5,900 | 102 | 169 | **91** |
+| The same, 0.7 heights apart | 10 | 35 | **8** |
+| Lines torn on 262 old book pages that the finder before keeps whole | 0 | | 2 |
+| Text missed on 95 old book pages, in percent | **1.20** | 1.66 | 1.24 |
+| Errors on them | **0.198** | 0.202 | 0.205 |
+| Errors on 125 modern pages | **0.428** | 0.435 | 0.441 |
+| Pairs of lines torn apart in the reading order, of 11,700 on modern pages | **278** | 299 | 286 |
+| 612 small images read right | 95.1 | 95.9 | **96.6** |
+| Errors on 240 made and damaged pages | **1.27** | 1.31 | 1.41 |
+
+The last row is worse because of two pages, where it takes more of the text for real that shines
+through from the back. On the old book pages, it doesn't find more text that isn't there.
+`gaps_closed_percent` and `lines_torn_percent` in the checks of `train_finder.py` now show both mistakes.
 
 **The reader** is the design `tall` of `train/netra/models.py`, which keeps the height of the letters for
 longer than `base`. Both cost the same. More steps no longer help it: from step 28,000 to 34,000 its

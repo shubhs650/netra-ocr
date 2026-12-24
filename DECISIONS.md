@@ -130,3 +130,5 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Colors come at half the page's size | That is what JPEG files of photos keep anyway, and it saves three quarters of the drawing and of the bytes through the pipe |
 | 2026-12-24 | The result for clean lines counts 48,000 lines | Two draws of 8,000 gave 0.96 and 1.06%, so even they can't tell whether the gate of 1% is met |
 | 2026-12-24 | No fourth round for the fast reader | Its average with the third has 3% fewer errors alone, and in the whole engine 0.99% where the one in use has 0.98%, on 48,000 clean lines |
+| 2026-12-24 | Made pages have narrow columns and also wide spaces after full stops, and both count the same in the finder's loss | With the columns alone, and five times the weight on the space between them, the finder tore 35 lines on 262 old book pages. With both, it tears 2, and joins half as many lines of two pages side by side as before |
+| 2026-12-24 | A new finder has to pass two old book pages side by side, too | The finder of PR 63 passed every check that we had, on whole pages and small images, and still joined columns on old scans more often than that of v0.1 |

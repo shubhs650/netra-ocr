@@ -39,6 +39,12 @@ python train/make_lines.py --name val-clean --split test --level 0 --shards 1 --
 python train/make_lines.py --name val-mixed --split test --shards 1 --workers 1
 python train/make_pages.py --name val --split test --pages 60 --workers "$makers"
 python train/make_pages.py --name train --pages "$pages" --workers "$makers"
+# Narrow columns, two book pages in one image, and old print with wide spaces after full stops.
+first=0
+for some in book:800 index:500 lexicon:500 spread:400; do
+  python train/make_pages.py --name columns --kind "${some%:*}" --first $first --pages "${some#*:}" --workers "$makers"
+  first=$((first + ${some#*:}))
+done
 # Small images with a title, a cell or a number, and lines with only a few characters.
 python train/make_pages.py --name made --pages 3000 --blocks 20 --workers "$makers"
 python train/make_pages.py --name letters --pages 1200 --blocks 30 --letters --workers "$makers"
@@ -76,7 +82,7 @@ until [ "$(ls "$data"/lines/train/*.npz 2>/dev/null | wc -l)" -ge 24 ]; do
 done
 
 # Each model learns in two rounds, and the average of both is better than either.
-finder+=(--data train,pdf --blocks made,pdf,letters,pdf-letters --check val pdf-val --check-blocks made-val pdf-val)
+finder+=(--data train,pdf,columns --blocks made,pdf,letters,pdf-letters --check val pdf-val --check-blocks made-val pdf-val)
 python train/train_finder.py --run "$size-finder-1" "${finder[@]}"
 python train/train_finder.py --run "$size-finder-2" "${finder[@]}" --start "$size-finder-1" --seed 100003 "${finder_again[@]}"
 python train/average.py --run "$size-finder" --of "$size-finder-1" "$size-finder-2"
