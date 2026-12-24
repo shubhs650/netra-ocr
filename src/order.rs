@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Reading order: finds the stretches of the page that have columns or tables, and cuts them
-//! into columns, and columns into blocks. `train/netra/pipeline.py` is the plain version.
+//! into columns, and columns into blocks. Before that, it cuts lines that run on into the next
+//! column. `train/netra/pipeline.py` is the plain version.
 
 /// The narrowest gap between columns, in heights of the lines around it.
 const SMALLEST_GUTTER: f64 = 0.5;
@@ -14,6 +15,8 @@ const DEEPEST: usize = 6;
 const LONGEST_LABEL: f64 = 3.0;
 /// Of its column's width that a row of running text covers.
 const FILL: f64 = 0.7;
+/// Above and below a line, that can show a gutter in it.
+const SPLIT_ROWS: usize = 4;
 
 /// A line's box in the upright page.
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +42,103 @@ impl Box {
 pub type Row = Vec<usize>;
 /// Rows from top to bottom.
 pub type Block = Vec<Row>;
+
+/// Where a word starts and ends, along its line's box.
+pub type Extent = (f64, f64);
+
+/// The words `from..to` of a line.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Piece {
+    pub line: usize,
+    pub from: usize,
+    pub to: usize,
+}
+
+/// Cuts lines that run on into the next column, or into the next cell of a table.
+///
+/// A wide space in a line is a gutter if two of the rows around it have lines on both sides of
+/// it, and those to the right start about where the line goes on.
+pub fn split_lines(boxes: &[Box], words: &[Vec<Extent>]) -> Vec<Piece> {
+    let all: Vec<usize> = (0..boxes.len()).collect();
+    let rows = rows(boxes, &all);
+    let mut row_of = vec![0; boxes.len()];
+    for (r, row) in rows.iter().enumerate() {
+        for &i in row {
+            row_of[i] = r;
+        }
+    }
+    let mut pieces = Vec::new();
+    for (i, line) in boxes.iter().enumerate() {
+        let mut from = 0;
+        for k in 1..words[i].len() {
+            let gap = (words[i][k - 1].1, words[i][k].0);
+            if gap.1 - gap.0 < SMALLEST_GUTTER * line.height {
+                continue;
+            }
+            let above = rows[..row_of[i]].iter().rev();
+            let below = rows[row_of[i] + 1..].iter();
+            let shown = count_shown(boxes, words, line, gap, above)
+                + count_shown(boxes, words, line, gap, below);
+            if shown >= 2 {
+                pieces.push(Piece { line: i, from, to: k });
+                from = k;
+            }
+        }
+        pieces.push(Piece { line: i, from, to: words[i].len() });
+    }
+    pieces
+}
+
+/// How many of the rows above or below a line show the gutter. The nearest row comes first.
+fn count_shown<'a>(
+    boxes: &[Box],
+    words: &[Vec<Extent>],
+    line: &Box,
+    gap: Extent,
+    rows: impl Iterator<Item = &'a Row>,
+) -> usize {
+    let (mut y, mut free) = (line.y, gap);
+    let (mut count, mut seen) = (0, 0);
+    let mut spans: Vec<Extent> = Vec::new();
+    for row in rows {
+        let is_near = |i: usize| boxes[i].x1 > line.x0 && boxes[i].x0 < line.x1;
+        let Some(&first) = row.iter().find(|&&i| is_near(i)) else { continue };
+        if seen == SPLIT_ROWS || (boxes[first].y - y).abs() > LARGEST_SPACE * line.height {
+            break;
+        }
+        y = boxes[first].y;
+        seen += 1;
+        spans.clear();
+        for &i in row {
+            if is_near(i) {
+                spans.extend_from_slice(&words[i]);
+            }
+        }
+        free = free_part(free, &mut spans);
+        if free.1 - free.0 < SMALLEST_GUTTER * line.height {
+            break;
+        }
+        let has_left = row.iter().any(|&i| boxes[i].x1 <= free.0);
+        let starts = row.iter().map(|&i| boxes[i].x0).filter(|&x0| x0 >= free.1);
+        let start = starts.fold(f64::INFINITY, |least, x0| least.min(x0));
+        count += (has_left && (start - gap.1).abs() < line.height) as usize;
+    }
+    count
+}
+
+/// The widest part of the gap that no span reaches into, or the first of them.
+fn free_part(gap: Extent, spans: &mut [Extent]) -> Extent {
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut best, mut end) = ((gap.0, gap.0), gap.0);
+    for &(x0, x1) in spans.iter().chain([&(gap.1, gap.1)]) {
+        let x0 = x0.min(gap.1);
+        if x0 - end > best.1 - best.0 {
+            best = (end, x0);
+        }
+        end = end.max(x1);
+    }
+    best
+}
 
 /// Blocks of rows of indices into `boxes`, in the order that a person reads them.
 pub fn order(boxes: &[Box]) -> Vec<Block> {
@@ -314,6 +414,19 @@ fn count_aligned(boxes: &[Box], some: &[usize], others: impl Iterator<Item = usi
     some.iter().filter(has_other).count()
 }
 
+/// How many lines have another of them beside them.
+fn count_paired(boxes: &[Box], some: &[usize]) -> usize {
+    let mut centers: Vec<f64> = some.iter().map(|&i| boxes[i].y).collect();
+    centers.sort_by(|a, b| a.total_cmp(b));
+    let has_other = |&&i: &&usize| {
+        let (y, near) = (boxes[i].y, REACH * boxes[i].height);
+        let k = centers.partition_point(|&center| center - y <= -near);
+        // One of them is the line itself.
+        k + 1 < centers.len() && centers[k + 1] - y < near
+    };
+    some.iter().filter(has_other).count()
+}
+
 /// Cells stand side by side, and at most one column could be running text.
 fn is_table(boxes: &[Box], columns: &[Vec<usize>]) -> bool {
     let prose = count_prose(boxes, columns);
@@ -321,12 +434,22 @@ fn is_table(boxes: &[Box], columns: &[Vec<usize>]) -> bool {
         return false;
     }
     let (mut aligned, mut total) = (0, 0);
+    let mut rest = Vec::new();
     for (k, column) in columns.iter().enumerate() {
         let others = columns.iter().enumerate().filter(|other| other.0 != k);
-        aligned += count_aligned(boxes, column, others.flat_map(|other| other.1.iter().copied()));
+        let count = count_aligned(boxes, column, others.flat_map(|other| other.1.iter().copied()));
+        aligned += count;
         total += column.len();
+        if 10 * count < 9 * column.len() {
+            rest.push(column);
+        }
     }
-    10 * aligned >= if prose == 0 { 7 } else { 9 } * total
+    if 10 * aligned >= if prose == 0 { 7 } else { 9 } * total {
+        return true;
+    }
+    // A wide head can hide the gutters between some columns. Then their cells stand side by side
+    // in what looks like one column, and the others have only some of its rows.
+    prose == 0 && rest.len() == 1 && 10 * count_paired(boxes, rest[0]) >= 9 * rest[0].len()
 }
 
 /// The width of each row, in heights. Wide spaces cut some lines into several boxes.

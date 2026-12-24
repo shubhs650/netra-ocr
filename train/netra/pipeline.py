@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from .language import Language, best_text, find_steps, whole_scores
-from .page import FINDER_DPI, FINDER_LIMIT, Frame, Line, Page
+from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, Frame, Line, Page
 
 # ---------------------------------------------------------------------------------------------
 # Which way is up, and how much the page is skewed
@@ -483,6 +483,7 @@ REACH = 0.35  # lines side by side overlap by this share of their height, to eac
 DEEPEST = 6
 LONGEST_LABEL = 3.0  # of numbers and marks beside a column, in heights
 FILL = 0.7  # of its column's width that a row of running text covers
+SPLIT_ROWS = 4  # above and below a line, that can show a gutter in it
 
 
 @dataclass
@@ -557,17 +558,31 @@ def _count_aligned(boxes: list[Box], some: list[int], others: list[int]) -> int:
     return count
 
 
+def _count_paired(boxes: list[Box], some: list[int]) -> int:
+    """How many lines have another of them beside them."""
+    count = 0
+    for i in some:
+        near = REACH * boxes[i].height
+        count += any(abs(boxes[j].y - boxes[i].y) < near for j in some if j != i)
+    return count
+
+
 def _is_table(boxes: list[Box], columns: list[list[int]]) -> bool:
     """Cells stand side by side, and at most one column could be running text."""
     prose = sum(_are_prose(boxes, columns))
     if prose >= 2:
         return False
-    aligned = total = 0
+    total = sum(len(column) for column in columns)
+    aligned = []
     for k, column in enumerate(columns):
         others = [i for j, c in enumerate(columns) if j != k for i in c]
-        aligned += _count_aligned(boxes, column, others)
-        total += len(column)
-    return 10 * aligned >= (7 if prose == 0 else 9) * total
+        aligned.append(_count_aligned(boxes, column, others))
+    if 10 * sum(aligned) >= (7 if prose == 0 else 9) * total:
+        return True
+    # A wide head can hide the gutters between some columns. Then their cells stand side by side in
+    # what looks like one column, and the others have only some of its rows.
+    rest = [column for column, n in zip(columns, aligned) if 10 * n < 9 * len(column)]
+    return prose == 0 and len(rest) == 1 and 10 * _count_paired(boxes, rest[0]) >= 9 * len(rest[0])
 
 
 def _join_labels(boxes: list[Box], columns: list[list[int]]) -> list[tuple[list[int], bool]]:
@@ -604,6 +619,62 @@ def _rows(boxes: list[Box], which: list[int]) -> list[list[int]]:
                 continue
         rows.append([i])
     return [sorted(row, key=lambda i: (boxes[i].x0, i)) for row in rows]
+
+
+def _free_part(gap: tuple[float, float], spans: list[tuple[float, float]]) -> tuple[float, float]:
+    """The widest part of the gap that no span reaches into, or the first of them."""
+    best, end = (gap[0], gap[0]), gap[0]
+    for x0, x1 in [*sorted(spans), (gap[1], gap[1])]:
+        x0 = min(x0, gap[1])
+        if x0 - end > best[1] - best[0]:
+            best = (end, x0)
+        end = max(end, x1)
+    return best
+
+
+def split_lines(boxes: list[Box], words: list[list[tuple[float, float]]]) -> list[tuple[int, int, int]]:
+    """Cuts lines that run on into the next column, or into the next cell of a table. `words` has
+    where each line's words start and end. Gives pieces: (line, first word, last + 1).
+
+    A wide space in a line is a gutter if two of the rows around it have lines on both sides of it,
+    and those to the right start about where the line goes on."""
+    rows = _rows(boxes, list(range(len(boxes))))
+    row_of = {i: r for r, row in enumerate(rows) for i in row}
+
+    def count_shown(i: int, gap: tuple[float, float], step: int) -> int:
+        """How many of the rows above or below line i show the gutter."""
+        line, r, y, count, seen = boxes[i], row_of[i] + step, boxes[i].y, 0, 0
+        free = gap
+        while 0 <= r < len(rows) and seen < SPLIT_ROWS:
+            row = rows[r]
+            r += step
+            near = [k for k in row if boxes[k].x1 > line.x0 and boxes[k].x0 < line.x1]
+            if not near:
+                continue
+            if abs(boxes[near[0]].y - y) > LARGEST_SPACE * line.height:
+                break
+            y = boxes[near[0]].y
+            seen += 1
+            free = _free_part(free, [span for k in near for span in words[k]])
+            if free[1] - free[0] < SMALLEST_GUTTER * line.height:
+                break
+            starts = [boxes[k].x0 for k in row if boxes[k].x0 >= free[1]]
+            has_left = any(boxes[k].x1 <= free[0] for k in row)
+            count += has_left and bool(starts) and abs(min(starts) - gap[1]) < line.height
+        return count
+
+    pieces = []
+    for i, line in enumerate(boxes):
+        first = 0
+        for k in range(1, len(words[i])):
+            gap = (words[i][k - 1][1], words[i][k][0])
+            if gap[1] - gap[0] < SMALLEST_GUTTER * line.height:
+                continue
+            if count_shown(i, gap, -1) + count_shown(i, gap, 1) >= 2:
+                pieces.append((i, first, k))
+                first = k
+        pieces.append((i, first, len(words[i])))
+    return pieces
 
 
 class _Bands:
@@ -747,7 +818,7 @@ class TextLine:
     confidence: float
     block: int
     place: Line
-    words: list[Word] = field(default_factory=list)
+    words: list[Word] = field(default_factory=list)  # their columns are those of the whole line's crop
 
 
 PROBES = 6  # lines that tell whether the page is turned right
@@ -758,6 +829,43 @@ LEAST_CERTAIN = 0.6  # lines with less than this are mostly specks, pictures or 
 
 def turn_over(place: Line) -> Line:
     return replace(place, ux=-place.ux, uy=-place.uy, bend=-place.bend)
+
+
+def upright_box(fit: Fit, is_flipped: bool, span: tuple[float, float] | None = None) -> Box:
+    """The line's box, or that of the part of it from one place in the box to another."""
+    if span is None:
+        x0, x1, y = fit.x0, fit.x1, fit.y
+    else:
+        x0, x1 = (-span[1], -span[0]) if is_flipped else span
+        y = at(fit, (x0 + x1) / 2)
+    return Box(-x1, -x0, -y, fit.height) if is_flipped else Box(x0, x1, y, fit.height)
+
+
+def word_spans(words: list[Word], box: Box, place: Line) -> list[tuple[float, float]]:
+    """Where the words start and end in the line's box."""
+    step = place.height * LINE_ROOM / LINE_HEIGHT
+    middle = place.length / step / 2.0 + END_ROOM
+    step = step * (box.x1 - box.x0) / place.length
+    x = (box.x0 + box.x1) / 2.0
+    return [(x + (word.x0 - middle) * step, x + (word.x1 - middle) * step) for word in words]
+
+
+def part_of(place: Line, words: list[Word]) -> Line:
+    """The place of some of the line's words."""
+    step = place.height * LINE_ROOM / LINE_HEIGHT
+    middle = place.length / step / 2.0 + END_ROOM
+    start, end = (words[0].x0 - middle) * step, (words[-1].x1 - middle) * step
+    t = (start + end) / 2
+    down, slope = place.bend * t * t, 2 * place.bend * t
+    c = 1.0 / math.sqrt(1.0 + slope * slope)
+    return replace(
+        place,
+        cx=place.cx + t * place.ux - down * place.uy,
+        cy=place.cy + t * place.uy + down * place.ux,
+        ux=(place.ux - slope * place.uy) * c,
+        uy=(place.uy + slope * place.ux) * c,
+        length=end - start,
+    )
 
 
 @dataclass
@@ -872,17 +980,25 @@ class Models:
 
         words = [split_words(readings[i].chars, readings[i].crop) for i in range(len(fits))]
         kept = [i for i in range(len(fits)) if words[i] and readings[i].is_text()]
-        boxes = [Box(fits[i].x0, fits[i].x1, fits[i].y, fits[i].height) for i in kept]
-        if attempt.is_flipped:
-            boxes = [Box(-box.x1, -box.x0, -box.y, box.height) for box in boxes]
+        boxes = [upright_box(fits[i], attempt.is_flipped) for i in kept]
+        spans = [word_spans(words[i], box, places[i]) for i, box in zip(kept, boxes)]
+        pieces, whole = split_lines(boxes, spans), boxes
+        boxes = []
+        for k, a, b in pieces:
+            is_whole = b - a == len(spans[k])
+            span = (spans[k][a][0], spans[k][b - 1][1])
+            boxes.append(whole[k] if is_whole else upright_box(fits[kept[k]], attempt.is_flipped, span))
         lines = []
         for number, block in enumerate(order(boxes)):
             for row in block:
-                for k in row:
-                    i = kept[k]
-                    text = " ".join(word.text for word in words[i])
-                    mean = sum(word.confidence for word in words[i]) / len(words[i])
-                    lines.append(TextLine(text, mean, number, places[i], words[i]))
+                for piece in row:
+                    k, a, b = pieces[piece]
+                    some, place = words[kept[k]][a:b], places[kept[k]]
+                    text = " ".join(word.text for word in some)
+                    mean = sum(word.confidence for word in some) / len(some)
+                    if b - a < len(spans[k]):
+                        place = part_of(place, some)
+                    lines.append(TextLine(text, mean, number, place, some))
         return lines
 
 

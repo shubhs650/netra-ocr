@@ -9,7 +9,7 @@ use netra::ctc::Decoder;
 use netra::cut::{Cutter, Frame, Place, finder_scale};
 use netra::language::Language;
 use netra::lines::Lines;
-use netra::order::{Block, Box, order};
+use netra::order::{Block, Box, Extent, order, split_lines};
 use netra::page::GreyPage;
 use netra::skew::{SLOPE_UNITS, Skew, find_turn};
 use netra::tensor::{Plane, Tensor};
@@ -251,6 +251,31 @@ fn maps(out: &mut String) {
     }
 }
 
+/// The same boxes, but some run on into the next one of their row. And where their words are.
+fn joined_lines(boxes: &[Box], n: i64) -> (Vec<Box>, Vec<Vec<Extent>>) {
+    let (mut joined, mut words): (Vec<Box>, Vec<Vec<Extent>>) = (Vec::new(), Vec::new());
+    for (k, b) in boxes.iter().enumerate() {
+        let k = k as i64;
+        let (mut some, mut x, mut j) = (Vec::new(), b.x0, 0);
+        while x < b.x1 {
+            let end = (x + (10 + mix(k * 100 + j, n) % 40) as f64).min(b.x1);
+            some.push((x, end));
+            x = end + (3 + mix(k * 100 + j, n + 1) % 3) as f64;
+            j += 1;
+        }
+        if let (Some(last), Some(before)) = (joined.last_mut(), words.last_mut()) {
+            if b.x0 > last.x1 && (b.y - last.y).abs() < 4.0 && mix(k, n + 7) % 6 == 0 {
+                last.x1 = b.x1;
+                before.extend(some);
+                continue;
+            }
+        }
+        joined.push(*b);
+        words.push(some);
+    }
+    (joined, words)
+}
+
 /// Zones of one to four columns, with lines missing, short or moved.
 fn layouts(out: &mut String) {
     for n in 0..150 {
@@ -299,6 +324,12 @@ fn layouts(out: &mut String) {
         }
         let _ = write!(out, "layout {} ", n);
         show_order(out, &order(&boxes));
+        let (joined, words) = joined_lines(&boxes, n);
+        out.push_str("pieces");
+        for piece in split_lines(&joined, &words) {
+            let _ = write!(out, " {},{},{}", piece.line, piece.from, piece.to);
+        }
+        out.push('\n');
     }
 }
 
