@@ -70,7 +70,10 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 3. **A quality for each page, and whole folders.** `ocr FOLDER --output OTHER` reads all PDFs in it, goes
    on after a stop, and lists all pages with their quality in `report.csv`. Quality and the true share of
    right words have a correlation of 0.96 (`src/quality.rs`, `tests/folders.py`).
-4. **Next:** pictures in Word and HTML, then tables without lines, whose wide cells aren't found.
+4. **Pictures in Word and HTML.** `src/pictures.rs` finds photos, charts and drawings by the ink that isn't
+   text, and `src/jpeg_writer.rs` writes them in color. `tests/pictures.py` checks place and colors.
+5. **Next:** tables without lines, whose wide cells aren't found, and figures that come out in several
+   pieces because their panels lie far apart.
 
 ## Next
 

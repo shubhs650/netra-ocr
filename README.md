@@ -42,7 +42,7 @@ command goes on where it was.
 | --- | --- |
 | `--format body` | Plain text without running heads, footers and page numbers, and with words in one piece that a line's end splits |
 | `--format json` or `--format hocr` | Gives each word with its place and confidence |
-| `--format word --output new.docx` | A Word document with headings, paragraphs, lists and tables. `markdown` and `html` give the same in those formats |
+| `--format word --output new.docx` | A Word document with headings, paragraphs, lists, tables and pictures. `html` gives the same as a web page, and `markdown` all but the pictures |
 | `--format pdf --output new.pdf` | Makes the PDF searchable: the same file with invisible text in its place |
 | `--report pages.csv` | Also writes a table with the quality of each page |
 | `--cores 4` | Uses this many cores. Without it, all of them |
@@ -61,7 +61,7 @@ Without `--ocr-all`, a page whose own text is sound isn't read from its image.
    a small language model helps to choose.
 5. The lines are put in reading order.
 6. For Word, Markdown, HTML and JSON, small decision trees find headings, paragraphs, lists, captions and
-   tables with their rows and columns.
+   tables with their rows and columns. Photos, charts and drawings are found by the ink that isn't text.
 
 Each core reads its own page. The networks are convolution-only, with 8-bit weights, and all models take
 2.8 MB together. The [model card](docs/MODEL_CARD.md) says what they learned from.

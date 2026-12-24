@@ -241,6 +241,7 @@ which add up integers, so any build gives the same result. They take about 2 ms 
 | Units | Another group of trees says for each two lines that follow each other whether they are in one paragraph, item, heading or table. A unit is of the kind that has the highest sum of scores |
 | Tables | Trees say for each gap between two words whether a column ends in it, and the fewest cuts that part all of these gaps are the columns. Others say whether a line of text starts a new row, and how many rows at the top are heads |
 | Wide cells | Where the table has lines, `src/spans.rs` follows them: an upright line that is missing in one row joins two columns there, a level line under some columns belongs to the title above them, and one that leaves out a column lets that cell go on in the next row |
+| Pictures | `src/pictures.rs` takes the dark tiles that no text covers, puts those near each other together, and adds parts that lie close by with hardly any text between them, such as the panels of a figure. A frame around text, or a colored field below it, is no picture. Labels inside belong to the picture |
 | Document | Joins paragraphs that go on after a page's end, and gives headings their levels by their numbers and sizes |
 
 `train/train_structure.py` trains the trees on PDFs that say themselves what their parts are: papers
@@ -254,8 +255,8 @@ for step in look label fit test; do python train/train_structure.py $step ../net
 python tests/make_structure.py                        # the new trees need a new test file
 ```
 
-`train/netra/structure.py` and `train/netra/tables.py` are the plain versions of the two steps, and
-`tests/structure.rs` compares them with the engine's.
+`structure.py`, `tables.py`, `spans.py` and `pictures.py` in `train/netra` are the plain versions of these
+steps, and `tests/structure.rs` compares them with the engine's.
 
 If a PDF has its own text, the page source sends that and the page's picture. The engine finds the
 lines in the picture as always, but doesn't read them. It puts the PDF's words in their places.
