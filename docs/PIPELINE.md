@@ -216,6 +216,11 @@ head or a foot. On a scan, it is what the proofread book doesn't have.
 
 ## Headings, paragraphs, lists and tables
 
+Laws in draft and court papers have a number before each line. `src/margin.rs` first takes them out
+if there are at least 10 that go up by 1 or by 5, and if 30% of the texts after them start with a
+small letter, which those of numbered lists don't. Of 420 documents this changed 13, all of them
+bills or committee prints. `lines` in JSON and the plain formats keep the numbers.
+
 `src/structure.rs` says what each line is, and which lines belong together. It uses decision trees,
 which add up integers, so any build gives the same result. They take about 2 ms a page.
 

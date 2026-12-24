@@ -5,6 +5,7 @@
 
 use crate::look::{Rule, Style, Tiles};
 use crate::order::Box;
+use std::sync::Arc;
 
 /// A page as 8-bit grey pixels, where 0 is black. Rows are `stride` bytes apart.
 #[derive(Clone, Default)]
@@ -117,6 +118,15 @@ pub struct PageText {
     pub tiles: Tiles,
     /// The left, top, right and bottom of the upright page.
     pub ends: [f64; 4],
+    /// The page without the numbers of its lines, if it has any and somebody wants to know.
+    pub without_numbers: Option<Arc<PageText>>,
+}
+
+impl PageText {
+    /// The page without the numbers of its lines.
+    pub fn bare(&self) -> &PageText {
+        self.without_numbers.as_deref().unwrap_or(self)
+    }
 }
 
 /// The smallest box that holds both.

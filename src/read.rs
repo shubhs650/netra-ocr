@@ -11,6 +11,7 @@ use crate::hyphens::mark_joints;
 use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
 use crate::look::{Looker, Rule, Style, Tiles, find_rules};
+use crate::margin::without_line_numbers;
 use crate::net::{Net, Workspace};
 use crate::order::{Box, Extent, LONGEST_LABEL, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
@@ -487,7 +488,11 @@ fn read_whole(
         }
     }
     let boxes: Vec<Box> = text.lines.iter().map(|line| line.place).collect();
-    mark_joints(&mut text.lines, &boxes, models.language.as_ref());
+    let language = models.language.as_ref();
+    mark_joints(&mut text.lines, &boxes, language);
+    if models.sees_look {
+        text.without_numbers = without_line_numbers(text, language).map(Arc::new);
+    }
     watch.lap(&mut work.nanos, 8);
 }
 

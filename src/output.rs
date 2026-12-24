@@ -77,6 +77,7 @@ impl Output {
                 };
                 let points = 72.0 / finished.dpi.max(1) as f32;
                 let size = [page.width as f32 * points, page.height as f32 * points];
+                let page = page.bare();
                 let parts = structure.parts(page);
                 return Made::Blocks(size, blocks(finished.page, page, finished.dpi, &parts));
             }
@@ -261,6 +262,7 @@ fn json(out: &mut String, finished: &Finished, structure: Option<&Structure>) {
     out.push(']');
     if let Some(structure) = structure {
         out.push_str(",\"blocks\":[");
+        let page = page.bare();
         let parts = structure.parts(page);
         for (i, (part, block)) in parts.iter().zip(blocks(0, page, dpi, &parts)).enumerate() {
             out.push_str(if i == 0 { "\n " } else { ",\n " });
@@ -317,6 +319,7 @@ fn place(out: &mut String, confidence: f32, b: Bounds) {
 /// A page as one line of JSON.
 fn look(out: &mut String, finished: &Finished) {
     let Ok((page, _)) = &finished.result else { return };
+    let page = page.bare();
     out.push_str(&format!("{{\"page\":{},\"ends\":{:.1?}", finished.page, page.ends));
     out.push_str(&format!(",\"size\":[{},{}],\"rules\":[", page.width, page.height));
     for (i, rule) in page.rules.iter().enumerate() {

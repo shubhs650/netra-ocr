@@ -28,6 +28,7 @@ pub mod jpeg;
 pub mod language;
 pub mod lines;
 pub mod look;
+pub mod margin;
 pub mod markdown;
 pub mod message;
 pub mod net;

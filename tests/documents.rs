@@ -7,8 +7,9 @@
 use netra::document::{Block, Cell, Document, Grid, Part, Role, blocks};
 use netra::hyphens::mark_joints;
 use netra::look::Style;
+use netra::margin::without_line_numbers;
 use netra::order::Box;
-use netra::page::{Line, PageText, Word};
+use netra::page::{Kind, Line, PageText, Word};
 use netra::{html, markdown, word};
 
 /// A line of a page at 200 dpi. Words in capitals after a "!" are bold, and those after "/" italic.
@@ -177,7 +178,57 @@ Figure 2. A valve
 \# Not a heading
 ";
 
+/// The page with a number before each of the lines. Every fourth number is a line of its own.
+fn numbered(texts: &[&str]) -> PageText {
+    let mut page = PageText { width: 1654, height: 2339, ..PageText::default() };
+    for (i, text) in texts.iter().enumerate() {
+        let (number, y) = (format!("{}", i + 1), 200 + 60 * i as i32);
+        let left = 200 - 15 * number.len() as i32;
+        if i % 4 == 3 {
+            page.lines.push(line(&number, left, y, 30));
+            page.lines.push(line(text, 240, y, 30));
+        } else {
+            page.lines.push(line(&format!("{} {}", number, text), left, y, 30));
+        }
+    }
+    page
+}
+
+fn check_line_numbers() {
+    let bill = [
+        "SEC. 2. PROHIBITION.",
+        "(a) A vehicle may not enter or",
+        "otherwise be conveyed into the coun-",
+        "try if 15 percent of the vehi-",
+        "cle is owned by an entity. This is",
+        "no limit for vehicles that are in-",
+        "tended for tests. The Secretary may",
+        "publish a list of such vehicles, and",
+        "shall do so before the end of the",
+        "year. No vehicle is on this list for",
+        "more than 5 years.",
+        "(b) This takes effect at once.",
+    ];
+    let page = numbered(&bill);
+    let bare = without_line_numbers(&page, None).expect("the page has line numbers");
+    assert!(bare.lines.len() == page.lines.len(), "no line gets another place");
+    let body: Vec<&Line> = bare.lines.iter().filter(|line| line.kind == Kind::Body).collect();
+    assert!(body.len() == bill.len(), "{} lines are left", body.len());
+    for (line, text) in body.iter().zip(bill) {
+        assert!(line.text == text, "'{}' is not '{}'", line.text, text);
+        assert!(line.bounds[0] > 200 && line.place.x0 > 200.0, "the number is still in the box");
+    }
+    let joined = |line: &&&Line| line.joint.is_some_and(|joint| !joint.keeps_hyphen);
+    assert!(body.iter().filter(joined).count() == 3, "words that a line's end splits");
+
+    let names: Vec<String> = bill.iter().map(|text| format!("Name {}", text)).collect();
+    let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
+    assert!(without_line_numbers(&numbered(&names), None).is_none(), "a numbered list");
+    assert!(without_line_numbers(&numbered(&bill[..8]), None).is_none(), "a few numbers");
+}
+
 fn main() {
+    check_line_numbers();
     let document = document();
     let text = markdown::write(&document);
     let expected = MARKDOWN.replace(';', "\"");
