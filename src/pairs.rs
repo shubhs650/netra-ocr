@@ -23,7 +23,8 @@ type Weights = [[i16x16; 2]; PAIRS];
 /// The weights and biases of 16 outputs.
 pub struct Panel {
     weights: Vec<Weights>,
-    biases: [i32; PANEL],
+    /// `None` if they are all 0.
+    biases: Option<[i32; PANEL]>,
 }
 
 impl Panel {
@@ -43,16 +44,17 @@ impl Panel {
                 pair.as_mut_array()[2 * (o % LANES) + i % 2] = weight as i16;
             }
         }
-        Some(Panel { weights: panel, biases: *biases })
+        let has_biases = biases.iter().any(|&b| b != 0);
+        Some(Panel { weights: panel, biases: has_biases.then_some(*biases) })
     }
 
     /// The sums of 6 rows and 16 outputs, each from its bias: that of row `r` and output `o` is
     /// number `16 r + o`. Input `8 b + i` of row `r` is `x[b * stride + 8 r + i]`.
     pub fn multiply(&self, x: &[Number], stride: usize, sums: &mut [i32; SUMS]) {
         multiply(x, stride, &self.weights, sums);
-        if self.biases != [0; PANEL] {
+        if let Some(biases) = &self.biases {
             for (i, sum) in sums.iter_mut().enumerate() {
-                *sum += self.biases[i % PANEL];
+                *sum += biases[i % PANEL];
             }
         }
     }

@@ -37,6 +37,19 @@ impl Act {
         }
     }
 
+    /// Puts the activation of `value(i)` in each place `i` of `out`. It chooses the function once,
+    /// and not for each vector.
+    #[inline(always)]
+    pub fn fill(self, out: &mut [V], value: impl Fn(usize) -> V) {
+        match self {
+            Act::None => fill(out, value),
+            Act::Relu => fill(out, |i| Act::Relu.apply(value(i))),
+            Act::Relu6 => fill(out, |i| Act::Relu6.apply(value(i))),
+            Act::HardSwish => fill(out, |i| Act::HardSwish.apply(value(i))),
+            Act::HardSigmoid => fill(out, |i| Act::HardSigmoid.apply(value(i))),
+        }
+    }
+
     /// The same for one number, for the reference.
     pub fn apply_one(self, x: f32) -> f32 {
         let gate = ((x + 3.0) / 6.0).max(0.0).min(1.0);
@@ -47,6 +60,13 @@ impl Act {
             Act::HardSwish => x * gate,
             Act::HardSigmoid => gate,
         }
+    }
+}
+
+#[inline(always)]
+fn fill(out: &mut [V], value: impl Fn(usize) -> V) {
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = value(i);
     }
 }
 

@@ -6,7 +6,7 @@
 //! product, whose sums are exact integers, and these are scaled back as they are stored. So other
 //! layers needn't know about it, and rounding happens in one place only.
 //!
-//! An input's number is `x * step + 0.5` without its fraction, and an output is
+//! An input's number is `x * step` rounded, halves to the even neighbor, and an output is
 //! `sum * scale + bias`. Weights are from -64 to 64, so that a kernel for `vpmaddubsw` can add two
 //! products in 16 bits. A build with proofs uses that one, from the crate `int8`. It runs only in
 //! such a build, so others use the one in `pairs.rs`, which gives the same sums at two thirds of
@@ -30,6 +30,9 @@ type Number = u8;
 const TILE_BYTES: usize = 16 * 1024;
 /// Sums that one call of the kernel gives.
 const SUMS: usize = ROWS * PANEL;
+/// Floats from 2^23 to 2^24 are whole numbers. So adding this one rounds, and the number is then in
+/// the float's lowest bits.
+const ROUNDS: f32 = 8_388_608.0;
 
 /// Sixteen outputs.
 struct Outputs {
@@ -38,19 +41,16 @@ struct Outputs {
     bias: [V; 2],
 }
 
-/// Memory that the kernel reuses from call to call.
+/// Memory that `Quantized` reuses from call to call.
 #[derive(Default)]
 pub struct Buffers {
     floats: Vec<[f32; LANES]>,
     inputs: Vec<Number>,
-    sums: Vec<i32>,
 }
 
 impl Buffers {
     pub fn bytes(&self) -> usize {
-        self.floats.capacity() * size_of::<V>()
-            + self.inputs.capacity() * size_of::<Number>()
-            + self.sums.capacity() * size_of::<i32>()
+        self.floats.capacity() * size_of::<V>() + self.inputs.capacity() * size_of::<Number>()
     }
 }
 
@@ -120,24 +120,12 @@ impl Quantized {
             // The kernel always takes 6 rows. Sums of those past the last are not used.
             let rows = len.next_multiple_of(ROWS);
             self.quantize(x, first, len, rows, buffers);
-            let Buffers { floats, inputs, sums } = buffers;
-            if sums.len() < rows * PANEL {
-                sums.resize(rows * PANEL, 0);
-            }
-            let (sums, floats) = (&mut sums[..rows * PANEL], &mut floats[..2 * rows]);
             for (panel, pair) in self.panels.iter().zip(out.data.chunks_mut(2 * out.stride)) {
-                for (i, sums) in sums.as_chunks_mut::<SUMS>().0.iter_mut().enumerate() {
-                    panel.kernel.multiply(&inputs[i * ROWS * LANES..], rows * LANES, sums);
-                }
-                for (float, &sum) in floats.as_flattened_mut().iter_mut().zip(sums.iter()) {
-                    *float = sum as f32;
-                }
                 let start = out.first + first;
                 let (low, high) = pair.split_at_mut(out.stride);
-                store(floats, 0, panel, act, &mut low[start..start + len]);
-                if !high.is_empty() {
-                    store(floats, 1, panel, act, &mut high[start..start + len]);
-                }
+                let low = &mut low[start..start + len];
+                let high = if high.is_empty() { high } else { &mut high[start..start + len] };
+                panel.run(&buffers.inputs, rows * LANES, act, low, high);
             }
             first += len;
         }
@@ -145,11 +133,10 @@ impl Quantized {
 
     /// Fills `inputs` with the numbers of `len` rows, as if they were `rows`.
     fn quantize(&self, x: Runs, first: usize, len: usize, rows: usize, buffers: &mut Buffers) {
-        let (kb, half) = (self.steps.len(), V::splat(0.5));
-        let most = V::splat(255.0);
-        let Buffers { floats, inputs, .. } = buffers;
-        let count = rows * kb.max(2);
-        if floats.len() < count {
+        let (zero, most) = (V::splat(ROUNDS), V::splat(ROUNDS + 255.0));
+        let Buffers { floats, inputs } = buffers;
+        let count = rows * self.steps.len();
+        if inputs.len() < count * LANES {
             floats.resize(count, [0.0; LANES]);
             inputs.resize(count * LANES, 0);
         }
@@ -157,21 +144,37 @@ impl Quantized {
             let start = b * x.stride + x.first + first;
             let floats = &mut floats[..len];
             for (o, &x) in floats.iter_mut().zip(&x.data[start..start + len]) {
-                *o = x.mul_add(step, half).simd_min(most).to_array();
+                *o = x.mul_add(step, zero).simd_max(zero).simd_min(most).to_array();
             }
             let inputs = &mut inputs[b * rows * LANES..][..len * LANES];
             for (o, &x) in inputs.iter_mut().zip(floats.as_flattened()) {
-                *o = x as u8 as Number;
+                *o = x.to_bits() as u8 as Number;
             }
         }
     }
 }
 
-/// Turns sums into outputs. `half` says which 8 of the panel's.
-#[inline(always)]
-fn store(sums: &[[f32; LANES]], half: usize, panel: &Outputs, act: Act, out: &mut [V]) {
-    let (scale, bias) = (panel.scale[half], panel.bias[half]);
-    for (o, sum) in out.iter_mut().zip(sums.as_chunks::<2>().0) {
-        *o = act.apply(V::from_array(sum[half]).mul_add(scale, bias));
+impl Outputs {
+    /// Multiplies the rows of one tile. `high` is empty if there are at most 8 outputs.
+    fn run(&self, inputs: &[Number], stride: usize, act: Act, low: &mut [V], high: &mut [V]) {
+        let (mut sums, mut floats) = ([0; SUMS], [0.0; SUMS]);
+        for (i, low) in low.chunks_mut(ROWS).enumerate() {
+            self.kernel.multiply(&inputs[i * ROWS * LANES..], stride, &mut sums);
+            for (float, &sum) in floats.iter_mut().zip(&sums) {
+                *float = sum as f32;
+            }
+            store(&floats, 0, self, act, low);
+            if !high.is_empty() {
+                store(&floats, 1, self, act, &mut high[i * ROWS..][..low.len()]);
+            }
+        }
     }
+}
+
+/// Turns sums into outputs. `half` says which 8 of the 16.
+#[inline(always)]
+fn store(sums: &[f32; SUMS], half: usize, panel: &Outputs, act: Act, out: &mut [V]) {
+    let (scale, bias) = (panel.scale[half], panel.bias[half]);
+    let rows: &[[[f32; LANES]; 2]; ROWS] = sums.as_chunks().0.as_chunks().0.try_into().unwrap();
+    act.fill(out, |i| V::from_array(rows[i][half]).mul_add(scale, bias));
 }

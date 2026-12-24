@@ -5,8 +5,8 @@
     quantize(net, ranges(net, images))
     net.export(texts).write("reader8.ntr")
 
-A layer's input x becomes the whole number `floor(x * step + 0.5)` from 0 to 255, with a step for
-each channel. Weights are whole numbers from -64 to 64, with a scale for each output. Their sums
+A layer's input x becomes a whole number, `x * step` rounded and from 0 to 255, with a step for each
+channel. Weights are whole numbers from -64 to 64, with a scale for each output. Their sums
 of products are exact, and an output is `sum * scale + bias`. Everything between these layers
 stays in floats, and so do depthwise layers and the first one, which cost little.
 """
@@ -51,8 +51,8 @@ class QuantConv(nn.Module):
         return QuantConv(whole, conv.bias.detach(), LEVELS / limits, scales, conv.stride)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = torch.floor(x * self.steps[None, :, None, None] + 0.5).clamp(0, LEVELS)
-        sums = F.conv2d(x.double(), self.weight, stride=self.stride).float()
+        x = (x.double() * self.steps.double()[None, :, None, None]).round().clamp(0, LEVELS)
+        sums = F.conv2d(x, self.weight, stride=self.stride).float()
         return sums * self.scales[None, :, None, None] + self.bias[None, :, None, None]
 
 

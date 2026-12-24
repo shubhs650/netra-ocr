@@ -193,7 +193,8 @@ fn quantized(file: &File, node: &Node, w: &Window, a: &Image) -> Result<Image, E
                     let from_y = (y * w.sh + tap / w.kw) as isize - w.top as isize;
                     let from_x = (x * w.sw + tap % w.kw) as isize - w.left as isize;
                     for i in 0..a.c {
-                        let number = a.padded(from_y, from_x, i).mul_add(steps[i], 0.5) as u8;
+                        let x = a.padded(from_y, from_x, i) as f64 * steps[i] as f64;
+                        let number = x.round_ties_even() as u8;
                         sum += number as i32 * weights[(c * w.kh * w.kw + tap) * a.c + i] as i32;
                     }
                 }
