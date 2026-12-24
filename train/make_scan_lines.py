@@ -46,17 +46,21 @@ def curl(text: str) -> str:
     return text.replace("'", "’")
 
 
-def book_text(number: str) -> str:
-    path = DATA / "scans" / f"{number}.txt"
+def raw_book(number: str) -> str:
+    """What Project Gutenberg typed, without what it says before and after."""
+    path = SCANS / f"{number}.txt"
     if not path.exists():
         raw = get(MIRROR.format(number)).decode("utf-8-sig", errors="replace").replace("\r", "")
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(raw)
     raw = path.read_text()
     found = re.search(r"\*\*\* ?START OF.*?\*\*\*(.*)\*\*\* ?END OF", raw, re.S)
-    if found is None:
-        return ""
+    return found[1] if found else ""
+
+
+def book_text(number: str) -> str:
     # Numbers of pages go. Those of footnotes stay, so that no line with one gets a label.
-    text = re.sub(r"[\[{(](?:Pg|Page|p\.)\s*\d+[\]})]|\{\d+\}", " ", found[1])
+    text = re.sub(r"[\[{(](?:Pg|Page|p\.)\s*\d+[\]})]|\{\d+\}", " ", raw_book(number))
     text = re.sub(r"\[Illustration[^\]]*\]", " ", text)
     text = re.sub(r"-{2,}", "—", re.sub(r"[_=+]", "", text))
     text = re.sub(r"\.\.\.+", "...", text)
