@@ -4,15 +4,21 @@
 //!
 //! `Net` never changes after loading, so all workers share one. Each worker has a `Workspace`,
 //! whose images are reused from layer to layer and from run to run.
+//!
+//! There are two orders, which give the same bits. One finishes each layer before the next, and
+//! suits small images. The other takes a large image a strip at a time: each layer makes the rows
+//! that it can from those it has, and keeps only the rows that a later layer still needs. Then
+//! the data stays in the second-level cache from layer to layer.
 
 use crate::act::Act;
 use crate::conv::{Conv, Scratch};
 use crate::dwconv::Depthwise;
 use crate::shape::Window;
 use crate::stem::Stem;
-use crate::tensor::{Plane, Tensor, blocks, spread};
+use crate::tensor::{Plane, Tensor, V, blocks, spread};
 use crate::weights::{Error, File, NONE, Node};
 use crate::{elementwise, resample};
+use std::ops::Range;
 use std::time::Instant;
 
 /// The numbers of the layers in a weights file.
@@ -35,6 +41,10 @@ const MAX_FACTOR: usize = 8;
 const MAX_CHANNELS: u32 = 4096;
 /// The most vectors that one image may take: 2 GiB.
 const MAX_VECTORS: usize = 1 << 26;
+/// Rows that the first layer makes for each strip.
+const STRIP: usize = 8;
+/// Images that take fewer bytes than this fit in the cache, layer by layer.
+const SMALL: usize = 1 << 20;
 
 enum Layer {
     Stem(Stem),
@@ -63,11 +73,23 @@ struct Step {
     slot: usize,
     /// Zeros that the layers after it need at each side of a row.
     margin: usize,
+    /// The steps that read the result.
+    readers: Vec<usize>,
 }
 
 pub struct Net {
     steps: Vec<Step>,
     slots: usize,
+}
+
+/// Which order to run a network's layers in.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Order {
+    /// Whichever suits the image's size.
+    #[default]
+    Auto,
+    Layers,
+    Strips,
 }
 
 /// What one worker needs to run networks.
@@ -76,6 +98,10 @@ pub struct Workspace {
     images: Vec<Tensor>,
     scratch: Scratch,
     shapes: Vec<(usize, usize)>,
+    /// For each step, the rows that it has made so far, and how many it has to keep.
+    done: Vec<usize>,
+    kept: Vec<usize>,
+    pub order: Order,
     /// Set this to have `nanos` count the time of each step, over all runs.
     pub is_timed: bool,
     pub nanos: Vec<u64>,
@@ -199,57 +225,192 @@ impl Net {
     pub fn run<'a>(&self, input: &Plane, work: &'a mut Workspace) -> Result<&'a Tensor, Error> {
         check(input.data.len() == input.h * input.w, "net: the image has the wrong length")?;
         self.shapes(input.h, input.w, &mut work.shapes)?;
-        if work.images.len() < self.slots {
-            work.images.resize_with(self.slots, Tensor::default);
-        }
         if work.is_timed && work.nanos.len() != self.steps.len() {
             work.nanos = vec![0; self.steps.len()];
         }
-        for (i, step) in self.steps.iter().enumerate() {
-            let start = if work.is_timed { Some(Instant::now()) } else { None };
-            // The planner gives no step the slot of one of its inputs, so taking this one out
-            // leaves them in place.
-            let mut out = std::mem::take(&mut work.images[step.slot]);
-            let (h, w) = work.shapes[i + 1];
-            out.reshape(h, w, step.cout, step.margin);
-            self.apply(step, input, &work.images, &mut out, &mut work.scratch);
-            work.images[step.slot] = out;
-            if let Some(start) = start {
-                work.nanos[i] += start.elapsed().as_nanos() as u64;
-            }
+        let last = self.steps.len() - 1;
+        if self.wants_strips(work) {
+            self.run_strips(input, work);
+            Ok(&work.images[last])
+        } else {
+            self.run_layers(input, work);
+            Ok(&work.images[self.steps[last].slot])
         }
-        Ok(&work.images[self.steps[self.steps.len() - 1].slot])
     }
 
+    fn run_layers(&self, input: &Plane, work: &mut Workspace) {
+        if work.images.len() < self.slots {
+            work.images.resize_with(self.slots, Tensor::default);
+        }
+        for (i, step) in self.steps.iter().enumerate() {
+            let (h, w) = work.shapes[i + 1];
+            work.images[step.slot].reshape(h, w, step.cout, step.margin);
+            self.make(i, 0..h, input, work, |i| self.steps[i].slot);
+        }
+    }
+
+    fn run_strips(&self, input: &Plane, work: &mut Workspace) {
+        let count = self.steps.len();
+        if work.images.len() < count {
+            work.images.resize_with(count, Tensor::default);
+        }
+        for (i, step) in self.steps.iter().enumerate() {
+            let (h, w) = work.shapes[i + 1];
+            work.images[i].reshape_ring(h, w, step.cout, step.margin, work.kept[i]);
+        }
+        work.done.fill(0);
+        while work.done[count - 1] < work.shapes[count].0 {
+            for i in 0..count {
+                let rows = work.done[i]..self.reach(i, &work.shapes, &work.done);
+                if !rows.is_empty() {
+                    work.done[i] = rows.end;
+                    self.make(i, rows, input, work, |i| i);
+                }
+            }
+        }
+    }
+
+    /// Makes some rows of a step's result. `place` says which image holds the result of a step.
+    fn make(
+        &self,
+        i: usize,
+        rows: Range<usize>,
+        input: &Plane,
+        work: &mut Workspace,
+        place: impl Fn(usize) -> usize,
+    ) {
+        let start = if work.is_timed { Some(Instant::now()) } else { None };
+        let step = &self.steps[i];
+        // No step shares an image with its inputs, so taking this one out leaves them in place.
+        let mut out = std::mem::take(&mut work.images[place(i)]);
+        if let Layer::Stem(stem) = &step.layer {
+            stem.run(input, step.act, rows, &mut out, &mut work.scratch);
+        } else {
+            let a = &work.images[place(step.in0 - 1)];
+            let b = match step.in1 {
+                Some(value) => &work.images[place(value - 1)],
+                None => a,
+            };
+            step.apply(a, b, rows, &mut out, &mut work.scratch);
+        }
+        work.images[place(i)] = out;
+        if let Some(start) = start {
+            work.nanos[i] += start.elapsed().as_nanos() as u64;
+        }
+    }
+
+    /// How many rows step `i` can have, given how many the steps before it have.
+    fn reach(&self, i: usize, shapes: &[(usize, usize)], done: &[usize]) -> usize {
+        let step = &self.steps[i];
+        let h = shapes[i + 1].0;
+        if step.in0 == 0 {
+            return (done[i] + STRIP).min(h);
+        }
+        let is_ready =
+            |value: usize, y: usize| step.reads(y, shapes[value].0).end <= done[value - 1];
+        let mut y = done[i];
+        while y < h && is_ready(step.in0, y) && step.in1.is_none_or(|value| is_ready(value, y)) {
+            y += 1;
+        }
+        y
+    }
+
+    /// Goes through the strips without computing anything, to find how many rows of each result
+    /// have to be kept.
+    fn plan_strips(&self, work: &mut Workspace) {
+        let count = self.steps.len();
+        let (shapes, done, kept) = (&work.shapes, &mut work.done, &mut work.kept);
+        done.clear();
+        done.resize(count, 0);
+        kept.clear();
+        kept.resize(count, 1);
+        while done[count - 1] < shapes[count].0 {
+            for i in 0..count {
+                done[i] = self.reach(i, shapes, done);
+                // The network's result is kept whole.
+                let mut oldest = if i + 1 == count { 0 } else { done[i] };
+                for &reader in &self.steps[i].readers {
+                    if done[reader] < shapes[reader + 1].0 {
+                        let reads = self.steps[reader].reads(done[reader], shapes[i + 1].0);
+                        oldest = oldest.min(reads.start);
+                    }
+                }
+                kept[i] = kept[i].max(done[i] - oldest);
+            }
+        }
+    }
+
+    fn wants_strips(&self, work: &mut Workspace) -> bool {
+        if work.order == Order::Layers {
+            return false;
+        }
+        if work.order == Order::Auto {
+            let mut whole = 0;
+            for slot in 0..self.slots {
+                let sharers = (0..self.steps.len()).filter(|&i| self.steps[i].slot == slot);
+                let sizes = sharers.map(|i| self.bytes(i, work.shapes[i + 1].0, &work.shapes));
+                whole += sizes.max().unwrap_or(0);
+            }
+            if whole < SMALL {
+                return false;
+            }
+            self.plan_strips(work);
+            let sizes = work.kept.iter().enumerate().map(|(i, &h)| self.bytes(i, h, &work.shapes));
+            return 2 * sizes.sum::<usize>() < whole;
+        }
+        self.plan_strips(work);
+        true
+    }
+
+    /// The size of `h` rows of a step's result.
+    fn bytes(&self, i: usize, h: usize, shapes: &[(usize, usize)]) -> usize {
+        let step = &self.steps[i];
+        h * spread(shapes[i + 1].1 + 2 * step.margin) * blocks(step.cout) * size_of::<V>()
+    }
+}
+
+impl Step {
+    /// The rows of an input of `h` rows that row `y` of the result needs. A later row never needs
+    /// an earlier row than this one does.
+    fn reads(&self, y: usize, h: usize) -> Range<usize> {
+        let w = &self.window;
+        match self.layer {
+            Layer::Stem(_) | Layer::Conv(_) | Layer::Depthwise(_) | Layer::Pool { .. } => {
+                let end = (y * w.sh + w.kh).saturating_sub(w.top).min(h);
+                (y * w.sh).saturating_sub(w.top).min(end)..end
+            }
+            Layer::Nearest => y / w.kh..y / w.kh + 1,
+            Layer::Bilinear => {
+                let (y0, y1, _) = resample::between(y, w.kh, h);
+                y0..y1 + 1
+            }
+            Layer::GlobalMean => 0..h,
+            // The second input may be a single pixel.
+            Layer::Add | Layer::Mul | Layer::Concat => y.min(h - 1)..(y + 1).min(h),
+        }
+    }
+
+    /// Makes some rows of the result. `b` is `a` again if the layer has one input.
     fn apply(
         &self,
-        step: &Step,
-        input: &Plane,
-        images: &[Tensor],
+        a: &Tensor,
+        b: &Tensor,
+        rows: Range<usize>,
         out: &mut Tensor,
         scratch: &mut Scratch,
     ) {
-        let act = step.act;
-        if let Layer::Stem(stem) = &step.layer {
-            stem.run(input, act, out, scratch);
-            return;
-        }
-        let a = &images[self.steps[step.in0 - 1].slot];
-        let b = match step.in1 {
-            Some(value) => &images[self.steps[value - 1].slot],
-            None => a,
-        };
-        let w = &step.window;
-        match &step.layer {
+        let (w, act) = (&self.window, self.act);
+        match &self.layer {
+            // `Net::make` runs this one, since its input isn't a tensor.
             Layer::Stem(_) => {}
-            Layer::Conv(conv) => conv.run(a, act, out, scratch),
-            Layer::Depthwise(conv) => conv.run(a, act, out, scratch),
-            Layer::Add => elementwise::add(a, b, act, out),
-            Layer::Mul => elementwise::mul(a, b, act, out),
-            Layer::Concat => elementwise::concat(a, b, act, out),
-            Layer::Nearest => resample::upsample_nearest(a, w.kh, w.kw, act, out),
-            Layer::Bilinear => resample::upsample_bilinear(a, w.kh, w.kw, act, out),
-            Layer::Pool { is_max } => resample::pool(a, w, *is_max, act, out),
+            Layer::Conv(conv) => conv.run(a, act, rows, out, scratch),
+            Layer::Depthwise(conv) => conv.run(a, act, rows, out, scratch),
+            Layer::Add => elementwise::add(a, b, act, rows, out),
+            Layer::Mul => elementwise::mul(a, b, act, rows, out),
+            Layer::Concat => elementwise::concat(a, b, act, rows, out),
+            Layer::Nearest => resample::upsample_nearest(a, w.kh, w.kw, act, rows, out),
+            Layer::Bilinear => resample::upsample_bilinear(a, w.kh, w.kw, act, rows, out),
+            Layer::Pool { is_max } => resample::pool(a, w, *is_max, act, rows, out),
             Layer::GlobalMean => elementwise::global_mean(a, act, out),
         }
     }
@@ -353,6 +514,7 @@ fn step(file: &File, node: &Node, i: usize, before: &[Step]) -> Result<Step, Err
         cout,
         slot: 0,
         margin: 0,
+        readers: Vec::new(),
     })
 }
 
@@ -372,6 +534,7 @@ fn plan(steps: &mut [Step]) -> usize {
             last_use[value] = last_use[value].max(i);
             if value > 0 {
                 steps[value - 1].margin = steps[value - 1].margin.max(margin);
+                steps[value - 1].readers.push(i);
             }
         }
     }

@@ -40,7 +40,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
   weights file. `train/netra/models.py` has draft models of the planned size to start from.
 - **M3** can start with the draft models' shapes before M2's weights exist. The finder's page must
   have sides that are multiples of 16, or its upsampled maps won't match the finer ones.
-- **Speed:** run the finder in strips that stay in the second-level cache.
+- **Speed:** the finder's first layer still runs at a third of the kernels' rate (2.6 ms a page).
 
 ## Known problems
 

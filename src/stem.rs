@@ -11,6 +11,7 @@ use crate::conv::Scratch;
 use crate::gemm::ROWS;
 use crate::shape::Window;
 use crate::tensor::{LANES, Plane, Tensor, V, zero};
+use std::ops::Range;
 use std::simd::StdFloat;
 
 const PANEL: usize = 2 * LANES;
@@ -39,13 +40,20 @@ impl Stem {
         Stem { window, panels, bias: biases }
     }
 
-    pub fn run(&self, x: &Plane, act: Act, out: &mut Tensor, scratch: &mut Scratch) {
+    pub fn run(
+        &self,
+        x: &Plane,
+        act: Act,
+        rows: Range<usize>,
+        out: &mut Tensor,
+        scratch: &mut Scratch,
+    ) {
         let w = &self.window;
         let padded = w.left + x.w + w.right;
         if scratch.lines.len() < w.kh * padded {
             scratch.lines.resize(w.kh * padded, 0.0);
         }
-        for y in 0..out.h {
+        for y in rows {
             for ky in 0..w.kh {
                 let line = &mut scratch.lines[ky * padded..(ky + 1) * padded];
                 let from = y * w.sh + ky;
@@ -60,7 +68,8 @@ impl Stem {
                 let (weights, bias) = (&self.panels[panel], &self.bias[panel]);
                 let (low, high) = pair.split_at_mut(stride);
                 let low = &mut low[first..first + width];
-                let mut high = if high.is_empty() { None } else { Some(&mut high[first..first + width]) };
+                let mut high =
+                    if high.is_empty() { None } else { Some(&mut high[first..first + width]) };
                 let mut i = 0;
                 while i < width {
                     let m = (width - i).min(ROWS);

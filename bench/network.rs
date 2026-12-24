@@ -2,32 +2,37 @@
 
 //! Time of each layer of a network, on a made-up image.
 //!
-//!     bench/run.sh network MODEL HEIGHT WIDTH
+//!     bench/run.sh network MODEL HEIGHT WIDTH [layers|strips]
 
-use netra::net::{Net, Workspace};
+use netra::net::{Net, Order, Workspace};
 use netra::tensor::Plane;
 use netra::weights::File;
 use std::time::Instant;
 
-const RUNS: usize = 100;
+const RUNS: usize = 50;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.len() != 3 {
-        println!("usage: network MODEL HEIGHT WIDTH");
+    if args.len() != 3 && args.len() != 4 {
+        println!("usage: network MODEL HEIGHT WIDTH [layers|strips]");
         std::process::exit(2);
     }
     let (Ok(h), Ok(w)) = (args[1].parse::<usize>(), args[2].parse::<usize>()) else {
         println!("the height and the width have to be numbers");
         std::process::exit(2);
     };
-    if let Err(message) = bench(&args[0], h, w) {
+    let order = match args.get(3).map(|text| text.as_str()) {
+        Some("layers") => Order::Layers,
+        Some("strips") => Order::Strips,
+        _ => Order::Auto,
+    };
+    if let Err(message) = bench(&args[0], h, w, order) {
         println!("{}", message);
         std::process::exit(1);
     }
 }
 
-fn bench(path: &str, h: usize, w: usize) -> Result<(), &'static str> {
+fn bench(path: &str, h: usize, w: usize, order: Order) -> Result<(), &'static str> {
     let file = File::read(path).map_err(|e| e.0)?;
     let net = Net::new(&file).map_err(|e| e.0)?;
     let mut image = Plane::new(h, w);
@@ -35,6 +40,7 @@ fn bench(path: &str, h: usize, w: usize) -> Result<(), &'static str> {
         *pixel = (i * 31 % 97) as f32 / 97.0;
     }
     let mut work = Workspace::new();
+    work.order = order;
     net.run(&image, &mut work).map_err(|e| e.0)?;
 
     // The fastest run, layer by layer.

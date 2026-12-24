@@ -3,7 +3,7 @@
 //! Runs each fixture with the fast layers and with the plain ones, and compares both with what
 //! PyTorch returned. The hashes it prints have to be the same from both compilers.
 
-use netra::net::{Net, Workspace};
+use netra::net::{Net, Order, Workspace};
 use netra::reference;
 use netra::tensor::Plane;
 use netra::weights::File;
@@ -24,7 +24,10 @@ fn main() {
                     failures += 1;
                 }
                 let verdict = if is_good { "ok" } else { "FAILED" };
-                println!("{} {} fast {:.2e} plain {:.2e} hash {:016x}", verdict, name, fast, plain, hash);
+                println!(
+                    "{} {} fast {:.2e} plain {:.2e} hash {:016x}",
+                    verdict, name, fast, plain, hash
+                );
             }
             Err(message) => {
                 failures += 1;
@@ -51,15 +54,19 @@ fn check(path: &str, work: &mut Workspace) -> Result<(f32, f32, u64), &'static s
     let expected_dims = file.tensors[expected].dims.as_slice();
     let expected = file.values(expected);
 
+    work.order = Order::Layers;
     let out = net.run(&plane, work).map_err(|e| e.0)?;
     if expected_dims != [out.h, out.w, out.c].as_slice() {
         return Err("the fast result has the wrong shape");
     }
     let fast = out.to_vec();
-    // A second run in used memory has to give the same bits.
-    let again = net.run(&plane, work).map_err(|e| e.0)?.to_vec();
-    if hash(&again) != hash(&fast) {
-        return Err("two runs differ");
+    // Each order has to give the same bits, also in memory that another run used.
+    for order in [Order::Strips, Order::Layers, Order::Auto] {
+        work.order = order;
+        let again = net.run(&plane, work).map_err(|e| e.0)?.to_vec();
+        if hash(&again) != hash(&fast) {
+            return Err("two runs differ");
+        }
     }
     let plain = reference::run(&file, &plane).map_err(|e| e.0)?;
     if expected_dims != [plain.h, plain.w, plain.c].as_slice() {
