@@ -180,6 +180,8 @@ const BESIDE: usize = 7;
 const PAIR: usize = BESIDE + 2 * PAIR_SHARED.len() + 2 * KINDS;
 const UNIT: usize = PAIR + 16 + 4 * KINDS;
 const KIND: usize = 5 * KINDS + is::COUNT + 3;
+/// A score from which on two pieces of a table belong together. 1,024 is a factor of e.
+const NEARLY: i32 = -1024;
 /// Stands for a score that isn't there.
 pub const NOTHING: f32 = 1e9;
 /// Lines on each side whose places are compared.
@@ -225,12 +227,12 @@ impl Structure {
     }
 
     fn units(&self, page: &PageText) -> Vec<Part> {
-        let body: Vec<usize> =
-            (0..page.lines.len()).filter(|&i| page.lines[i].kind == Kind::Body).collect();
+        let sheet = Sheet::new(page);
+        let is_body = |&i: &usize| page.lines[i].kind == Kind::Body || sheet.is_title(i);
+        let body: Vec<usize> = (0..page.lines.len()).filter(is_body).collect();
         if body.is_empty() {
             return Vec::new();
         }
-        let sheet = Sheet::new(page);
         let own = sheet.features();
         let none = vec![[0i32; KINDS]; 0];
         let first = sheet.guess(&self.first, &own, &none);
@@ -252,13 +254,24 @@ impl Structure {
         while let Some(&next) = around.units.get(pieces[pieces.len() - 1].last + 1) {
             pieces.push(next);
         }
-        let mut parts = Vec::with_capacity(pieces.len());
+        let mut parts: Vec<Part> = Vec::with_capacity(pieces.len());
         for (at, piece) in pieces.iter().enumerate() {
             let look = around.look(&pieces, at, &own);
-            let scores = self.kinds.scores(&look);
-            let best = (0..KINDS).rev().max_by_key(|&kind| scores[kind]).unwrap_or(0);
-            let lines = body[piece.first..piece.last + 1].to_vec();
-            parts.push(Part { role: ROLES[best], lines, ..Part::default() });
+            let kinds = self.kinds.scores(&look);
+            let best = (0..KINDS).rev().max_by_key(|&kind| kinds[kind]).unwrap_or(0);
+            let (role, lines) = (ROLES[best], &body[piece.first..piece.last + 1]);
+            match parts.last_mut() {
+                // Two tables in a row are pieces of one if that was nearly likely before their
+                // kinds were known.
+                Some(last)
+                    if role == Role::Table
+                        && last.role == Role::Table
+                        && scores[piece.first - 1] > NEARLY =>
+                {
+                    last.lines.extend_from_slice(lines);
+                }
+                _ => parts.push(Part { role, lines: lines.to_vec(), ..Part::default() }),
+            }
         }
         parts
     }
@@ -527,6 +540,17 @@ impl<'a> Sheet<'a> {
         let pitch = if steps.is_empty() { 1.5 * height } else { middle(&steps).max(0.5 * height) };
         let pictures = find_pictures(&page.tiles, lines, &page.rules);
         Sheet { page, words, letters, totals, height, weight, pitch, up, down, beside, pictures }
+    }
+
+    /// Whether a line that stands like a running head is so large that it is a title. The names of
+    /// journals are often large, too, but have fewer words.
+    fn is_title(&self, i: usize) -> bool {
+        let line = &self.page.lines[i];
+        let letters = |word: &&str| word.chars().filter(|c| c.is_alphabetic()).count();
+        let counts: Vec<usize> = self.words[i].iter().map(letters).collect();
+        let is_long = counts.iter().filter(|&&count| count > 1).count() >= 3
+            && counts.iter().sum::<usize>() >= 12;
+        line.kind == Kind::Header && line.place.height >= 1.4 * self.height && is_long
     }
 
     fn features(&self) -> Vec<Features> {

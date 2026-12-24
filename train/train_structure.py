@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MOST_PAGES = 16  # of one document
 FOLDS = 3
 DOUBT = 1.5 * UNIT
+PAPER = 2.0  # how much a page of a paper counts, against others
 SETTINGS = {
     "bagging_freq": 1, "bagging_fraction": 0.7, "feature_fraction": 0.5, "lambda_l2": 2, "max_bin": 63, "verbose": -1, "seed": 1,
     "deterministic": True, "force_row_wise": True,
@@ -227,29 +228,33 @@ def fit(data: Path, jobs: int):
     parts = folds_of(pages)
     ys = [np.where(np.isin(np.arange(len(p["kinds"])), p["sheet"].body), p["kinds"], -1) for p in pages]
     model = ModelFile()
+    # There are far fewer papers than made documents, but they are real.
+    counts = [PAPER if p["name"].startswith("pmc-") else 1.0 for p in pages]
+    lines = [np.full(len(y), count) for y, count in zip(ys, counts)]
 
     xs = [with_neighbors(p["own"], p["sheet"].links) for p in pages]
-    scores, first = crossed(LINES, 40, xs, ys, parts, len(KINDS), jobs)
+    scores, first = crossed(LINES, 40, xs, ys, parts, len(KINDS), jobs, weights=lines)
     report("first", scores, ys, pages)
     first_guesses = [relative(s) for s in scores]
     xs = [with_neighbors(p["own"], p["sheet"].links, g) for p, g in zip(pages, first_guesses)]
-    scores, second = crossed(LARGE, 40, xs, ys, parts, len(KINDS), jobs)
+    scores, second = crossed(LARGE, 40, xs, ys, parts, len(KINDS), jobs, weights=lines)
     report("second", scores, ys, pages)
     guesses = [relative(s) for s in scores]
     xs = [pair_features(p["sheet"], p["own"], g) for p, g in zip(pages, guesses)]
     joins = [p["joins"] for p in pages]
-    scores, pairs = crossed(PAIRS, 80, xs, joins, parts, 1, jobs)
+    lines = [np.full(len(y), count) for y, count in zip(joins, counts)]
+    scores, pairs = crossed(PAIRS, 80, xs, joins, parts, 1, jobs, weights=lines)
     known = np.concatenate(joins) >= 0
     print("pairs %.4f" % ((np.concatenate(scores)[:, 0] > 0) == np.concatenate(joins))[known].mean())
     xs = [np.hstack([x, around_features(p["sheet"], g, s[:, 0])]) for p, x, g, s in zip(pages, xs, guesses, scores)]
-    scores, units = crossed(PAIRS, 60, xs, joins, parts, 1, jobs)
+    scores, units = crossed(PAIRS, 60, xs, joins, parts, 1, jobs, weights=lines)
     print("units %.4f" % ((np.concatenate(scores)[:, 0] > 0) == np.concatenate(joins))[known].mean())
     # A unit is of the kind that most of its lines are. Long ones count more, or large tables get lost.
     some = [i for i, p in enumerate(pages) if len(p["sheet"].body)]
     found = [split(pages[i]["sheet"].body, scores[i][:, 0]) for i in some]
     ys = [np.array([most_common(pages[i]["kinds"][unit]) for unit in own]) for i, own in zip(some, found)]
     xs = [unit_features(pages[i]["sheet"], pages[i]["own"], guesses[i], own) for i, own in zip(some, found)]
-    weights = [np.array([len(unit) ** 0.25 for unit in own]) for own in found]
+    weights = [np.array([counts[i] * len(unit) ** 0.25 for unit in own]) for i, own in zip(some, found)]
     scores, kinds = crossed(LINES, 40, xs, ys, parts[some], len(KINDS), jobs, weights=weights)
     known = np.concatenate(ys) >= 0
     print("kinds %.4f" % (np.concatenate(scores).argmax(1) == np.concatenate(ys))[known].mean())

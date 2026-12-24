@@ -255,6 +255,10 @@ if there are at least 10 that go up by 1 or by 5, and if 30% of the texts after 
 small letter, which those of numbered lists don't. Of 420 documents this changed 13, all of them
 bills or committee prints. `lines` in JSON and the plain formats keep the numbers.
 
+A title at the top of a page often looks like a running head to the rule above, above all on slides. If
+it is 1.4 times as large as most text and has three words, it takes part in the steps below. Should it
+stand on three pages or more, all but the first one are left out of the document.
+
 `src/structure.rs` says what each line is, and which lines belong together. It uses decision trees,
 which add up integers, so any build gives the same result. They take about 3 ms a page.
 
@@ -264,7 +268,7 @@ which add up integers, so any build gives the same result. They take about 3 ms 
 | Describe | 67 numbers for each line, such as its size and weight against the rest of the page, the room around it, its indent, bullets, numbers and digits, the columns that it shares with its neighbors, and dark tiles above and below, where pictures are |
 | Kinds | The first trees score nine kinds for each line. The second trees see these scores for the line and its neighbors, too |
 | Units | Another group of trees says for each two lines that follow each other whether they are in one paragraph, item, heading or table. The next group decides that again, and sees the whole units that end and start between the two lines |
-| Kinds again | The last trees say what each unit is, from the scores of all its lines, its first line, its size and the units around it |
+| Kinds again | The last trees say what each unit is, from the scores of all its lines, its first line, its size and the units around it. Two tables in a row become one if the step before nearly joined them |
 | Tables | Trees say for each gap between two words whether a column ends in it, and the fewest cuts that part all of these gaps are the columns. Others say whether a line of text starts a new row, and look twice, so that they see what was said of the lines around it. The last ones say how many rows at the top are heads |
 | Wide cells | Where the table has lines, `src/spans.rs` follows them: an upright line that is missing in one row joins two columns there, a level line under some columns belongs to the title above them, and one that leaves out a column lets that cell go on in the next row. Without lines, a title in the head reaches over the free columns beside it if it stands in the middle of them all |
 | Pictures | `src/pictures.rs` takes the dark tiles that no text covers, puts those near each other together, and adds parts that lie close by with hardly any text between them, such as the panels of a figure. A frame around text, or a colored field below it, is no picture. Labels inside belong to the picture |
@@ -272,11 +276,13 @@ which add up integers, so any build gives the same result. They take about 3 ms 
 
 `train/train_structure.py` trains the trees on PDFs that say themselves what their parts are: papers
 from PubMed Central, which come with their text in XML, tagged PDFs, and documents in many layouts
-that `train/make_documents.py` prints with the papers' text. All of it takes about an hour on 4 cores:
+that `train/make_documents.py` prints with the papers' text. The documents from number 2,000 on mostly
+have tables as governments print them, with dots between labels and numbers. Since most documents are
+made, a page of a real paper counts twice. All of it takes about an hour and a half on 4 cores:
 
 ```bash
 python train/fetch_fonts.py && python train/fetch_text.py && python train/fetch_pdfs.py
-python train/make_documents.py ../netra-data 2000     # needs Node.js with Playwright and Chromium
+python train/make_documents.py ../netra-data 2800     # needs Node.js with Playwright and Chromium
 for step in look label fit test; do python train/train_structure.py $step ../netra-data; done
 python tests/make_structure.py                        # the new trees need a new test file
 ```
@@ -285,7 +291,9 @@ python tests/make_structure.py                        # the new trees need a new
 steps, and `tests/structure.rs` compares them with the engine's.
 
 If a PDF has its own text, the page source sends that and the page's picture. The engine finds the
-lines in the picture as always, but doesn't read them. It puts the PDF's words in their places.
+lines in the picture as always, but doesn't read them. It puts the PDF's words in their places. PDFium
+gives 10⁶ as 106, so `page-source/text_layer.py` looks for small digits that stand higher or lower than
+the character before them.
 
 ## Quality of a page
 

@@ -12,7 +12,7 @@ use netra::look::Style;
 use netra::margin::without_line_numbers;
 use netra::order::Box;
 use netra::page::{GreyPage, Kind, Line, PageText, Word};
-use netra::{html, markdown, word};
+use netra::{excel, html, markdown, word};
 
 /// A line of a page at 200 dpi. Words in capitals after a "!" are bold, and those after "/" italic.
 fn line(text: &str, x: i32, y: i32, height: i32) -> Line {
@@ -94,7 +94,7 @@ fn document() -> Document {
             cell(0, 1, 2, 3, (0, 2)),
             cell(1, 0, 1, 4, (0, 1)),
             cell(1, 2, 1, 4, (1, 2)),
-            cell(2, 1, 1, 5, (0, 1)),
+            cell(2, 1, 1, 5, (0, 3)),
         ],
     };
     let mut document = Document { size: [595.0, 842.0], ..Document::default() };
@@ -140,8 +140,8 @@ fn document() -> Document {
                 Role::Table,
                 vec![
                     line("Both sides", 300, 400, 30),
-                    line("Left Right", 100, 440, 30),
-                    line("Middle", 300, 480, 30),
+                    line("Left...... Right", 100, 440, 30),
+                    line("Middle Co. ........", 300, 480, 30),
                 ],
                 Some(wide),
             ),
@@ -185,7 +185,7 @@ Figure 1. A drum
 <table>
 <tr><td></td><th colspan=;2;>Both sides</th></tr>
 <tr><td>Left</td><td></td><td>Right</td></tr>
-<tr><td></td><td>Middle</td><td></td></tr>
+<tr><td></td><td>Middle Co.</td><td></td></tr>
 </table>
 
 - Pumps .... 12
@@ -216,6 +216,82 @@ fn numbered(texts: &[&str]) -> PageText {
         }
     }
     page
+}
+
+/// Numbers in print, with their value and Excel's format for them. Without these they stay text.
+const NUMBERS: [(&str, &str, &str); 16] = [
+    ("2015", "2015", "0"),
+    ("−1,234.50", "-1234.5", "#,##0.00"),
+    ("$ 12,050,000", "12050000", "\"$\"#,##0"),
+    ("-€0.5", "-0.5", "\"€\"0.0"),
+    (".05", "0.05", ".00"),
+    ("0.00", "0", "0.00"),
+    ("12.5%", "0.125", "0.0%"),
+    ("5 %", "0.05", "0%"),
+    ("100%", "1", "0%"),
+    ("007", "", ""),
+    ("1,23", "", ""),
+    ("1.2.3", "", ""),
+    ("(3)", "", ""),
+    ("5.", "", ""),
+    ("-", "", ""),
+    ("1234567890123456", "", ""),
+];
+
+fn check_numbers() {
+    for (text, value, format) in NUMBERS {
+        let (own_value, own_format) = excel::number(text).unwrap_or_default();
+        assert!(own_value == value && own_format == format, "{}: {}", text, own_value);
+    }
+}
+
+/// A title at the top of three pages is a running head.
+fn check_running_titles() {
+    let mut document = Document::default();
+    for (i, title) in ["One day at sea", "On sea and land", "ON SEA AND LAND 7", "On sea, and land"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut head = line(title, 100, 100, 60);
+        head.kind = Kind::Header;
+        let text = line("Some text.", 100, 300, 30);
+        let parts = vec![(Role::Heading, vec![head], None), (Role::Text, vec![text], None)];
+        document.add(page(i, parts));
+    }
+    assert!(document.blocks.len() == 8);
+    document.finish();
+    let titles = document.blocks.iter().filter(|block| block.role == Role::Heading);
+    let titles: Vec<&str> = titles.map(|block| block.runs[0].text.as_str()).collect();
+    assert!(titles == ["One day at sea", "On sea and land"], "{} titles are left", titles.len());
+}
+
+/// The dots between labels and numbers may look like a column of their own.
+fn check_dotted_columns() {
+    let lines = vec![
+        line("Fiscal Year Number", 100, 100, 30),
+        line("2015 ........ 307", 100, 140, 30),
+        line("2021 ........ 689", 100, 180, 30),
+        line("Total 996", 100, 220, 30),
+    ];
+    let cells = vec![
+        cell(0, 0, 1, 0, (0, 1)),
+        cell(0, 1, 1, 0, (1, 2)),
+        cell(0, 2, 1, 0, (2, 3)),
+        cell(1, 0, 1, 1, (0, 1)),
+        cell(1, 1, 1, 1, (1, 2)),
+        cell(1, 2, 1, 1, (2, 3)),
+        cell(2, 0, 2, 2, (0, 2)),
+        cell(2, 2, 1, 2, (2, 3)),
+        cell(3, 0, 1, 3, (0, 1)),
+        cell(3, 2, 1, 3, (1, 2)),
+    ];
+    let grid = Grid { rows: 4, columns: 3, cells };
+    let mut document = Document { size: [595.0, 842.0], ..Document::default() };
+    document.add(page(0, vec![(Role::Table, lines, Some(grid))]));
+    document.finish();
+    let expected =
+        "| Fiscal Year | Number |\n| --- | --- |\n| 2015 | 307 |\n| 2021 | 689 |\n| Total | 996 |";
+    assert_eq!(markdown::write(&document).trim(), expected);
 }
 
 fn check_line_numbers() {
@@ -253,6 +329,9 @@ fn check_line_numbers() {
 
 fn main() {
     check_line_numbers();
+    check_dotted_columns();
+    check_running_titles();
+    check_numbers();
     let document = document();
     let text = markdown::write(&document);
     let expected = MARKDOWN.replace(';', "\"");
@@ -281,6 +360,8 @@ fn main() {
         std::fs::write(format!("{}/sample.md", folder), &text).expect("the Markdown file");
         std::fs::write(format!("{}/sample.html", folder), &page).expect("the HTML file");
         std::fs::write(format!("{}/sample.docx", folder), &file).expect("the Word file");
+        let tables = excel::write(&document).expect("an Excel file");
+        std::fs::write(format!("{}/sample.xlsx", folder), &tables).expect("the Excel file");
     }
-    println!("{} blocks as Markdown, HTML and Word", document.blocks.len());
+    println!("{} blocks as Markdown, HTML, Word and Excel", document.blocks.len());
 }

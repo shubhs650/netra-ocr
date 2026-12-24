@@ -105,7 +105,7 @@ def check(pdf: Path, folder: Path, *options):
     roles = [block["role"] for block in pages[0]["blocks"]]
     assert roles == ["text", "picture", "text"], roles
 
-    ocr(pdf, "--format", "word", "--output", folder / "new.docx", *options)
+    ocr(pdf, "--output", folder / "new.docx", *options)  # the name tells the format
     with zipfile.ZipFile(folder / "new.docx") as file:
         assert file.testzip() is None
         assert [file.read(f"word/media/picture{i + 1}.jpg") for i in range(len(PAGES))] == files

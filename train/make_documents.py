@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Prints documents of many layouts, whose tags say exactly what each word is: DATA/pdfs/made-*.pdf.
 
-    python train/make_documents.py DATA COUNT [--jobs N]
+    python train/make_documents.py DATA COUNT [--first N] [--jobs N]
 
 Their contents come from the papers in DATA/xml, in pieces and in another order, and from the
 technical tables, forms and contents pages that this program makes up. Chromium prints them with
@@ -11,7 +11,9 @@ hold only boxes, and their marks.
 
 Real papers and reports have few of the layouts that people scan: three narrow columns, headings that
 are only bold or in capitals, tables without lines or with cells of many lines, letters, forms, and
-laws with numbered paragraphs in each other.
+laws with numbered paragraphs in each other. From the 2,000th on, most documents have their tables in
+the style of official notices and of accounts: dots lead from a label to its numbers, and the only
+lines stand between the columns.
 """
 
 import argparse
@@ -43,6 +45,7 @@ const {chromium} = require('playwright');
       try {
         await page.goto('file://' + job.html, {timeout: 20000});
         await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(() => window.lead && window.lead());
         await page.pdf({path: job.pdf, tagged: true, preferCSSPageSize: true, pageRanges: job.pages,
           displayHeaderFooter: true, headerTemplate: job.header, footerTemplate: job.footer});
       } catch (error) { console.error(job.html, String(error).slice(0, 200)); }
@@ -52,6 +55,38 @@ const {chromium} = require('playwright');
   await browser.close();
 })();
 """
+# Fills what is left of a cell's last line with dots, without making the cell higher or wider.
+LEAD = """
+for (const table of document.querySelectorAll('table')) {
+  const rows = [...table.rows], most = Math.max(...rows.map((row) => row.cells.length));
+  const row = rows.find((row) => row.cells.length === most && [...row.cells].every((cell) => cell.colSpan === 1));
+  if (!row) continue;
+  const columns = document.createElement('colgroup'), wide = table.getBoundingClientRect().width;
+  for (const cell of row.cells) columns.append(Object.assign(document.createElement('col'), {width: cell.getBoundingClientRect().width}));
+  table.prepend(columns);
+  table.style.tableLayout = 'fixed';
+  table.style.width = wide + 'px';
+}
+for (const cell of document.querySelectorAll('.lead')) {
+  const dots = document.createElement('span');
+  cell.append(' ', dots);
+  const high = cell.scrollHeight, one = DOT;
+  let low = 0, most = 400;
+  while (low < most) {
+    const count = (low + most + 1) >> 1;
+    dots.textContent = one.repeat(count);
+    if (cell.scrollHeight > high || cell.scrollWidth > cell.clientWidth) most = count - 1; else low = count;
+  }
+  dots.textContent = low > 2 ? one.repeat(low - 1) : '';
+}
+"""
+ACCOUNTS = (
+    "Cash and cash equivalents|Accounts receivable|Inventories|Prepaid expenses|Property, plant and equipment|Goodwill|Intangible assets|Other assets|"
+    "Accounts payable|Accrued liabilities|Deferred revenue|Long-term debt|Common stock|Retained earnings|Revenue|Cost of sales|Research and development|"
+    "Selling, general and administrative|Interest expense|Income taxes|Depreciation|Salaries and wages|Travel|Rent|Supplies|Contract services|Grants|"
+    "Training|Insurance|Utilities|Maintenance and repairs|Postage and printing"
+).split("|")
+FIRST_OFFICIAL = 2000
 KEPT = {"bold": "b", "italic": "i", "sup": "sup", "sub": "sub"}
 LEFT_OUT = {"xref-group", "graphic", "inline-graphic", "tex-math", "object-id", "label", "fn", "media", "supplementary-material"}
 
@@ -165,6 +200,7 @@ class Maker:
         self.kind = "law" if seed % 8 == 7 else self.pick(paper=30, notice=22, report=28, legal=8, letter=12)
         columns = {"paper": (2, 6, 2), "notice": (0, 3, 7), "report": (8, 2, 0), "legal": (8, 2, 0), "letter": (1, 0, 0), "law": (8, 1, 1)}[self.kind]
         self.columns = self.r.choices((1, 2, 3), columns)[0]
+        self.is_official = seed >= FIRST_OFFICIAL and self.kind != "law" and self.chance(0.8)
 
     def pick(self, **weights) -> str:
         return self.r.choices(list(weights), list(weights.values()))[0]
@@ -187,6 +223,8 @@ class Maker:
             width, height = height, width
         sides, ends = r.uniform(11, 30) * width / 210, r.uniform(13, 28)
         out.append(f"@page {{size: {width}mm {height}mm; margin: {ends + 3:.1f}mm {sides:.1f}mm {ends + r.uniform(0, 8):.1f}mm}}")
+        if self.is_official:
+            out.append(f".main {{width: {width - 2 * sides:.1f}mm}}")  # so that the dots are measured as they get printed
         most = {1: (8.5, 12.5), 2: (7.5, 10.5), 3: (7, 9.5)}[self.columns]
         self.size = r.uniform(*most) * (0.85 if width < 200 else 1)
         serif = self.family(["Serif"] if self.chance(0.55) else ["Sans Serif"])
@@ -265,7 +303,7 @@ class Maker:
     def tables(self, other: str) -> list[str]:
         r = self.r
         line = f"{r.uniform(0.3, 1.1):.1f}pt solid {r.choice(('#000', '#333', '#888', '#bbb'))}"
-        rules = self.pick(grid=30, across=20, ends=25, none=15, stripes=10)
+        rules = "official" if self.is_official else self.pick(grid=30, across=20, ends=25, none=15, stripes=10)
         out = [
             f"table {{border-collapse: collapse; font-size: {r.uniform(0.78, 1):.2f}em; line-height: {r.uniform(1.05, 1.35):.2f}; margin: 0.5em {r.choice(('0', 'auto'))}; hyphens: manual; "
             f"font-family: {r.choice(('inherit', 'inherit', other))}}}",
@@ -281,6 +319,14 @@ class Maker:
             out.append(f"table {{border-top: {line}; border-bottom: {line}}} thead {{border-bottom: {line}}}")
         elif rules == "stripes":
             out.append("tbody tr:nth-child(even) {background: #eee}")
+        elif rules == "official":
+            between = f"th + th, td + td, td + th {{border-left: {line}}}" if self.chance(0.65) else ""
+            out.append(f"table {{border-top: {line}; border-bottom: {line}; width: 100%}} thead {{border-bottom: {line}}} {between}")
+            out.append(f"th {{font-weight: {r.choice((400, 400, 700))}; text-align: center; vertical-align: middle; background: none; color: inherit}} .num {{text-align: right}}")
+            out.append(f".total {{border-top: {line}}} .deep {{padding-left: {r.uniform(1, 2.6):.1f}em}}")
+            self.dot = r.choice((".", ".", ".", " ."))
+            self.leads = self.pick(first=60, texts=30, all=10)
+            self.official_caption = r.choice(("text-align: center; font-variant: small-caps", "text-align: center; text-transform: uppercase", "text-align: center", ""))
         self.caption_first = self.chance(0.75)
         return out
 
@@ -327,6 +373,9 @@ class Maker:
         word = {"table": ("Table", "Table", "TABLE"), "figure": ("Figure", "Fig.", "FIGURE", "Fig")}[what]
         label = f"{self.r.choice(word)} {self.numbers[what]}{self.r.choice(('.', ':', '', ' |', ' –'))}"
         label = f"<b>{label}</b>" if self.chance(0.6) else label
+        if self.is_official and what == "table":
+            label = f"{'TABLE' if self.chance(0.6) else 'Table'} {self.numbers[what]}{self.r.choice(('—', '—', '. ', ': '))}"
+            return f'<p class="caption" lang="x-caption" style="{self.official_caption}">{label}{text.title() if "<" not in text and "&" not in text else text}</p>'
         return f'<p class="caption" lang="x-caption">{label} {text}</p>'
 
     def table(self, title: str, rows, notes=()) -> str:
@@ -341,6 +390,8 @@ class Maker:
                     numbers[c].append(sum(x.isdigit() for x in text) * 2 > len(text))
         numeric = {c for c, own in numbers.items() if sum(own) * 2 > len(own)} if self.chance(0.7) else set()
         heads_too = self.chance(0.7)
+        if self.is_official:
+            numeric, heads_too = {c for c, own in numbers.items() if c and sum(own) * 2 > len(own)}, False
         for own, row in zip(columns, rows):
             is_head = bool(row) and all(c[3] for c in row)
             if in_head and not is_head:
@@ -350,6 +401,8 @@ class Maker:
             for c, (text, down, across, head) in zip(own, row):
                 tag = "th" if head else "td"
                 way = ' class="num"' if c in numeric and across == 1 and (heads_too or not head) else ""
+                if self.is_official and not is_head and across == 1 and c < width - 1 and self.is_led(c, text, c in numeric):
+                    text = f'<div class="lead">{text}</div>'
                 cells += f"<{tag}{way}" + (f" rowspan={down}" if down > 1 else "") + (f" colspan={across}" if across > 1 else "") + f">{text}</{tag}>"
             body += f"<tr>{cells}</tr>"
         out = f'<table class="{full}">{body}{"" if in_head else "</tbody>"}</table>'
@@ -360,6 +413,43 @@ class Maker:
         if self.columns > 1 and (needs_room or self.chance(0.1)):
             return f'<div class="wide">{out}</div>'
         return f'<div style="break-inside: {r.choice(("avoid", "auto"))}">{out}</div>'
+
+    def is_led(self, column: int, text: str, is_number: bool) -> bool:
+        """Whether dots fill the rest of a cell."""
+        if not text:
+            return self.leads != "first"
+        return column == 0 or not is_number and self.leads != "first" or self.leads == "all"
+
+    def official_table(self) -> str:
+        """Numbers by years or items, accounts with sums, or a table of labels and texts."""
+        r, t, esc = self.r, self.text, html.escape
+        way = self.pick(years=30, items=30, accounts=25, texts=15)
+        count, columns = r.randint(3, 16), r.randint(1, 3 if self.columns > 1 else 5)
+        size, sign = 10 ** r.randint(1, 7), r.choice(("$", "$", "", "€", ""))
+        number = lambda k: f"{sign if k == 0 else ''}{r.uniform(0.05, 1) * size:,.{0 if size > 999 else r.choice((0, 1, 2))}f}" if self.chance(0.95) else ""  # noqa: E731
+        first = r.randint(1960, 2030)
+        labels = {
+            "years": lambda i: str(first + i),
+            "items": lambda i: esc(t.prose(r.randint(5, 45))),
+            "accounts": lambda i: esc(r.choice(ACCOUNTS)),
+            "texts": lambda i: (f"{i // 3 + 1}{'abc'[i % 3]}. " if self.leads != "first" else "") + esc(t.prose(r.randint(8, 40))),
+        }[way]
+        head = [esc({"years": r.choice(("Year", "Fiscal year", "Calendar year")), "accounts": ""}.get(way, t.short()[:24]))]
+        rows = []
+        if way == "texts":
+            head += [esc(t.short()[:18]), r.choice(("Source", "Remarks", "Description"))]
+            rows = [[labels(i), number(0), esc(t.prose(r.randint(20, 160)))] for i in range(count)]
+        else:
+            of_years = way == "accounts" and self.chance(0.7)
+            head += [str(first + k) if of_years else esc(t.prose(r.randint(6, 24))) for k in range(columns)]
+            rows = [[labels(i)] + [number(i) for _ in range(columns)] for i in range(count)]
+        cells = [[(c, 1, 1, True) for c in head]] if self.chance(0.93) else []
+        cells += [[(c, 1, 1, False) for c in row] for row in rows]
+        if way != "texts" and self.chance(0.6):
+            for name in r.sample(("Total", "Average", "Annualized", "Net total"), r.choice((1, 1, 2))):
+                cells.append([(f'<span class="deep">{name}</span>', 1, 1, False)] + [(f'<span class="total">{number(0)}</span>', 1, 1, False) for _ in range(columns)])
+        notes = [esc(t.prose(r.randint(30, 220))) for _ in range(r.choice((0, 0, 1, 2)))]
+        return self.table(esc(t.prose(r.randint(20, 70))) if self.chance(0.85) else "", cells, notes)
 
     def figure(self, title: str) -> str:
         """A chart with labels, or a grey picture."""
@@ -489,6 +579,9 @@ class Maker:
             if self.chance(0.05 if self.kind != "report" else 0.09):
                 out.append(self.made_table())
                 words += 60
+            if self.is_official and self.chance(0.16):
+                out.append(self.official_table())
+                words += 60
             if self.chance(0.03):
                 inner = self.paragraph(self.text.paragraph()[:500])
                 out.append(f'<div class="box">{self.heading(4, self.text.short()) if self.chance(0.5) else ""}{inner}</div>')
@@ -550,7 +643,8 @@ class Maker:
         style = self.style()
         body = self.law() if self.kind == "law" else self.body()
         body = (self.front() if self.chance(0.7) else "") + (self.contents() if self.chance(0.12) else "") + body
-        return f'<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Made</title><style>{style}</style><body><div class="main">{body}</div></body></html>'
+        script = f"<script>window.lead = () => {{const DOT = '{self.dot}';{LEAD}}}</script>" if self.is_official else ""
+        return f'<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Made</title><style>{style}</style><body><div class="main">{body}</div>{script}</body></html>'
 
     def edges(self) -> tuple[str, str]:
         """What stands above and below each page."""
@@ -580,6 +674,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("data", type=Path)
     p.add_argument("count", type=int)
+    p.add_argument("--first", type=int, default=0, help="the number of the first document")
     p.add_argument("--jobs", type=int, default=3)
     a = p.parse_args()
     rows = [row.split("\t") for row in (SOURCES / "pdfs_2026.tsv").read_text().splitlines()[1:]]
@@ -590,7 +685,7 @@ def main():
     known: dict[str, list] = {}
     with tempfile.TemporaryDirectory() as folder:
         jobs = []
-        for n in range(a.count):
+        for n in range(a.first, a.count):
             paper = papers[n * 7919 % len(papers)]
             out = a.data / "pdfs" / f"made-{paper}-{n}.pdf"
             if out.exists():

@@ -19,6 +19,7 @@ pub mod deflate;
 pub mod document;
 pub mod dwconv;
 pub mod elementwise;
+pub mod excel;
 pub mod forest;
 pub mod gemm;
 pub mod heads;

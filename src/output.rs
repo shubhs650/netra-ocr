@@ -10,7 +10,7 @@ use crate::page::{Bounds, GreyPage, Kind, Line, PageText, join};
 use crate::pictures::{add_pictures, bounds};
 use crate::quality::quality;
 use crate::structure::Structure;
-use crate::{html, markdown, word};
+use crate::{excel, html, markdown, word};
 
 /// What becomes of the pages.
 pub enum Output {
@@ -27,6 +27,8 @@ pub enum DocumentFormat {
     Markdown,
     Html,
     Word,
+    /// Only the tables.
+    Excel,
 }
 
 impl DocumentFormat {
@@ -35,6 +37,7 @@ impl DocumentFormat {
             "markdown" | "md" => Some(DocumentFormat::Markdown),
             "html" => Some(DocumentFormat::Html),
             "word" | "docx" => Some(DocumentFormat::Word),
+            "excel" | "xlsx" => Some(DocumentFormat::Excel),
             _ => None,
         }
     }
@@ -82,8 +85,8 @@ impl Output {
                 let size = [page.width as f32 * points, page.height as f32 * points];
                 let page = page.bare();
                 let mut parts = structure.parts(page);
-                // Markdown has no place for the files.
-                if *format != DocumentFormat::Markdown {
+                // The others have no place for the files.
+                if matches!(format, DocumentFormat::Html | DocumentFormat::Word) {
                     add_pictures(page, &mut parts);
                 }
                 let blocks = blocks(finished.page, page, finished.dpi, &parts, image);
@@ -130,6 +133,7 @@ impl Output {
                     DocumentFormat::Html => out.extend(html::write(document).into_bytes()),
                     // Only a file of over 4 GB fails.
                     DocumentFormat::Word => out.extend(word::write(document).unwrap_or_default()),
+                    DocumentFormat::Excel => out.extend(excel::write(document).unwrap_or_default()),
                 }
             }
             Output::Pdf(overlay) => overlay.end(&mut progress.update, out),

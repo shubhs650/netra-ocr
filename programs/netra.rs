@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 const USAGE: &str = "usage: netra [--models FOLDER] [--cores N] [--stats] \
-     [--format text|body|json|hocr|markdown|html|word]\n       \
+     [--format text|body|json|hocr|markdown|html|word|excel]\n       \
      netra --format pdf --original FILE [--replace-text] ..\n       \
      netra --report FILE [--name NAME] ..\n       \
      netra --list FILE ..";

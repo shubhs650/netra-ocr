@@ -2,6 +2,8 @@
 
 `ocr FILE.pdf` writes to standard output, page by page, as soon as a page and all before it are done.
 With `--output FILE` it writes a file, which appears once it is complete and may be the PDF itself.
+Without `--format`, the end of the file's name tells the format: `.docx`, `.xlsx`, `.html`, `.md`, `.json`,
+`.hocr` or `.pdf`. With any other name it is text.
 Messages go to standard error. All text is UTF-8. `ocr --help` explains the options.
 
 | `--format` | Contents |
@@ -11,6 +13,7 @@ Messages go to standard error. All text is UTF-8. `ocr --help` explains the opti
 | `markdown` | Headings, paragraphs, lists, captions, notes and tables, without running heads, footers and page numbers. Paragraphs go on over the ends of pages |
 | `html` | The same as a web page in one file |
 | `word` | The same as a Word document (`.docx`), with Word's own heading styles, lists and tables |
+| `excel` | All tables as an Excel file (`.xlsx`), each on a sheet of its own |
 | `json` | The place, confidence and kind of each line, and the place and confidence of each word. Also headings, tables and so on as `blocks` |
 | `hocr` | The same as [hOCR](https://kba.github.io/hocr-spec/1.2/), which many tools for scanned books read |
 | `pdf` | The same PDF, in which you can search, and select and copy the text |
@@ -62,7 +65,7 @@ Each page also has `blocks`, in reading order, which say what its lines are:
 
 ## Markdown, HTML and Word
 
-`ocr report.pdf --format word --output report.docx` finds out what each line is from its place, its
+`ocr report.pdf --output report.docx` finds out what each line is from its place, its
 size, how bold it is and what it says, and joins lines that belong together. If the PDF has its own
 text, the letters come from there and only the structure from the page's picture. With `--ocr-all`
 everything comes from the picture.
@@ -75,6 +78,16 @@ everything comes from the picture.
 - A paragraph or a table is sometimes split in two, or a heading taken for text, so look over what
   matters.
 
+## Excel
+
+`ocr report.pdf --output tables.xlsx` finds the tables in the same way, and leaves out all other text.
+The first sheet lists them with their pages and titles, and each has a sheet of its own.
+
+- Numbers are numbers, which Excel can add up, and look as printed, with their commas, decimals, `$` or
+  `%`. What may be something else stays text: `007`, `(3)`, `12.3*` or numbers of over 15 digits.
+- Cells over several rows or columns are merged, and the rows that name the columns stay in view.
+- A table that goes on over several pages has a sheet for each page.
+
 ## hOCR
 
 Pages are `ocr_page`, blocks `ocr_par`, and words `ocrx_word` with `x_wconf` from 0 to 100. Lines are
@@ -82,7 +95,7 @@ Pages are `ocr_page`, blocks `ocr_par`, and words `ocrx_word` with `x_wconf` fro
 
 ## Searchable PDF
 
-`ocr scan.pdf --format pdf --output searchable.pdf` adds the text of each page, invisible and in its
+`ocr scan.pdf --output searchable.pdf` adds the text of each page, invisible and in its
 place. The file itself stays as it is, byte by byte, and the text comes after its end, so nothing
 looks different and no image loses quality. A page of text adds about 5 KB.
 

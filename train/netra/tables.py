@@ -221,6 +221,9 @@ def pieces_of(band: Band, border_after: list[bool], cuts: list[float]) -> list[P
         end = sum(cut < x1 - slack for cut in cuts)
         if pieces:  # Never in a column that is taken.
             column = max(column, pieces[-1].column + pieces[-1].columns)
+        if column > len(cuts):  # No column is left, as where words overlap or are as thin as a dot.
+            pieces[-1].last, first = w, w + 1
+            continue
         pieces.append(Piece(first, w, column, max(end - column + 1, 1)))
         first = w + 1
     return pieces
