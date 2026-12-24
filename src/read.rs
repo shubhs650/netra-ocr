@@ -419,9 +419,11 @@ fn read_line(
     let Ok(scores) = scores else { return Reading::default() };
     let decoder = &mut work.decoder;
     decoder.decode(scores, &models.charset);
-    let certainty = decoder.chars.iter().map(|char| char.confidence).sum();
+    let certainty: f32 = decoder.chars.iter().map(|char| char.confidence).sum();
     let count = decoder.chars.len();
-    if let Some(language) = &models.language {
+    // What is no text stays out anyway.
+    let is_text = certainty >= LEAST_CERTAIN * count as f32;
+    if let Some(language) = models.language.as_ref().filter(|_| is_text) {
         decoder.improve(scores, &models.charset, &models.classes, language);
     }
     decoder.split_words(&work.plane);

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .language import Language, align, best_text, whole_scores
+from .language import Language, best_text, find_steps, whole_scores
 from .page import FINDER_DPI, FINDER_LIMIT, Frame, Line, Page
 
 # ---------------------------------------------------------------------------------------------
@@ -370,16 +370,14 @@ def improve(
     if all(char.confidence >= DOUBTFUL for char in chars):
         return chars
     whole = whole_scores(scores)
-    classes = best_text(whole, charset, language)
-    if [charset[c - 1] for c in classes] == [char.char for char in chars]:
+    text = best_text(whole, charset, language)
+    if [charset[c - 1] for c in text.classes()] == [char.char for char in chars]:
         return chars
     improved = []
-    for c, (first, last) in zip(classes, align(whole, classes)):
-        some = scores[first : last + 1]
-        shares = np.exp(np.maximum(some - some.max(1, keepdims=True), -40.0))
-        confidence = float((shares[:, c] / shares.sum(1)).max())
-        x0, x1 = first * step_width, (last + 1) * step_width
-        improved.append(Char(charset[c - 1], confidence, x0, x1))
+    for c, t in zip(text.classes(), find_steps(whole, text)):
+        shares = np.exp(np.maximum(scores[t] - scores[t].max(), -40.0))
+        confidence = float(shares[c] / shares.sum())
+        improved.append(Char(charset[c - 1], confidence, t * step_width, (t + 1) * step_width))
     return improved
 
 
@@ -762,7 +760,8 @@ class Models:
         scores = scores.T.reshape(-1, classes)
         chars = decode(scores, self.charset, width)
         certainty, count = sum(char.confidence for char in chars), len(chars)
-        if self.language:
+        # What is no text stays out anyway.
+        if self.language and certainty >= LEAST_CERTAIN * count:
             chars = improve(chars, scores, self.charset, width, self.language)
         return Reading(chars, crop, certainty, count)
 
