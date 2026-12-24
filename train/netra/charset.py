@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The characters that the reader knows. Class 0 is CTC's blank, and class i is CHARSET[i - 1]."""
 
+import re
+
 CHARSET = (
     "".join(chr(c) for c in range(32, 127))
     + "‘’“”„–—…•·′″†‡§¶©®™«»£€¥¢"
@@ -40,9 +42,16 @@ def to_charset(text: str) -> str:
     return "".join(SAME.get(c, c) for c in text)
 
 
+def short_leaders(text: str) -> str:
+    """Rows of dots, as in a table of contents, with four dots each. That is how the reader gives
+    them: in print, such dots are closer than CTC can tell apart, and their number says nothing."""
+    return re.sub(r"([.·])\1{4,}", r"\1\1\1\1", text)
+
+
 def plain(text: str) -> str:
-    """The text as it is scored: one form for quotes, dashes, raised digits and spaces."""
-    return " ".join(to_charset(text).translate(_PLAIN).split())
+    """The text as it is scored: one form for quotes, dashes, raised digits, rows of dots and spaces."""
+    text = to_charset(text).translate(_PLAIN)
+    return " ".join(re.sub(r"\.(?:\s?\.){3,}", "....", text).split())
 
 
 assert len(set(CHARSET)) == len(CHARSET)

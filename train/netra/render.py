@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .charset import CLASS
+from .charset import CLASS, short_leaders
 from .damage import damage, random_level
 from .fastpage import FastPage
 from .fonts import CATEGORIES, Font, Fonts
@@ -323,8 +323,9 @@ def likeness(ink, grey, box) -> float:
 
 def fewest_columns(text: str) -> int:
     """CTC needs a column for each character, and a blank between two that are the same."""
+    text = short_leaders(text)
     return len(text) + sum(a == b for a, b in zip(text, text[1:]))
 
 
 def encode(text: str) -> list[int]:
-    return [CLASS[c] for c in text]
+    return [CLASS[c] for c in short_leaders(text)]

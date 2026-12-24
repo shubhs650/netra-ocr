@@ -23,7 +23,7 @@ from .textgen import LOWERED, RAISED
 
 GAP = 1.5  # box heights between letters that end a line, as in docs/PIPELINE.md
 QUOTES = {"‘‘": "“", "’’": "”", "``": "“", "''": "”"}  # some fonts have no double ones
-D, X, P = "bdfhkl", "xzvw", "gpqy"
+D, X, P = "bdfhkl", "acemnorsuvwxz", "gpqy"
 
 
 @dataclass
