@@ -111,7 +111,7 @@ Phase 0 leaves out tables, formulas, handwriting and photos of pages. Text insid
 
 ## Compute core
 
-AVX2 comes first, because AVX-512 added only about 30% in a trial kernel. The trial was a hand-written C int8 matrix kernel, run twice on a 2-core cloud Xeon at 2.1 GHz with all data in the first-level cache. It sets a ceiling; it is not a page speed. A float kernel in plain Rattle, with no proofs, reached 39 to 41 on one core and 71 to 83 on two.
+AVX2 comes first, because AVX-512 added only about 30% in a trial kernel. The trial was a hand-written C int8 matrix kernel, run twice on a 2-core cloud Xeon at 2.1 GHz with all data in the first-level cache. It sets a ceiling; it is not a page speed. Later the engine got a second kernel for CPUs with AVX-512 VNNI, which is over three times as fast as the one for AVX2 ([speed log](PERF_LOG.md)). A float kernel in plain Rattle, with no proofs, reached 39 to 41 on one core and 71 to 83 on two.
 
 | Kernel | One core, billion multiply-adds/s | Two cores, billion multiply-adds/s |
 | --- | --- | --- |
