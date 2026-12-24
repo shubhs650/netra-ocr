@@ -66,7 +66,7 @@ Without `--ocr-all`, a page whose own text is sound isn't read from its image.
    tables with their rows and columns. Photos, charts and drawings are found by the ink that isn't text.
 
 Each core reads its own page. The networks are convolution-only, with 8-bit weights, and all models take
-2.8 MB together. The [model card](docs/MODEL_CARD.md) says what they learned from.
+2.9 MB together. The [model card](docs/MODEL_CARD.md) says what they learned from.
 [ARCHITECTURE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/ARCHITECTURE.md) and
 [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) have the details.
 
@@ -78,9 +78,10 @@ which is why it runs in a process of its own, and they say nothing about how goo
 ## Limits
 
 - Printed English only. Letters with accents are read too, but no other script and no handwriting.
-- Headings, lists and tables aren't always found rightly, above all tables with cells of several lines.
+- Headings, lists and tables aren't always found rightly. In papers, 96% of the lines get the right kind,
+  but only 69% of the tables come out whole. Given a table's lines, 55% have no mistake in their cells.
   Formulas come out as plain characters.
-- Running heads are left out by `--format body` in 80% of the benchmark's cases, and by Indra in 90%.
+- Running heads are left out by `--format body` in 81% of the benchmark's cases, and by Indra in 90%.
 - A huge title on a page of small text may be missed.
 - Linux on x86-64 only.
 - Rattle is a research preview that nobody maintains. The same source also builds with `rustc`.
