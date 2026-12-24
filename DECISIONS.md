@@ -136,3 +136,4 @@ One line of reasoning each, newest last.
 | 2026-12-24 | A "\|" at the end of a scanned line is left out | It is nearly always the printed rule between two columns. The text that a PDF has itself keeps it |
 | 2026-12-24 | Trees decide twice whether a line of text starts a new row, and a long table counts less for each of its rows | With both, and with the room left in a column, all rows are right in 83% of the papers' tables that the trees didn't see, instead of 80%. The same idea for the columns brought nothing |
 | 2026-12-24 | A number that stands in many cells of a paper's table goes to the cell where it is printed | The order of the text alone put many of them into the wrong row of the training labels |
+| 2026-12-24 | Only lines with a letter or a digit tell which way is up, and lines of nothing but dashes aren't text | The rules of a chart read as sure rows of dashes both ways, and turned a page upside down. The PDFs have dashes at 7 of 351 such places |

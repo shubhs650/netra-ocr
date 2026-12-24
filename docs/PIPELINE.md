@@ -89,9 +89,11 @@ quarter turn second, because a narrow column of numbers or a single digit looks 
 
 Whether the page is upside down shows only when it is read. If six lines of middling length read
 with a mean confidence below 0.9, they are read again upside down. What counts is the sum of the
-characters' confidences above 0.6, which is about what junk gets. If the two sums differ by less than
-5, six more lines are read both ways, since the first ones may be from a photo. The page is upside
-down if it reads better so by more than 1. A single word that isn't clear stays as it is.
+characters' confidences above 0.6, which is about what junk gets. If the two sums differ by less
+than 5, six more lines are read both ways, since the first ones may be from a photo. Lines without
+any letter or digit don't count: a rule in a chart reads as a row of dashes, as surely upside down.
+The page is upside down if it reads better so by more than 1. A single word that isn't clear stays
+as it is.
 
 If the page isn't sure either way, the second quarter turn is tried in the same way. The one whose
 first six lines have the higher sum wins.
