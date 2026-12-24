@@ -15,7 +15,7 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Fixtures with PyTorch's results are in the repository (under 1 MB) | Tests need neither Python nor PyTorch |
 | 2026-12-24 | Weights are checked with CRC-32 | Python has it built in; it guards against damage, not against an attacker |
 | 2026-12-24 | Large images run in strips of 8 first-layer rows, not layer by layer | The draft line finder went from 35 to 27 ms and from 50 to 10.5 MB, and scales better over cores; strips of 4 or 16 rows were as fast |
-| 2026-12-24 | The page source is Python with `pypdfium2`, not C++ | PDFium does nearly all its work either way, and there is nothing to compile; starting up costs about 0.2 s |
+| 2026-12-24 | The page source is Python with `pypdfium2`, not C++ | PDFium does nearly all its work either way, and there is nothing to compile; starting up costs about 0.05 s |
 | 2026-12-24 | Child processes open the PDF and render, and the parent watches them | A crash or a hang in PDFium costs one page, not the document |
 | 2026-12-24 | A text layer is not used if images cover half of the page | It is then most likely another engine's OCR of a scan |
 | 2026-12-24 | Workers put pages in order themselves, under a lock | Needs no extra thread, and the output can't depend on how many there are |
@@ -77,5 +77,7 @@ One line of reasoning each, newest last.
 | 2026-12-24 | The int8 kernels end with scaling, the addition, the ReLU and the store, and the proof covers these too. This replaces the earlier choice to keep `store` in plain Rattle | A kernel that ends with them takes 1 to 6 ns more, and a function of its own took 14 to 17. A page takes 1 to 3% less time with AVX2, and 3 to 4% less with VNNI |
 | 2026-12-24 | A NaN becomes the lower limit, 0 or minus infinity, in every kernel | That is what the CPU's instruction for the greater of two numbers does, so it costs nothing, and all programs then agree on every input |
 | 2026-12-24 | `f32` becomes bytes in a proved function only with AVX-512, and only for 128 pixels or more after a depthwise layer | For AVX2, plain Rattle is as fast. In shorter runs, 512-bit code slows the 256-bit code around it by more than it saves |
+| 2026-12-24 | The page source declares PDFium's functions itself, and takes only the library from `pypdfium2` | Importing the package took 35 ms, as long as drawing a few pages |
+| 2026-12-24 | The page source adds a drawing process whenever the engine has read all that was sent, up to `--cores` | A scan can take three times as long to draw as to read, and a digital page a quarter. The pipe shows which it is |
 | 2026-12-24 | Running heads, footers and page numbers are found by points for 27 properties of a row, on each page alone | A network would need labels and time. Comparing pages would find a few more, but a page's result would have to wait for the next pages |
 | 2026-12-24 | They stay in the text, JSON and hOCR, and only the format `body` leaves them out | Leaving out text that somebody needs is worse than keeping a page number |
