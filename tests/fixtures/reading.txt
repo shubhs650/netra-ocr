@@ -608,6 +608,66 @@ layout 148 0 / 2 | 8 / 12 | 3 / 6 | 9 / 13 | 1 | 4 | 10 / 14 | 5 / 7 | 11 / 15 |
 pieces 0,0,4 1,0,10 2,0,5 3,0,2 4,0,5 5,0,5 6,0,5 7,0,2 8,0,3 9,0,5 10,0,6 11,0,2 12,0,3 13,0,2 14,0,3 15,0,4 16,0,6 17,0,6 17,6,13 18,0,6 19,0,6 20,0,7 21,0,6 21,6,13 22,0,7 23,0,1 24,0,3 25,0,3 26,0,3 27,0,3 28,0,2 29,0,2 30,0,2 31,0,1 32,0,2 33,0,2 34,0,2 35,0,2 36,0,1 37,0,2 38,0,2 39,0,2 40,0,2 41,0,3 42,0,2 43,0,3 44,0,3 45,0,2 46,0,4 46,4,6 47,0,3 48,0,2 49,0,2 50,0,3 51,0,3 52,0,1 52,1,2 53,0,2 54,0,2 55,0,2 55,2,4 56,0,1 57,0,2 58,0,2 59,0,1 60,0,1 61,0,4 61,4,8 62,0,3
 layout 149 0 1 2 / 3 4 5 / 6 7 | 8 9 10 / 11 12 13 14 / 15 16 17 18 / 19 20 21 22 / 23 24 25 26 27 / 28 29 30 31 32 / 33 34 35 36 / 37 38 39 40 41 | 42 43 44 45 46 / 47 48 49 50 51 / 52 53 54 55 56 / 57 58 59 / 60 61 62 63 64 / 65 66 67 68 69 / 70 71 72 73 74 / 75 76 77 78 79 / 80 81 82 83 84
 pieces 0,0,6 1,0,15 2,0,6 3,0,5 4,0,2 5,0,2 6,0,2 7,0,2 8,0,3 9,0,3 9,3,4 10,0,3 11,0,2 12,0,4 13,0,4 14,0,2 15,0,3 16,0,5 17,0,1 18,0,4 19,0,3 20,0,2 21,0,3 22,0,2 22,2,5 23,0,2 24,0,5 25,0,2 26,0,3 27,0,3 28,0,1 29,0,4 29,4,8 30,0,3 31,0,3 32,0,1 33,0,3 34,0,4 35,0,3 36,0,6 37,0,2 38,0,4 39,0,2 40,0,5 41,0,3 42,0,4 43,0,5 44,0,4 45,0,3 46,0,3 47,0,1 48,0,3 48,3,5 49,0,1 50,0,1 51,0,6 52,0,4 53,0,3 53,3,6 54,0,3 55,0,3 56,0,2 57,0,2 58,0,1 59,0,4 60,0,3 60,3,4 61,0,3 62,0,2 63,0,1 64,0,2 65,0,3 66,0,2 67,0,4 68,0,4 69,0,2 70,0,3 71,0,2 72,0,4 73,0,2 73,2,6 74,0,3
+heads 34 p p h h b b b b b b b b b b b b b b b b b b b b b b b b b b b b f p
+heads 39 b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b p f p
+heads 38 p b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 25 h p b b b b b b b b b b b b b b b b b b b b b b p
+heads 33 h b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b f f
+heads 13 b b b b b b b b b b b b b
+heads 28 p b b b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 31 b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b f
+heads 13 b b b b b b b b b b b b b
+heads 18 b b b b b b b b b b b b b b b b b p
+heads 7 b b b b b b b
+heads 9 b b b b b b b b b
+heads 7 b b b b b b b
+heads 10 b b b b b b b b b b
+heads 37 h h b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 9 b b b b b b b b b
+heads 11 b b b b b b b b b b b
+heads 28 b b b b b b b b b b b b b b b b b b b b b b b b b b b p
+heads 13 b b b b b b b b b b b b b
+heads 5 b b b b b
+heads 6 b b b b b b
+heads 40 p h b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b f
+heads 13 b b b b b b b b b b b b b
+heads 22 h p h b b b b b b b b b b b b b b b b b b b
+heads 18 b b b b b b b b b b b b b b b b b b
+heads 23 h b b b b b b b b b b b b b b b b b b b f f f
+heads 8 b b b b b b b b
+heads 16 b b b b b b b b b b b b b b b b
+heads 35 b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b f p
+heads 17 b b b b b b b b b b b b b b b b b
+heads 30 p b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 42 h h h h b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b p
+heads 33 p p b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 19 h b b b b b b b b b b b b b b b b b p
+heads 26 p h b b b b b b b b b b b b b b b b b b b b b b b b
+heads 11 b b b b b b b b b b b
+heads 8 b b b b b b b b
+heads 18 h h b b b b b b b b b b b b p p f f
+heads 9 b b b b b b b b b
+heads 13 p h b b b b b b b b b b b
+heads 40 b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b p p f
+heads 26 p b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 6 b b b b b b
+heads 43 h h h p h b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b f f p
+heads 45 h p b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b f p p
+heads 6 b b b b b b
+heads 31 p p b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 11 b b b b b b b b b b b
+heads 8 b b b b b b b b
+heads 26 p b b b b b b b b b b b b b b b b b b b b b b b b f
+heads 37 h h p b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 41 p p p p b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b p p
+heads 35 h h h p b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 11 b b b b b b b b b b b
+heads 21 b b b b b b b b b b b b b b b b b b b b b
+heads 17 b b b b b b b b b b b b b b b b f
+heads 15 b b b b b b b b b b b b p p p
+heads 38 h h h p h b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
+heads 23 h b b b b b b b b b b b b b b b b b b b b b f
+heads 22 h b b b b b b b b b b b b b b b b b b b b p
 scores 0 101,8,16 103,16,24 32,24,32 101,32,40 102,40,48 32,48,56 99,56,64 176,64,72 97,72,80 99,80,88 176,88,96 97,96,104 104,104,112 105,112,120 32,120,128 103,128,136 105,136,144 102,152,160
 word eg 0 27 790
 word ef 32 51 736
