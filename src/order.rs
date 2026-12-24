@@ -19,7 +19,7 @@ const FILL: f64 = 0.7;
 const SPLIT_ROWS: usize = 4;
 
 /// A line's box in the upright page.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Box {
     pub x0: f64,
     pub x1: f64,

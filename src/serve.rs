@@ -10,7 +10,7 @@
 use crate::crew::{Crew, Task};
 use crate::jpeg::Decoder;
 use crate::message::{MAX_PAGES, Message, receive};
-use crate::output::{Finished, Output, Part, Progress, Source};
+use crate::output::{Finished, Made, Output, Progress, Source};
 use crate::page::{GreyPage, PageText};
 use crate::queue::Queue;
 use std::collections::BTreeMap;
@@ -30,6 +30,8 @@ enum Work {
     Image(GreyPage),
     /// A page whose pixels are still a JPEG file.
     Jpeg(GreyPage),
+    /// A page with its text layer.
+    Both(GreyPage, PageText),
     Done(Result<PageText, String>),
 }
 
@@ -49,6 +51,14 @@ pub trait Reader: Sync {
         page: &GreyPage,
         memory: &mut Self::Memory,
         call: &impl Fn(&Self::Share),
+    ) -> Result<PageText, String>;
+
+    /// Finds the places of a page's words, which its text layer has.
+    fn place(
+        &self,
+        page: &GreyPage,
+        words: PageText,
+        memory: &mut Self::Memory,
     ) -> Result<PageText, String>;
 
     /// Finds out about a page from a text layer what `read` finds out about an image, too: what
@@ -82,7 +92,7 @@ struct Sink<'a, W> {
     output: &'a mut W,
     form: &'a Output,
     progress: Progress,
-    waiting: BTreeMap<usize, Part>,
+    waiting: BTreeMap<usize, Made>,
     next: usize,
     totals: Totals,
     /// The place in the output of `first_failed`.
@@ -114,19 +124,19 @@ impl<W: Write> Sink<'_, W> {
         }
     }
 
-    fn add(&mut self, turn: usize, part: Part) {
-        self.waiting.insert(turn, part);
-        while let Some(part) = self.waiting.remove(&self.next) {
-            self.write_part(part);
+    fn add(&mut self, turn: usize, made: Made) {
+        self.waiting.insert(turn, made);
+        while let Some(made) = self.waiting.remove(&self.next) {
+            self.write_page(made);
             self.next += 1;
         }
         // A page that is done shouldn't wait for the next one.
         self.flush();
     }
 
-    fn write_part(&mut self, part: Part) {
+    fn write_page(&mut self, made: Made) {
         let mut bytes = Vec::new();
-        self.form.add(&mut self.progress, part, &mut bytes);
+        self.form.add(&mut self.progress, made, &mut bytes);
         self.write(&bytes);
     }
 
@@ -188,7 +198,7 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                             continue;
                         }
                     };
-                    let is_read = !matches!(job.work, Work::Done(_));
+                    let is_read = matches!(job.work, Work::Image(_) | Work::Jpeg(_));
                     let result = match job.work {
                         Work::Image(image) => {
                             let text = reader.read(&image, &mut memory, &|share| crew.call(share));
@@ -204,16 +214,21 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                                 })
                                 .map(|text| (text, Source::Image))
                         }
+                        Work::Both(image, words) => {
+                            let text = reader.place(&image, words, &mut memory);
+                            empty.push(image);
+                            text.map(|text| (text, Source::TextLayer))
+                        }
                         Work::Done(result) => result.map(|mut text| {
                             reader.complete(&mut text);
                             (text, Source::TextLayer)
                         }),
                     };
                     let mut finished = Finished { page: job.page, dpi: job.dpi, result };
-                    let part = form.page(job.turn, &mut finished);
+                    let made = form.page(job.turn, &mut finished);
                     let mut sink = lock(&sink);
                     sink.count(job.turn, &finished, is_read);
-                    sink.add(job.turn, part);
+                    sink.add(job.turn, made);
                     if sink.error.is_some() {
                         // Nobody reads the output, so stop the receiver too.
                         empty.close();
@@ -230,8 +245,8 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
     let mut sink = lock(&sink);
     // After an error, pages may be missing. Those behind them still go out.
     let waiting = std::mem::take(&mut sink.waiting);
-    for (_, part) in waiting {
-        sink.write_part(part);
+    for (_, made) in waiting {
+        sink.write_page(made);
     }
     let mut bytes = Vec::new();
     form.end(&mut sink.progress, &mut bytes);
@@ -278,6 +293,7 @@ fn receive_all<I: Read, H>(
             }
             Message::Grey => Work::Image(page),
             Message::Jpeg => Work::Jpeg(page),
+            Message::Both(words) => Work::Both(page, words),
             Message::Words(text) => {
                 buffer = Some(page);
                 Work::Done(Ok(text))

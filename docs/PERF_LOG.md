@@ -849,3 +849,41 @@ language model's weight and its limit for doubtful characters, the best height f
 the range around it, and the confidence at which a page is sure. A lower limit for junk finds 143
 more characters and adds 841 that aren't text. The rule for running heads, fitted again, finds no more
 of them on the test pages.
+
+## 2026-12-24: a third reading of hard lines (machine A)
+
+Slower, but more accurate. Where the two readers disagree, the careful one reads the line once more,
+stretched by an eighth, and the vote then also swaps parts between the texts. With the weights of
+v0.1, `build/netra-proved` and `-wide` on one core, all pages drawn as images, best of 5:
+
+| Pages | CPU | v0.1 | now | Pages/s now |
+| --- | --- | --- | --- | --- |
+| "Attention Is All You Need", 15 pages | AVX2 | 1,422 ms | 1,559 ms | 9.6 |
+| | AVX-512 VNNI | 960 ms | 1,063 ms | 14.1 |
+| A PLOS article (`pone.0165630`), 33 pages | AVX2 | 4,314 ms | 4,442 ms | 7.4 |
+| | AVX-512 VNNI | 2,805 ms | 2,867 ms | 11.5 |
+
+| Percent of characters wrong | v0.1 | now |
+| --- | --- | --- |
+| 2,000 clean made lines | 1.09 | 1.05 |
+| 2,000 damaged made lines | 3.55 | 3.38 |
+| 2,000 clean made lines, 5.5 to 7.5 points | 1.29 | 1.34 |
+| 2,000 clean made lines in decorative fonts | 2.53 | 2.29 |
+| 125 pages of modern PDFs (`read_pdfs.py --first 2`) | 0.452 | 0.444 |
+| 95 pages of old books (`read_scans.py --page 1`) | 0.199 | 0.200 |
+
+The small print is worse because of a single line, whose 39 leader dots are now read as hyphens.
+
+Which lines are worth it was chosen on lines kept for tuning. The share of the text that is read again,
+in percent (careful reader + third reading), and the errors relative to two readings:
+
+| Third reading | Modern PDFs: read again | errors | Clean made lines: read again | errors |
+| --- | --- | --- | --- | --- |
+| never | 31 + 0 | 1.00 | 37 + 0 | 1.00 |
+| where the readers disagree | 31 + 21 | 0.98 | 37 + 19 | 0.91 |
+| and the mean confidence is below 0.95 | 31 + 9 | 0.99 | 37 + 6 | 0.93 |
+
+Other changes to the image as the third reading, on lines that the readers disagree on: narrower by
+8%, higher or lower letters, and more or less contrast gave less than half of the gain. Stretching by
+8, 12, 15, 17, 20 and 25% was equally good. A third reading by the first reader gave nothing. A fourth
+reading gave another 1%.

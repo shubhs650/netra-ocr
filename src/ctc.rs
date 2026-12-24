@@ -282,6 +282,11 @@ impl Decoder {
         }
     }
 
+    /// Whether another reader gave the same text.
+    pub fn agrees_with(&self, other: &Decoder) -> bool {
+        self.chars.iter().map(|char| char.class).eq(other.chars.iter().map(|char| char.class))
+    }
+
     /// Cuts the text at spaces. A word's ends are its first and its last ink between two spaces.
     pub fn split_words(&mut self, crop: &Plane) {
         self.words.clear();

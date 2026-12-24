@@ -190,6 +190,20 @@ def stretch(crop: np.ndarray) -> np.ndarray:
     return values[crop]
 
 
+WIDER = 9 / 8  # what `widen` does to a line's width
+
+
+def widen(crop: np.ndarray) -> np.ndarray:
+    """The line an eighth wider. Each 8 columns become 9, whose centers lie 8/9 of a column apart, and
+    a new column mixes the two old ones around its center."""
+    h, w = crop.shape
+    old = np.pad(crop, ((0, 0), (1, 1))).astype(np.float32)
+    at = np.arange(w // 8 * 9)
+    first, i = at // 9 * 8 + at % 9, at % 9  # the left one of the two, with the padding
+    left, right = ((n / np.float32(18)).astype(np.float32) for n in (1 + 2 * i, 17 - 2 * i))
+    return pad_width(old[:, first] * left + old[:, first + 1] * right)
+
+
 class Page:
     def __init__(self, grey: np.ndarray, dpi: float = 200):
         if np.median(grey[::8, ::8]) < 96:

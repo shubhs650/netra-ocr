@@ -11,7 +11,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from netra.charset import CHARSET, plain, to_charset  # noqa: E402
 from netra.fastpage import FastPage  # noqa: E402
-from netra.page import Frame, Line, Page  # noqa: E402
+from netra.language import differences  # noqa: E402
+from netra.page import Frame, Line, Page, widen  # noqa: E402
 from netra.score import best_path, distance  # noqa: E402
 from netra.targets import targets  # noqa: E402
 
@@ -143,6 +144,26 @@ def test_average():
     a, b = ({"w": torch.tensor([x, 2.0]), "steps": torch.tensor(n)} for x, n in ((1.0, 5), (4.0, 7)))
     both = average([a, b])
     assert both["w"].tolist() == [2.5, 2.0] and int(both["steps"]) == 7
+
+
+def test_differences():
+    """Swapping all parts that differ turns one text into the other."""
+    r = random.Random(0)
+    for _ in range(2000):
+        a, b = ([r.randrange(3) for _ in range(r.randrange(9))] for _ in range(2))
+        mix = list(a)
+        for i, j, k, l in differences(a, b):
+            mix[i:j] = b[k:l]
+        assert mix == b
+
+
+def test_widen():
+    """Each edge moves to 9/8 of its place, and an even color stays as it is."""
+    line = np.zeros((32, 160), np.float32)
+    line[:, 40:120] = 1.0
+    wide = widen(line)
+    assert wide.shape == (32, 184) and abs(wide[0].sum() - 80 * 9 / 8) < 1e-4
+    assert (wide[:, :44] == 0).all() and np.allclose(wide[:, 46:134], 1) and (wide[:, 136:] == 0).all()
 
 
 if __name__ == "__main__":

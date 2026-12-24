@@ -5,7 +5,7 @@
 //! The page source handles hostile files, so nothing it sends is trusted. Every size is checked
 //! before any memory is set aside for it.
 
-use crate::page::{GreyPage, Kind, Line, PageText, Word, join};
+use crate::page::{GreyPage, Line, PageText, Word, join};
 use std::io::Read;
 
 pub const HEADER: usize = 64;
@@ -25,6 +25,8 @@ pub enum Message {
     Jpeg,
     /// The page's text layer.
     Words(PageText),
+    /// The page's text layer, and the pixels are in the buffer that was passed in.
+    Both(PageText),
     /// The page couldn't be opened, and this is why.
     Failed(String),
     /// Every page was sent, and `turn` is how many there were.
@@ -71,6 +73,22 @@ pub fn receive(input: &mut impl Read, page: &mut GreyPage) -> Result<Received, &
             let mut payload = Vec::new();
             read_payload(input, header.len, &mut payload)?;
             Message::Words(words(&payload, header.width, header.height)?)
+        }
+        7 => {
+            let mut length = [0u8; 4];
+            read_payload_part(input, &mut length)?;
+            let length = u32::from_le_bytes(length) as usize;
+            let pixels = header.stride * header.height;
+            if header.len < 4 || length != (header.len - 4).wrapping_sub(pixels) {
+                return Err("a page's size doesn't add up");
+            }
+            let mut payload = Vec::new();
+            read_payload(input, length, &mut payload)?;
+            let words = words(&payload, header.width, header.height)?;
+            read_payload(input, pixels, &mut page.pixels)?;
+            (page.width, page.height) = (header.width, header.height);
+            (page.stride, page.dpi) = (header.stride, header.dpi);
+            Message::Both(words)
         }
         3 | 6 => {
             let mut payload = Vec::new();
@@ -125,6 +143,15 @@ fn parse(bytes: &[u8; HEADER]) -> Result<Header, &'static str> {
                 return Err("a page's size doesn't add up");
             }
         }
+        7 => {
+            let fits = has_size
+                && header.stride >= header.width
+                && header.stride <= header.width + MAX_PADDING
+                && header.stride * header.height + 4 <= header.len;
+            if !fits {
+                return Err("a page's size doesn't add up");
+            }
+        }
         2 | 5 => {
             if !has_size || header.stride != 0 {
                 return Err("a page's size doesn't add up");
@@ -149,6 +176,10 @@ fn word(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
+fn read_payload_part(input: &mut impl Read, to: &mut [u8]) -> Result<(), &'static str> {
+    input.read_exact(to).map_err(|_| "the page source stopped in the middle of a page")
+}
+
 /// Makes `to` hold the next `len` bytes.
 fn read_payload(input: &mut impl Read, len: usize, to: &mut Vec<u8>) -> Result<(), &'static str> {
     to.truncate(len);
@@ -158,9 +189,7 @@ fn read_payload(input: &mut impl Read, len: usize, to: &mut Vec<u8>) -> Result<(
         if to.len() < end {
             to.resize(end, 0);
         }
-        if input.read_exact(&mut to[done..end]).is_err() {
-            return Err("the page source stopped in the middle of a page");
-        }
+        read_payload_part(input, &mut to[done..end])?;
         done = end;
     }
     Ok(())
@@ -168,7 +197,7 @@ fn read_payload(input: &mut impl Read, len: usize, to: &mut Vec<u8>) -> Result<(
 
 /// Puts the words of a text layer into lines.
 fn words(payload: &[u8], width: usize, height: usize) -> Result<PageText, &'static str> {
-    let mut page = PageText { width, height, lines: Vec::new() };
+    let mut page = PageText { width, height, ..PageText::default() };
     let mut last = None;
     let mut rest = payload;
     while !rest.is_empty() {
@@ -189,7 +218,7 @@ fn words(payload: &[u8], width: usize, height: usize) -> Result<PageText, &'stat
             return Err("a message's text isn't UTF-8");
         };
         let bounds = [left as i32, top as i32, right as i32, bottom as i32];
-        let word = Word { text: String::from(text), confidence: 1.0, bounds };
+        let word = Word { text: String::from(text), confidence: 1.0, bounds, ..Word::default() };
         if last != Some((block, line)) {
             if matches!(last, Some(before) if (block, line) < before) {
                 return Err("a page's lines are out of order");
@@ -201,9 +230,7 @@ fn words(payload: &[u8], width: usize, height: usize) -> Result<PageText, &'stat
                 bounds,
                 direction: [1.0, 0.0],
                 block,
-                kind: Kind::Body,
-                words: Vec::new(),
-                joint: None,
+                ..Line::default()
             });
         }
         let count = page.lines.len();

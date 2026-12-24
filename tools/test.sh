@@ -13,7 +13,7 @@ if grep -rIi "netra[-_]bench" train; then
 fi
 tools/setup.sh
 mkdir -p build/tests/searchable
-tests=(parity malformed pipe reading odd_pages jpeg deflate pdf)
+tests=(parity malformed pipe reading odd_pages jpeg deflate pdf documents structure)
 declare -A builds
 arguments() {
   case $1 in
@@ -23,6 +23,8 @@ arguments() {
     jpeg) echo tests/fixtures/jpeg ;;
     deflate) ;;
     pdf) echo build/tests/searchable ;;
+    documents) echo build/tests ;;
+    structure) echo models/structure.ntr tests/fixtures/structure.z ;;
     *) echo tests/fixtures/*.ntr ;;
   esac
 }
