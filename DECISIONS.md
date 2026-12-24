@@ -84,3 +84,5 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Progressive JPEG, JPEG 2000, CCITT and JBIG2 stay with PDFium | Office scanners rarely write the first. The others would each need a decoder of its own, and JPEG 2000 is a large one |
 | 2026-12-24 | Running heads, footers and page numbers are found by points for 27 properties of a row, on each page alone | A network would need labels and time. Comparing pages would find a few more, but a page's result would have to wait for the next pages |
 | 2026-12-24 | They stay in the text, JSON and hOCR, and only the format `body` leaves them out | Leaving out text that somebody needs is worse than keeping a page number |
+| 2026-12-24 | Dark boxes with light text are painted over before the page is cleaned, by their exact pixels | The finder missed such lines, so turning round the light and dark of a line that it found was not enough. Turning round whole tiles leaves black edges |
+| 2026-12-24 | An area only counts as a box if it ends sharply toward something lighter | Without that rule, 38 of 80 pages with made-up shadows were taken for boxes, and those had seven times as many wrong characters |

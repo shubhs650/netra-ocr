@@ -7,6 +7,7 @@
 
 pub mod act;
 pub mod beam;
+pub mod boxes;
 pub mod choose;
 pub mod clean;
 pub mod conv;

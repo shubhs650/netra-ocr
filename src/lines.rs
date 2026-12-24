@@ -405,7 +405,8 @@ fn end_height(line: &Fit, joint: f64) -> f64 {
     if line.length() >= 4.0 * line.height { line.at(joint) } else { line.y }
 }
 
-fn root(parents: &mut [u32], mut i: usize) -> usize {
+/// The first member of the group of `i`, which is its own parent.
+pub fn root(parents: &mut [u32], mut i: usize) -> usize {
     while parents[i] as usize != i {
         parents[i] = parents[parents[i] as usize];
         i = parents[i] as usize;

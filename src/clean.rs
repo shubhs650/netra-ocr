@@ -4,6 +4,7 @@
 //!
 //! `train/netra/page.py` is the plain version. Both work on integers and give the same bytes.
 
+use crate::boxes::Boxes;
 use crate::page::GreyPage;
 use std::simd::cmp::{SimdOrd, SimdPartialOrd};
 use std::simd::num::SimdUint;
@@ -49,6 +50,7 @@ impl Image {
 #[derive(Default)]
 pub struct Ink {
     pub levels: [Image; LEVELS],
+    boxes: Boxes,
     /// Paper levels by tile, and a copy of them while they are smoothed.
     paper: Vec<usize>,
     before: Vec<usize>,
@@ -62,8 +64,14 @@ impl Ink {
     /// The page has to have at least one pixel.
     pub fn read(&mut self, page: &GreyPage) {
         let flip = if is_dark(page) { 255 } else { 0 };
+        let mut boxes = std::mem::take(&mut self.boxes);
+        let (page, flip) = match boxes.repaint(page, flip) {
+            Some(painted) => (painted, 0),
+            None => (page, flip),
+        };
         self.find_paper(page, flip);
         self.remove_paper(page, flip);
+        self.boxes = boxes;
         for i in 1..LEVELS {
             let (fine, coarse) = self.levels.split_at_mut(i);
             halve(&fine[i - 1], &mut coarse[0]);
@@ -73,6 +81,7 @@ impl Ink {
 
     pub fn bytes(&self) -> usize {
         self.levels.iter().map(|level| level.data.capacity()).sum::<usize>()
+            + self.boxes.bytes()
             + (self.paper.capacity() + self.before.capacity()) * size_of::<usize>()
     }
 

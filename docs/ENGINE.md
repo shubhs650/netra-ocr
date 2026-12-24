@@ -17,6 +17,7 @@ has the design and its reasons.
 | `jpeg.rs` | Turns a scan's JPEG file into a grey page. The worker that reads the page does this first. |
 | `page.rs` | A page's image, and the lines and words read from it |
 | `read.rs` | Reads a page, by the steps in [PIPELINE.md](PIPELINE.md) |
+| `boxes.rs` | Light text on dark boxes becomes dark text on paper |
 | `clean.rs`, `skew.rs`, `cut.rs` | From grey to ink, the page's turn and slope, and sampling from it |
 | `lines.rs`, `ctc.rs`, `order.rs` | Line boxes, decoding, and reading order |
 | `heads.rs` | Which lines are running heads, footers and page numbers |
