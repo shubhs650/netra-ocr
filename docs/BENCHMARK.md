@@ -68,8 +68,7 @@ worker is kept on its own core.
 <!-- end -->
 
 Pages per second are the middle one of three runs, and page times come from the runs on one core.
-PP-OCRv6 small ran
-once, and its error rates aren't measured yet.
+PP-OCRv6 small ran once, and its error rates aren't measured yet.
 
 - Netra needs a tenth of Indra Tiny's memory: 48 MB a worker.
 - Tesseract is much closer to Indra here than in Indra's own test. Here its model is loaded only
