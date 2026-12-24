@@ -57,6 +57,14 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 [docs/PERF_LOG.md](docs/PERF_LOG.md) has the machine and the commands. The damaged PDFs are
 `tests/damaged_pdfs.py FILE.pdf 1000 MODELS`, which `tools/test.sh` doesn't run.
 
+## After v0.1: structure and exports
+
+1. **Searchable PDFs, done.** `ocr FILE.pdf --format pdf --output NEW.pdf` puts the text behind the
+   pages and leaves the rest of the file as it is ([docs/OUTPUT.md](docs/OUTPUT.md)). `tests/pdf.rs`
+   has 4,000 damaged files, and `tests/searchable.py` looks for the words with PDFium.
+2. **Next:** headings, paragraphs, lists, captions and tables as regions, then rows and cells, and
+   with them Markdown, HTML and Word.
+
 ## Next
 
 - **M2:** more steps don't help either reader, so better results need other data or larger designs.
