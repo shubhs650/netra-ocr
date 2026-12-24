@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Writes tests/fixtures/reading.txt: what each step of reading a page gives in the plain Python
+version, for made-up pages, maps and scores. tests/reading.rs makes the same input and has to print
+the same.
+
+    cd train && python ../tests/make_reading.py
+"""
+
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "train"))
+
+from netra import pipeline as p  # noqa: E402
+from netra.page import Frame, Line, Page  # noqa: E402
+
+
+def mix(a, b):
+    """The same made-up numbers as in tests/reading.rs."""
+    a, b = np.asarray(a, np.uint64), np.asarray(b, np.uint64)
+    x = (a * 73856093 ^ b * 19349663) & 0xFFFFFFFF
+    return ((x * 83492791) & 0xFFFFFFFF) >> 13
+
+
+def made_page(w, h, slope, is_turned, shade, noise, flip):
+    if is_turned:
+        w, h = h, w
+    y, x = np.mgrid[0:h, 0:w].astype(np.int64)
+    down = y + 1000 - ((x * slope) >> 9)
+    row, v = down // 34, down % 34
+    along = x + (mix(row, 5) % 80).astype(np.int64)  # so that letters don't stand in columns
+    col, u = along // 12, along % 12
+    in_text = (x > 40) & (x < w - 40) & (y > 40) & (y < h - 40) & (col % 7 != 6)
+    in_glyph = (v >= 6) & (v < 26) & (u >= 2) & (mix(row * 1000 + col, v // 4 * 8 + u // 3) % 4 != 0)
+    grey = 235 - shade * x // w - 170 * (in_text & in_glyph) - (mix(x, y) % noise).astype(np.int64)
+    grey = np.where((x > w - 30) & (y < h // 2), 20, grey)  # a black bar
+    grey = grey.astype(np.uint8)
+    grey = 255 - grey if flip else grey
+    return grey.T if is_turned else grey
+
+
+PAGES = [  # width, height, slope, is_turned, shade, noise, flip, dpi
+    (700, 500, 0, False, 0, 8, False, 200),
+    (1001, 703, 11, False, 90, 20, False, 200),
+    (640, 901, -20, True, 60, 12, False, 200),
+    (900, 640, 3, False, 40, 10, True, 300),
+    (131, 67, 0, False, 10, 5, False, 200),
+    (1, 1, 0, False, 0, 1, False, 200),
+    (33, 500, 0, False, 0, 5, False, 72),
+]
+PLACES = [  # shares of the page's size, then the direction, and sizes in pixels
+    (0.5, 0.5, 1.0, 0.0, 400.0, 25.0, 0.0),
+    (0.5, 0.4, 0.9998, 0.02, 380.0, 21.5, 0.0),
+    (0.4, 0.5, -1.0, 0.0, 300.0, 40.0, 0.0),
+    (0.3, 0.6, 0.0, 1.0, 200.0, 80.0, 0.0),
+    (0.5, 0.5, 0.9950, -0.1, 420.0, 30.0, 0.0003),
+    (0.05, 0.02, 0.8, 0.6, 90.0, 17.0, 0.0),
+    (0.5, 0.5, 1.0, 0.0, 420.0, 160.0, 0.0),
+    (0.99, 0.99, 1.0, 0.0, 3.0, 9.0, 0.0),
+]
+
+
+def bits(*values):
+    return " ".join(struct.pack(">d", value + 0.0).hex() for value in values)
+
+
+def crc(array):
+    return f"{zlib.crc32(np.ascontiguousarray(array).tobytes()):08x}"
+
+
+def pages():
+    for n, (w, h, slope, is_turned, shade, noise, flip, dpi) in enumerate(PAGES):
+        grey = made_page(w, h, slope, is_turned, shade, noise, flip)
+        page = Page(grey, dpi)
+        yield f"page {n} grey {crc(grey)} ink {' '.join(crc(level) for level in page.levels)}"
+        turns, found = p.find_turn(page)
+        yield f"contrast {page.contrast()} turns {turns} slope {found}"
+        for turns, slope in ((0, 0.0), (1, 0.0), (2, 0.03), (3, -0.05)):
+            image, frame = page.finder_input(turns, slope)
+            sizes = f"{image.shape[0]} {image.shape[1]} {crc(image)}"
+            yield f"finder {sizes} {bits(frame.ox, frame.oy, frame.ux, frame.uy)}"
+        for x, y, ux, uy, length, height, bend in PLACES:
+            crop = page.cut(Line(x * w, y * h, ux, uy, length, height, bend))
+            yield f"crop {crop.shape[1]} {crc(crop)}"
+
+
+def made_maps(n, h, w):
+    """Lines of text cores with gaps, slopes and bends, some of which touch, and noise."""
+    r, c = np.mgrid[0 : 2 * h, 0:w].astype(np.int64)
+    away = np.full(r.shape, 1 << 20)
+    for k in range(2 * h // 9):
+        a = int(mix(k, n) % (w // 3))
+        b = w - int(mix(k, n + 50) % (w // 2))
+        hole = int(mix(k, n + 90) % w)
+        x = c - w // 2
+        middle = 32 * (9 * k + 5) + x * (int(mix(k, n + 7) % 5) - 2) + x * x * (n % 3) // 64
+        inside = (c >= a) & (c < b) & (abs(c - hole) > k % 5)
+        away = np.minimum(away, np.where(inside, abs(32 * r - middle), 1 << 20))
+    core = np.maximum(80 - away, -90) + (mix(r + 17 * n, c) % 40).astype(np.int64) - 20
+    core = core.astype(np.float32) / 16
+    y, x = np.mgrid[0:h, 0:w].astype(np.int64)
+    heights = ((mix(y // 5, n) % 300).astype(np.int64) - 100 + (mix(y, x) % 9).astype(np.int64)) / 512
+    return np.stack([core[0::2], core[1::2], heights.astype(np.float32)])
+
+
+def show_order(blocks):
+    return " | ".join(" / ".join(" ".join(map(str, row)) for row in block) for block in blocks)
+
+
+def maps():
+    frame = Frame(3.5, -7.25, 1.99, 0.13)
+    for n, (h, w) in enumerate(((40, 60), (90, 130), (55, 200), (30, 30), (4, 4))):
+        fits = p.find_lines(made_maps(n, h, w))
+        yield f"maps {n} lines {len(fits)}"
+        for f in fits:
+            yield f"line {bits(f.x0, f.x1, f.y, f.slope, f.bend, f.height, f.thickness)} {f.weight}"
+            q = p.on_page(f, frame)
+            yield f"on page {bits(q.cx, q.cy, q.ux, q.uy, q.length, q.height, q.bend)}"
+        boxes = [p.Box(f.x0, f.x1, f.y, f.height) for f in fits]
+        yield f"order {show_order(p.order(boxes))}"
+
+
+def layouts():
+    """Zones of one to four columns, with lines missing, short or moved."""
+    for n in range(60):
+        boxes, y = [], 0
+        for zone in range(4):
+            columns = 1 + int(mix(zone, n) % 4)
+            wide = 800 // columns
+            for r in range(int(mix(zone + 9, n) % 9) + 1):
+                for c in range(columns):
+                    m = int(mix(r * 10 + c, n * 10 + zone))
+                    if m % 11 == 0:
+                        continue
+                    length = 20 + m // 11 % (wide - 50) if m % 3 == 0 else wide - 30
+                    x0 = c * wide + m // 7 % 5
+                    boxes.append(
+                        p.Box(
+                            float(x0),
+                            float(x0 + length),
+                            y + (m // 13 % 9) / 4 + c * 2,
+                            12.0 + m // 17 % 3 + 8 * (zone % 2) * (n % 2),
+                        )
+                    )
+                y += 15 + 6 * (int(mix(r, n)) % 5 == 0)
+            y += 10 * int(mix(zone, n + 3) % 4)
+        yield f"layout {n} {show_order(p.order(boxes))}"
+
+
+CHARSET = " abcdefghij°µ"
+
+
+def scores():
+    for n, (steps, per_column) in enumerate(((40, 1), (64, 2), (1, 1), (90, 1))):
+        classes = len(CHARSET) + 1
+        t, c = np.mgrid[0 : steps * per_column, 0:classes]
+        # Each step has a favorite, which often stays for the next step or is the blank.
+        favorite = mix(t // 2, n) % (2 * classes) % (classes + 3) % classes
+        values = (mix(t, c + n) % 64).astype(np.float32) / 16 + 5 * (c == favorite)
+        crop = (mix(np.arange(4 * steps) // 3, n) % 4 == 0).astype(np.float32) * np.ones((32, 1), "f4")
+        chars = p.decode(values.astype(np.float32), CHARSET, 4.0 / per_column)
+        yield f"scores {n} " + " ".join(f"{ord(c.char)},{c.x0:.0f},{c.x1:.0f}" for c in chars)
+        for word in p.split_words(chars, crop):
+            yield f"word {word.text} {word.x0:.0f} {word.x1:.0f} {round(word.confidence * 1000)}"
+
+
+if __name__ == "__main__":
+    lines = [line for part in (pages, maps, layouts, scores) for line in part()]
+    out = Path(__file__).parent / "fixtures" / "reading.txt"
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(len(lines), "lines")

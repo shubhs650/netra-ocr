@@ -25,6 +25,7 @@ LINE_ROOM = 1.25  # a crop's height, in heights of the line's box
 END_ROOM = 8  # columns of page before and after a line
 FINDER_DPI = 100
 FINDER_MULTIPLE = 16
+FINDER_LIMIT = 8192  # pixels along a side
 LONGEST_LINE = 8192
 MOST_REDUCED = 1.5  # past this many pixels a step, sampling goes to a smaller copy
 
@@ -43,6 +44,7 @@ class Line:
     uy: float
     length: float
     height: float
+    bend: float = 0.0  # how far the line is below its center after t pixels along it, by t * t
 
 
 @dataclass
@@ -133,10 +135,11 @@ def _fixed(x: float) -> int:
     return math.floor(x * 65536.0 + 0.5)
 
 
-def sample(levels: list[np.ndarray], x, y, ux, uy, h: int, w: int) -> np.ndarray:
+def sample(levels: list[np.ndarray], x, y, ux, uy, h: int, w: int, bend=0.0, middle=0.0):
     """An image of h by w pixels whose corner is at (x, y) on the page.
 
     (ux, uy) is the step from one column to the next, and (-uy, ux) from one row to the next.
+    A column that is t to the right of `middle` starts bend * t * t rows further down.
     Outside the page there is no ink.
     """
     step = math.sqrt(ux * ux + uy * uy)
@@ -152,6 +155,10 @@ def sample(levels: list[np.ndarray], x, y, ux, uy, h: int, w: int) -> np.ndarray
     rows, cols = np.arange(h, dtype=np.int64)[:, None], np.arange(w, dtype=np.int64)
     xs = x0 + cols * fx - rows * fy
     ys = y0 + cols * fy + rows * fx
+    if bend != 0.0:
+        t = np.arange(w) + 0.5 - middle
+        xs = xs - np.floor(bend * t * t * uy * 65536.0 + 0.5).astype(np.int64)
+        ys = ys + np.floor(bend * t * t * ux * 65536.0 + 0.5).astype(np.int64)
     ix, iy = xs >> 16, ys >> 16
     px, py = (xs >> 8) & 255, (ys >> 8) & 255
 
@@ -190,8 +197,8 @@ class Page:
         while len(self.levels) < LEVELS:
             self.levels.append(halve(self.levels[-1]))
 
-    def sample(self, x, y, ux, uy, h: int, w: int) -> np.ndarray:
-        return sample(self.levels, x, y, ux, uy, h, w)
+    def sample(self, x, y, ux, uy, h: int, w: int, bend=0.0, middle=0.0) -> np.ndarray:
+        return sample(self.levels, x, y, ux, uy, h, w, bend, middle)
 
     def cut(self, line: Line) -> np.ndarray:
         """The line as the reader's input: 32 rows, and a multiple of 8 columns."""
@@ -205,7 +212,7 @@ class Page:
         back, up = line.length / step / 2 + END_ROOM, LINE_HEIGHT / 2
         x = line.cx - back * ux + up * uy
         y = line.cy - back * uy - up * ux
-        return self.sample(x, y, ux, uy, LINE_HEIGHT, w)
+        return self.sample(x, y, ux, uy, LINE_HEIGHT, w, line.bend * step, back)
 
     def finder_input(self, turns: int = 0, slope: float = 0.0) -> tuple[np.ndarray, Frame]:
         """The page at 100 dpi, for text that needs `turns` quarter turns to the left to be

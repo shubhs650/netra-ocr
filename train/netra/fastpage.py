@@ -53,7 +53,7 @@ def halve(image):
 
 
 @numba.njit(cache=True, nogil=True)
-def _sample(image, x0, y0, fx, fy, h, w):
+def _sample(image, x0, y0, fx, fy, h, w, down, back):
     ih, iw = image.shape
     out = np.empty((h, w), np.uint8)
 
@@ -62,7 +62,7 @@ def _sample(image, x0, y0, fx, fy, h, w):
 
     for r in range(h):
         for c in range(w):
-            xs, ys = x0 + c * fx - r * fy, y0 + c * fy + r * fx
+            xs, ys = x0 + c * fx - r * fy - back[c], y0 + c * fy + r * fx + down[c]
             ix, iy, px, py = xs >> 16, ys >> 16, (xs >> 8) & 255, (ys >> 8) & 255
             top = at(iy, ix) * (256 - px) + at(iy, ix + 1) * px
             bottom = at(iy + 1, ix) * (256 - px) + at(iy + 1, ix + 1) * px
@@ -79,12 +79,15 @@ class FastPage(page.Page):
         while len(self.levels) < levels:
             self.levels.append(halve(self.levels[-1]))
 
-    def sample(self, x, y, ux, uy, h, w):
+    def sample(self, x, y, ux, uy, h, w, bend=0.0, middle=0.0):
         step = math.sqrt(ux * ux + uy * uy)
         level = 0
         while step > MOST_REDUCED and level + 1 < len(self.levels):
             step, level = step / 2, level + 1
             x, y, ux, uy = x / 2, y / 2, ux / 2, uy / 2
         x0, y0 = _fixed(x + (ux - uy) / 2 - 0.5), _fixed(y + (uy + ux) / 2 - 0.5)
-        return _sample(self.levels[level], x0, y0, _fixed(ux), _fixed(uy), h, w)
+        t = np.arange(w) + 0.5 - middle
+        down = np.floor(bend * t * t * ux * 65536.0 + 0.5).astype(np.int64)
+        back = np.floor(bend * t * t * uy * 65536.0 + 0.5).astype(np.int64)
+        return _sample(self.levels[level], x0, y0, _fixed(ux), _fixed(uy), h, w, down, back)
 
