@@ -494,3 +494,26 @@ of the new model's:
 | A character costs 7 at most | 0.374% | 0.677% |
 | 400,000 strings | 0.356% | 0.696% |
 | Twice as much of the new text | 0.359% | 0.696% |
+
+## 2026-12-24: small images (machine A)
+
+Not faster, but more correct. An image of a single title, caption or word had too few letters for
+the pipeline to tell the text's size, so small print reached the finder too small. The mean height
+of only two stretches of ink turned out to be good enough. A narrow column of numbers was taken for
+turned text, and single words and a page with a large photo were read upside down.
+
+Blocks and words cut out of the PDFs of `train/data_sources/pdfs_2026.tsv` in the way of
+`train/read_blocks.py`. The number is the mean of the pieces' own error rates:
+
+| Pieces | Before | After |
+| --- | --- | --- |
+| 868 blocks of the training documents, used for tuning | 2.15% | 1.19% |
+| 823 pieces of 1 to 3 words, used for tuning | 3.28% | 2.15% |
+| 915 blocks of the test documents | 2.91% | 2.47% |
+
+On whole pages, the scans, the made pages and the 125 PDF pages kept for reports don't change. The
+146 PDF pages used for tuning go from 0.700% to 0.653%, because of one page with a photo.
+
+What is left in single words is mostly the case of letters that look alike, such as "is" read as
+"iS": without other words, the line's box doesn't show whether they are small.
+

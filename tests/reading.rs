@@ -108,7 +108,7 @@ impl Made {
     }
 }
 
-const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 7] = [
+const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 9] = [
     (700, 500, 0, false, 0, 8, false, 200),
     (1001, 703, 11, false, 90, 20, false, 200),
     (640, 901, -20, true, 60, 12, false, 200),
@@ -116,6 +116,8 @@ const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 7] = [
     (131, 67, 0, false, 10, 5, false, 200),
     (1, 1, 0, false, 0, 1, false, 200),
     (33, 500, 0, false, 0, 5, false, 72),
+    (150, 125, 0, false, 0, 5, false, 200),
+    (125, 700, 0, false, 0, 5, false, 200),
 ];
 const PLACES: [[f64; 7]; 8] = [
     [0.5, 0.5, 1.0, 0.0, 400.0, 25.0, 0.0],
