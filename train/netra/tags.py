@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 import pypdfium2.raw as raw
 
 DEEPEST = 40
+# The private languages with which `make_documents.py` marks what Chromium has no tag for.
+MARKS = {"x-note": "Note", "x-caption": "Caption", "x-contents": "TOCI", "x-formula": "Formula"}
 MOST = 20_000  # elements of one page
 
 
@@ -85,6 +87,7 @@ def _elements(page):
         if not handle or depth > DEEPEST or len(elements) >= MOST:
             return
         kind = _text(raw.FPDF_StructElement_GetType, handle)
+        kind = MARKS.get(_text(raw.FPDF_StructElement_GetLang, handle), kind)
         me = len(elements)
         spans = _spans(handle) if kind in ("TD", "TH") else (1, 1)
         elements.append(Element(kind, parent, *spans))

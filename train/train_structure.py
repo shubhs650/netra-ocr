@@ -11,9 +11,12 @@
 
 import argparse
 import collections
+import functools
 import pickle
 import random
+import struct
 import subprocess
+import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
@@ -22,7 +25,8 @@ import numpy as np
 import pypdfium2
 
 from netra import cells, jats, labels, tables
-from netra.forest import Forest, relative
+from netra.damage import damage
+from netra.forest import UNIT, Forest, relative
 from netra.format import ModelFile, read_tensors
 from netra.structure import Sheet, features, pair_features, slim, units_of, with_neighbors
 from netra.truth import KINDS, settle
@@ -30,6 +34,7 @@ from netra.truth import KINDS, settle
 ROOT = Path(__file__).resolve().parent.parent
 MOST_PAGES = 16  # of one document
 FOLDS = 3
+DOUBT = 1.5 * UNIT
 SETTINGS = {
     "bagging_freq": 1, "bagging_fraction": 0.7, "feature_fraction": 0.5, "lambda_l2": 2, "max_bin": 63, "verbose": -1, "seed": 1,
     "deterministic": True, "force_row_wise": True,
@@ -39,14 +44,35 @@ PAIRS = SETTINGS | {"objective": "binary", "learning_rate": 0.15, "num_leaves": 
 CELLS = SETTINGS | {"objective": "binary", "learning_rate": 0.12, "num_leaves": 16, "min_data_in_leaf": 40, "feature_fraction": 0.6}
 
 
+def split_of(name: str) -> str:
+    """A made document goes with the paper that its text is from."""
+    return splits()[f"pmc-{name.split('-')[1]}" if name.startswith("made-") else name]
+
+
+@functools.cache
 def splits() -> dict[str, str]:
     rows = (ROOT / "train/data_sources/pdfs_2026.tsv").read_text().splitlines()[1:]
     return {row.split("\t")[0]: row.split("\t")[2] for row in rows}
 
 
+def spoiled(stream: bytes, seed: str) -> bytes:
+    """The page source's messages with pages that look scanned. Everything stays in its place."""
+    out, at, r = [], 0, random.Random(seed)
+    while at < len(stream):
+        kind, _, _, width, height, stride, _, length = struct.unpack_from("<HIIIIIIQ", stream, at + 6)
+        head, payload = stream[at : at + 64], stream[at + 64 : at + 64 + length]
+        if kind == 1 and stride == width:
+            grey = np.frombuffer(payload, np.uint8).reshape(height, width)
+            payload = damage(255 - grey, r, r.uniform(0.1, 0.8)).tobytes()
+        out += (head, payload)
+        at += 64 + length
+    return b"".join(out)
+
+
 def look(data: Path, jobs: int):
     """Writes what the engine sees of each document that has a true structure."""
     (data / "look").mkdir(exist_ok=True)
+    engine = next(file for file in (ROOT / "build/netra-proved", ROOT / "build/netra") if file.exists())
 
     def one(file: Path):
         out = data / "look" / f"{file.stem}.jsonl"
@@ -61,9 +87,17 @@ def look(data: Path, jobs: int):
         pages = list(range(1, len(document) + 1))
         if len(pages) > MOST_PAGES:
             pages = pages[:6] + sorted(random.Random(file.stem).sample(pages[6:], MOST_PAGES - 6))
-        command = [ROOT / "ocr", file, "--ocr-all", "--format", "look", "--cores", "1", "--pages", ",".join(map(str, pages)), "--output", out]
-        run = subprocess.run(command, capture_output=True, text=True)
-        if run.returncode:
+        source = [sys.executable, ROOT / "page-source/page_source.py", "--ocr-all", "--pages", ",".join(map(str, pages)), "--", file]
+        stream = subprocess.run(source, capture_output=True).stdout
+        # Every eighth document is a law, and every second one of these stays clean, too.
+        number = int(file.stem.split("-")[-1]) if file.stem.startswith("made-") else 0
+        if number % 2 and number % 16 != 15:
+            stream = spoiled(stream, file.stem)
+        command = [engine, "--models", ROOT / "models", "--cores", "1", "--format", "look"]
+        run = subprocess.run(command, input=stream, capture_output=True)
+        if run.returncode in (0, 3):
+            out.write_bytes(run.stdout)
+        else:
             print(file.stem, run.stderr[-300:])
 
     with ThreadPoolExecutor(jobs) as pool:
@@ -97,10 +131,9 @@ def label_one(job):
 
 
 def label(data: Path, jobs: int):
-    split = splits()
     names = sorted(file.stem for file in (data / "look").glob("*.jsonl"))
     with ProcessPoolExecutor(jobs) as pool:
-        found = list(pool.map(label_one, [(data, name, split[name]) for name in names], chunksize=4))
+        found = list(pool.map(label_one, [(data, name, split_of(name)) for name in names], chunksize=4))
     pages, grids = ([x for one in found for x in one[k]] for k in (0, 1))
     with open(data / "labels.pkl", "wb") as f:
         pickle.dump((pages, grids), f)
@@ -141,24 +174,54 @@ def same_unit(page) -> np.ndarray:
     return np.where(is_unknown, -1, units[a] == units[b])
 
 
+def doubt(pages, jobs: int) -> None:
+    """Forgets labels from tagged PDFs that are most likely wrong. Many programs tag a bold heading
+    as a paragraph, or a whole section as one. The papers and the made documents say what is right:
+    rules learned from them have to find a label possible."""
+    is_sure = [page["name"].startswith(("pmc-", "made-")) for page in pages]
+    xs = [with_neighbors(p["own"], p["sheet"].links) for p in pages]
+    sure = [(p, x) for p, x, is_ in zip(pages, xs, is_sure) if is_]
+    x, y = np.vstack([x for _, x in sure]), np.concatenate([p["kinds"] for p, _ in sure])
+    kinds = learn(LINES | {"num_threads": jobs}, 30, x[y >= 0], y[y >= 0], len(KINDS))
+    guesses = [relative(kinds.scores(x)) for x in xs]
+    pairs = [pair_features(p["sheet"], p["own"], g) for p, g in zip(pages, guesses)]
+    x = np.vstack([x for x, is_ in zip(pairs, is_sure) if is_])
+    y = np.concatenate([same_unit(p) for p, _ in sure])
+    joins = learn(PAIRS | {"num_threads": jobs}, 60, x[y >= 0], y[y >= 0], 1)
+    counts = np.zeros(4, int)
+    for page, x, guess, is_ in zip(pages, pairs, guesses, is_sure):
+        page["joins"] = same_unit(page)
+        if is_:
+            continue
+        own = page["kinds"]
+        is_wrong = (own >= 0) & (guess[np.arange(len(own)), own] < -DOUBT)
+        score = joins.scores(x)[:, 0]
+        is_torn = (page["joins"] >= 0) & (np.where(page["joins"] == 1, score, -score) < -DOUBT)
+        counts += (is_wrong.sum(), (own >= 0).sum(), is_torn.sum(), len(is_torn))
+        page["kinds"] = np.where(is_wrong, -1, own)
+        page["joins"] = np.where(is_torn, -1, page["joins"])
+    print("of the tagged PDFs, %d of %d kinds and %d of %d joints are left out" % tuple(counts))
+
+
 def fit(data: Path, jobs: int):
     with open(data / "labels.pkl", "rb") as f:
         pages, grids = pickle.load(f)
     pages = [page for page in pages if page["split"] == "train"]
+    doubt(pages, jobs)
     parts = folds_of(pages)
     ys = [np.where(np.isin(np.arange(len(p["kinds"])), p["sheet"].body), p["kinds"], -1) for p in pages]
     model = ModelFile()
 
     xs = [with_neighbors(p["own"], p["sheet"].links) for p in pages]
     scores, first = crossed(LINES, 40, xs, ys, parts, len(KINDS), jobs)
-    report("first", scores, ys)
+    report("first", scores, ys, pages)
     first_guesses = [relative(s) for s in scores]
     xs = [with_neighbors(p["own"], p["sheet"].links, g) for p, g in zip(pages, first_guesses)]
     scores, second = crossed(LINES, 40, xs, ys, parts, len(KINDS), jobs)
-    report("second", scores, ys)
+    report("second", scores, ys, pages)
     guesses = [relative(s) for s in scores]
     xs = [pair_features(p["sheet"], p["own"], g) for p, g in zip(pages, guesses)]
-    joins = [same_unit(p) for p in pages]
+    joins = [p["joins"] for p in pages]
     scores, pairs = crossed(PAIRS, 80, xs, joins, parts, 1, jobs)
     known = np.concatenate(joins) >= 0
     print("pairs %.4f" % ((np.concatenate(scores)[:, 0] > 0) == np.concatenate(joins))[known].mean())
@@ -314,10 +377,12 @@ def test(data: Path, jobs: int):
     print(len(pairs), "tables:", score_tables(pairs))
 
 
-def report(name, scores, ys):
+def report(name, scores, ys, pages):
     said, true = np.concatenate(scores).argmax(1), np.concatenate(ys)
     known = true >= 0
     print(name, "%.4f of lines are right" % (said == true)[known].mean())
+    source = np.repeat([page["name"].split("-")[0] for page in pages], [len(y) for y in ys])
+    print("  " + ", ".join("%s %.4f" % (s, (said == true)[known & (source == s)].mean()) for s in np.unique(source[known])))
     for k, kind in enumerate(KINDS):
         both = ((said == k) & (true == k)).sum()
         print("  %-9s%7d  P %.3f  R %.3f" % (kind, (true == k).sum(), both / max(((said == k) & known).sum(), 1), both / max((true == k).sum(), 1)))

@@ -234,9 +234,18 @@ which add up integers, so any build gives the same result. They take about 2 ms 
 | Document | Joins paragraphs that go on after a page's end, and gives headings their levels by their numbers and sizes |
 
 `train/train_structure.py` trains the trees on PDFs that say themselves what their parts are: papers
-from PubMed Central, which come with their text in XML, and tagged PDFs. `train/netra/structure.py`
-and `train/netra/tables.py` are the plain versions of the two steps, and `tests/structure.rs`
-compares them with the engine's.
+from PubMed Central, which come with their text in XML, tagged PDFs, and documents in many layouts
+that `train/make_documents.py` prints with the papers' text. All of it takes about an hour on 4 cores:
+
+```bash
+python train/fetch_fonts.py && python train/fetch_text.py && python train/fetch_pdfs.py
+python train/make_documents.py ../netra-data 1500     # needs Node.js with Playwright and Chromium
+for step in look label fit test; do python train/train_structure.py $step ../netra-data; done
+python tests/make_structure.py                        # the new trees need a new test file
+```
+
+`train/netra/structure.py` and `train/netra/tables.py` are the plain versions of the two steps, and
+`tests/structure.rs` compares them with the engine's.
 
 If a PDF has its own text, the page source sends that and the page's picture. The engine finds the
 lines in the picture as always, but doesn't read them. It puts the PDF's words in their places.

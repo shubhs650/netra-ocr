@@ -55,7 +55,7 @@ Without `--ocr-all`, a page whose own text is sound isn't read from its image.
    tables with their rows and columns.
 
 Each core reads its own page. The networks are convolution-only, with 8-bit weights, and all models take
-2.5 MB together. The [model card](docs/MODEL_CARD.md) says what they learned from.
+2.7 MB together. The [model card](docs/MODEL_CARD.md) says what they learned from.
 [ARCHITECTURE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/ARCHITECTURE.md) and
 [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) have the details.
 

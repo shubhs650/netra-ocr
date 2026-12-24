@@ -572,11 +572,13 @@ impl<'a, 'b> Sheet<'a, 'b> {
         for piece in &own {
             filled.iter_mut().skip(piece.column).take(piece.columns).for_each(|is| *is = true);
         }
-        let small = rows[i]
-            .iter()
-            .flat_map(|&band| pieces[band].iter().map(move |p| bands[band].words[p.first].text))
-            .filter(|text| text.chars().next().is_some_and(|c| c.is_ascii_lowercase()))
-            .count();
+        let mut small = 0;
+        for &band in &rows[i] {
+            for piece in &pieces[band] {
+                let text = bands[band].words[piece.first].text;
+                small += text.starts_with(|c: char| c.is_ascii_lowercase()) as usize;
+            }
+        }
         let later = &looks[i + 1..];
         let mean = |value: &dyn Fn(&RowLook) -> f64| {
             if later.is_empty() {
