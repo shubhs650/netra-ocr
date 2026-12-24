@@ -5,6 +5,7 @@
 
 use crate::act::Act;
 use crate::gemm::{Packed, Runs, RunsMut};
+use crate::quant::{Buffers, Quantized};
 use crate::shape::Window;
 use crate::tensor::{LANES, Tensor, V, blocks, spread, zero};
 use std::ops::Range;
@@ -15,6 +16,7 @@ pub struct Scratch {
     windows: Vec<V>,
     pub(crate) lines: Vec<f32>,
     zeros: Vec<V>,
+    buffers: Buffers,
 }
 
 impl Scratch {
@@ -41,6 +43,7 @@ impl Scratch {
     pub fn bytes(&self) -> usize {
         (self.windows.capacity() + self.zeros.capacity()) * size_of::<V>()
             + self.lines.capacity() * size_of::<f32>()
+            + self.buffers.bytes()
     }
 }
 
@@ -57,9 +60,45 @@ fn output(out: &mut Tensor, y: usize, first: usize) -> RunsMut<'_> {
     RunsMut { data: out.row_mut(y), stride, first }
 }
 
+enum Kernel {
+    Float(Packed),
+    Small(Quantized),
+}
+
+impl Kernel {
+    fn tile_rows(&self) -> usize {
+        match self {
+            Kernel::Float(kernel) => kernel.tile_rows(),
+            Kernel::Small(kernel) => kernel.tile_rows(),
+        }
+    }
+
+    fn input_blocks(&self) -> usize {
+        match self {
+            Kernel::Float(kernel) => kernel.input_blocks(),
+            Kernel::Small(kernel) => kernel.input_blocks(),
+        }
+    }
+
+    fn run(&self, x: Runs, n: usize, act: Act, out: &mut RunsMut, buffers: &mut Buffers) {
+        match self {
+            Kernel::Float(kernel) => kernel.run(x, n, act, out),
+            Kernel::Small(kernel) => kernel.run(x, n, act, out, buffers),
+        }
+    }
+}
+
+/// How an 8-bit layer's integers relate to real numbers.
+pub struct Scales<'a> {
+    /// What each input channel is multiplied by.
+    pub steps: &'a [f32],
+    /// What each output's sum is multiplied by.
+    pub scales: &'a [f32],
+}
+
 pub struct Conv {
     window: Window,
-    packed: Packed,
+    kernel: Kernel,
 }
 
 impl Conv {
@@ -73,7 +112,29 @@ impl Conv {
             let (tap, channel) = (i / lanes, i % lanes);
             if channel < cin { weights[(o * taps + tap) * cin + channel] } else { 0.0 }
         };
-        Conv { window, packed: Packed::new(k, cout, weight, bias) }
+        Conv { window, kernel: Kernel::Float(Packed::new(k, cout, weight, bias)) }
+    }
+
+    /// The same for 8-bit weights. It gives `None` if one isn't from -64 to 64, or if there are more
+    /// than 32,768 inputs.
+    pub fn quantized(
+        window: Window,
+        cin: usize,
+        cout: usize,
+        weights: &[i8],
+        scales: Scales,
+        bias: &[f32],
+    ) -> Option<Conv> {
+        let lanes = blocks(cin) * LANES;
+        let taps = window.kh * window.kw;
+        let k = (taps - 1) * lanes + cin;
+        let weight = |o: usize, i: usize| {
+            let (tap, channel) = (i / lanes, i % lanes);
+            if channel < cin { weights[(o * taps + tap) * cin + channel] } else { 0 }
+        };
+        let step = |i: usize| if i % lanes < cin { scales.steps[i % lanes] } else { 0.0 };
+        let kernel = Quantized::new(k, cout, weight, step, scales.scales, bias)?;
+        Some(Conv { window, kernel: Kernel::Small(kernel) })
     }
 
     pub fn run(
@@ -88,14 +149,14 @@ impl Conv {
         if w.is_one_by_one() {
             for y in rows {
                 let runs = Runs { data: x.row(y), stride: x.stride, first: x.margin };
-                self.packed.run(runs, x.w, act, &mut output(out, y, 0));
+                self.kernel.run(runs, x.w, act, &mut output(out, y, 0), &mut scratch.buffers);
             }
             return;
         }
 
         scratch.grow_zeros(x.nb * x.stride);
-        let tile = self.packed.tile_rows();
-        let stride = scratch.grow_windows(self.packed.input_blocks(), tile);
+        let tile = self.kernel.tile_rows();
+        let stride = scratch.grow_windows(self.kernel.input_blocks(), tile);
         for y in rows {
             let mut first = 0;
             while first < out.w {
@@ -121,7 +182,7 @@ impl Conv {
                     }
                 }
                 let runs = Runs { data: &scratch.windows, stride, first: 0 };
-                self.packed.run(runs, n, act, &mut output(out, y, first));
+                self.kernel.run(runs, n, act, &mut output(out, y, first), &mut scratch.buffers);
                 first += n;
             }
         }

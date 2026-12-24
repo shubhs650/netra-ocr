@@ -36,14 +36,34 @@ pub struct Node {
     pub right: u32,
     pub weight: u32,
     pub bias: u32,
+    /// For a layer with 8-bit weights: a number for each input channel and each output.
+    pub scales: u32,
 }
 
 /// The number that stands for no input, or no tensor.
 pub const NONE: u32 = u32::MAX;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Float,
+    /// From -128 to 127.
+    Byte,
+}
+
+impl Format {
+    fn size(self) -> usize {
+        match self {
+            Format::Float => 4,
+            Format::Byte => 1,
+        }
+    }
+}
+
 pub struct Entry {
     pub name: String,
     pub dims: Vec<usize>,
+    pub format: Format,
+    /// Where it starts among the numbers of its format, and how many it has.
     start: usize,
     len: usize,
 }
@@ -52,7 +72,8 @@ pub struct File {
     pub nodes: Vec<Node>,
     pub tensors: Vec<Entry>,
     pub texts: Vec<(String, String)>,
-    values: Vec<f32>,
+    floats: Vec<f32>,
+    bytes: Vec<i8>,
 }
 
 impl File {
@@ -103,32 +124,57 @@ impl File {
             nodes.push(node(&bytes[HEADER + i * RECORD..HEADER + (i + 1) * RECORD]));
         }
         let mut tensors = Vec::with_capacity(tensor_count);
+        let (mut floats, mut small) = (Vec::new(), Vec::new());
         let mut end = data_at;
         for i in 0..tensor_count {
             let record = &bytes[tensors_at + i * RECORD..tensors_at + (i + 1) * RECORD];
-            let entry = entry(record, data_at, end, bytes.len())?;
-            end = data_at + (entry.start + entry.len) * 4;
+            let mut entry = entry(record, end, bytes.len())?;
+            let start = end.next_multiple_of(ALIGN);
+            if bytes[end..start].iter().any(|&b| b != 0) {
+                return Err(Error("weights: bytes between two tensors"));
+            }
+            end = start + entry.len * entry.format.size();
+            match entry.format {
+                Format::Float => {
+                    entry.start = floats.len();
+                    for b in bytes[start..end].chunks_exact(4) {
+                        let value = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                        if !value.is_finite() {
+                            return Err(Error("weights: a value isn't finite"));
+                        }
+                        floats.push(value);
+                    }
+                }
+                Format::Byte => {
+                    entry.start = small.len();
+                    small.extend(bytes[start..end].iter().map(|&b| b as i8));
+                }
+            }
             tensors.push(entry);
         }
         if end != bytes.len() {
             return Err(Error("weights: bytes after the last tensor"));
         }
         let texts = texts(&bytes[texts_at..texts_at + text_len])?;
-
-        let mut values = Vec::with_capacity((bytes.len() - data_at) / 4);
-        for b in bytes[data_at..].chunks_exact(4) {
-            let value = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-            if !value.is_finite() {
-                return Err(Error("weights: a value isn't finite"));
-            }
-            values.push(value);
-        }
-        Ok(File { nodes, tensors, texts, values })
+        Ok(File { nodes, tensors, texts, floats, bytes: small })
     }
 
+    /// A tensor's numbers, or none if they are bytes.
     pub fn values(&self, tensor: usize) -> &[f32] {
         let entry = &self.tensors[tensor];
-        &self.values[entry.start..entry.start + entry.len]
+        match entry.format {
+            Format::Float => &self.floats[entry.start..entry.start + entry.len],
+            Format::Byte => &[],
+        }
+    }
+
+    /// A tensor's bytes, or none if they are other numbers.
+    pub fn bytes(&self, tensor: usize) -> &[i8] {
+        let entry = &self.tensors[tensor];
+        match entry.format {
+            Format::Float => &[],
+            Format::Byte => &self.bytes[entry.start..entry.start + entry.len],
+        }
     }
 
     pub fn find(&self, name: &str) -> Option<usize> {
@@ -171,19 +217,22 @@ fn node(record: &[u8]) -> Node {
         right: at(12),
         weight: at(13),
         bias: at(14),
+        scales: at(15),
     }
 }
 
 /// Reads a tensor's record. The tensor has to start at the first aligned byte after `end`, where
-/// the one before it stops, so no two can overlap.
-fn entry(record: &[u8], data_at: usize, end: usize, file_len: usize) -> Result<Entry, Error> {
+/// the one before it stops, so no two can overlap. The caller finds out its `start`.
+fn entry(record: &[u8], end: usize, file_len: usize) -> Result<Entry, Error> {
     let name_len = record[..24].iter().position(|&b| b == 0).unwrap_or(24);
     let Ok(name) = std::str::from_utf8(&record[..name_len]) else {
         return Err(Error("weights: a tensor's name isn't text"));
     };
-    if word(record, 24) != 0 {
-        return Err(Error("weights: unknown number format"));
-    }
+    let format = match word(record, 24) {
+        0 => Format::Float,
+        1 => Format::Byte,
+        _ => return Err(Error("weights: unknown number format")),
+    };
     let rank = word(record, 28) as usize;
     if rank > 4 {
         return Err(Error("weights: a tensor has more than 4 dimensions"));
@@ -200,7 +249,7 @@ fn entry(record: &[u8], data_at: usize, end: usize, file_len: usize) -> Result<E
         dims.push(dim as usize);
     }
     let (offset, len) = (long(record, 48), long(record, 56));
-    if len != count * 4 {
+    if len != count * format.size() as u64 {
         return Err(Error("weights: a tensor's length doesn't match its shape"));
     }
     if offset != end.next_multiple_of(ALIGN) as u64 || offset > file_len as u64 {
@@ -209,8 +258,7 @@ fn entry(record: &[u8], data_at: usize, end: usize, file_len: usize) -> Result<E
     if len > file_len as u64 - offset {
         return Err(Error("weights: a tensor is outside the file"));
     }
-    let start = (offset as usize - data_at) / 4;
-    Ok(Entry { name: String::from(name), dims, start, len: count as usize })
+    Ok(Entry { name: String::from(name), dims, format, start: 0, len: count as usize })
 }
 
 fn texts(mut bytes: &[u8]) -> Result<Vec<(String, String)>, Error> {
