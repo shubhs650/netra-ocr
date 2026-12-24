@@ -177,6 +177,65 @@ class Finder:
         return found / max(len(words), 1), units
 
 
+def settle_tables(article: Article, words, labels) -> None:
+    """Gives the lines of a table on the page to one table of the article. Numbers and short texts often
+    stand in several tables or in a caption, too, and then the first look may take a wrong one."""
+    cells = defaultdict(list)  # of each table
+    for u, unit in enumerate(article.units):
+        if unit.cell:
+            cells[unit.cell.table].append(u)
+    texts = {table: {w for u in own for w in article.units[u].words} for table, own in cells.items()}
+    runs = [[]]  # lines of tables that follow each other without other text between them
+    for i, label in enumerate(labels):
+        if label is not None and label.cell:
+            runs[-1].append(i)
+        elif label is not None and label.unit >= 0 and len(words[i]) >= 3 and runs[-1]:
+            if not texts[labels[runs[-1][-1]].cell.table].issuperset(words[i]):
+                runs.append([])
+    for run in filter(None, runs):
+        own = Counter(labels[i].cell.table for i in run)
+        # Some lines are in no table, because the XML file writes their signs in another way.
+        known = [i for i in run if any(texts[table].issuperset(words[i]) for table in own)]
+        votes = {table: sum(texts[table].issuperset(words[i]) for i in known) for table in own}
+        table = max(own, key=lambda table: (votes[table], own[table]))
+        is_small = len({w for i in run for w in words[i]}) < 6 and len(texts[table]) > 24
+        if is_small or len(run) < 0.4 * (run[-1] - run[0] + 1):
+            for i in run:  # numbers in a figure or in the text
+                labels[i] = None
+            continue
+        first, last = run[0], run[-1]
+        if votes[table] < 0.8 * len(known):
+            sure = [i for i in run if labels[i].cell.table == table]
+            first, last = sure[0], sure[-1]
+
+        def is_of_table(i):
+            label = labels[i]
+            if i in run and i not in known:
+                return True
+            if not words[i] or not texts[table].issuperset(words[i]):
+                return False
+            if label is None or label.cell or label.unit < 0:
+                return label is None or label.cell is not None
+            is_end = article.units[label.unit].words[-len(words[i]) :] == words[i]
+            return len(words[i]) < (8 if run[0] < i < run[-1] else 3) and not is_end
+
+        while first > 0 and is_of_table(first - 1):
+            first -= 1
+        while last + 1 < len(words) and is_of_table(last + 1):
+            last += 1
+        for i in range(first, last + 1):
+            label = labels[i]
+            if is_of_table(i) and not (label and label.cell and label.cell.table == table):
+                u = max(cells[table], key=lambda u: fits(article.units[u], words[i]))
+                unit = article.units[u]
+                labels[i] = Label(unit.kind, u, unit.level, 1.0, unit.cell, len(unit.words))
+
+
+def fits(unit: Unit, words) -> tuple[int, int]:
+    """How well a line's words fit into a cell: those that it has, and those that it has besides."""
+    return sum(w in unit.words for w in words), -len(unit.words)
+
+
 def table_words(finder: Finder, look, labels) -> dict[int, list]:
     """For each table with lines on this page the cells of its words, as (line, word, unit). A word
     that several cells have goes to the one whose row and column fit best."""
@@ -289,6 +348,7 @@ def pages_with_labels(article: Article, look_file):
                 near = [n for n in near if n[0] < 60]
                 if near:
                     settle(i, min(near)[1])
+        settle_tables(article, words, labels)
         # A heading is a whole line or several, never a word in a text.
         for i, label in enumerate(labels):
             if label is None:

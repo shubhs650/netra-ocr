@@ -17,14 +17,13 @@ use crate::look::Rule;
 use crate::order::Box;
 use crate::page::PageText;
 use crate::spans::{self, Frame};
+use crate::structure::NOTHING;
 use crate::weights::{Error, File};
 
 const GAP: usize = 22;
 const ROW: usize = 34;
 /// What tells of a row is told again with eight scores.
 const AGAIN: usize = ROW + 8;
-/// In place of a score, where there is no band.
-const NOTHING: f32 = 1e9;
 const HEAD: usize = 15;
 /// A table with more gaps between words isn't one.
 const MOST_GAPS: usize = 20_000;
