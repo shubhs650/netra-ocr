@@ -38,9 +38,9 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M3 | Errors on real modern pages (no gate) | 0.77% of characters on 125 pages of journals, the Federal Register and government reports, with 0.53% missed (`train/read_pdfs.py --first 2`). Some of these errors are in the PDFs' own text, where they use fonts of signs. Most of what is missed are single dashes in cells of tables |
 | M3 | Light text on dark boxes (no gate) | 5.6% of 394 characters wrong on the 11 pages that have some among 251 of the test documents, where it was 27%, and 1.2% of 12,477 on the pages used for tuning, where it was 8.7% (`train/read_light.py`) |
 | M3 | Running heads, footers and page numbers are told from the body (no gate) | 89% of them are found on 218 pages of 109 modern PDFs that the rule wasn't made with, and 94% on 93 pages of old books, whose other pages it was made with. It takes 0.14% of the body's characters for one (`train/fit_heads.py --test`), and part of that is mistakes in the test itself |
-| M4 | No crash on 1,000 malformed inputs | Yes: 3,000 damaged page streams, and 1,000 damaged PDFs |
+| M4 | No crash on 1,000 malformed inputs | Yes: 3,000 damaged page streams, 20,000 damaged JPEG images, and 1,000 damaged PDFs |
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
-| M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up |
+| M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up. Since then 81 ms a page for that PDF with AVX2 on a faster machine, or 60 to 62 with AVX-512 VNNI, and 47 to 55 for JPEG scans of it |
 | M4 | 85% scaling | Yes: no loss measurable on 4 virtual cores. Not measured on more. |
 | M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. Netra is 4.6 times as fast as Indra Tiny with AVX2, and misses both accuracy targets: 0.075 on OmniDocBench (0.058) and 6.4% on BHL (6.2%) |
 | M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 261 to 370. Both now include scaling, adding and storing, and the proof covers those too. |
@@ -66,6 +66,9 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - **New weights:** train in `f32`, then run `train/quantize.py` to put 8-bit ones in `models/`. It
   takes half a minute. `train/run_all.sh` does this at its end. Compare both kinds with
   `train/read_pages.py`, because the loss was measured with the first two sets of weights only.
+- **Speed of the page source:** what PDFium still draws slowly are books in JPEG 2000, at 60 to 70 ms
+  a page. Only a decoder of our own would change that. Turned scans and progressive JPEG files are
+  drawn too, at about 50 ms a page.
 - **Speed:** reading lines takes 70% of a page's time with AVX2, almost all of it in the int8 kernel,
   and 55% with AVX-512 VNNI. A kernel call that does a whole tile, not 6 rows, could save about 5% of
   that with VNNI and 1.5% with AVX2. More than that needs a smaller reader.

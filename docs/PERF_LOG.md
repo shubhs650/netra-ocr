@@ -620,6 +620,66 @@ What changed:
 What drawing still takes, per page: 4 ms for plain digital text, 9 for the grey scan, 13 for the fax,
 47 for the color scan, and 60 to 70 for the books, of which decoding JPEG 2000 is more than half.
 
+## 2026-12-24: from PDF to text, scans go to the engine as JPEG files (machine B)
+
+A page that is nothing but one JPEG image now goes to the engine as that file, and `src/jpeg.rs`
+decodes it. Before is commit 3a03642, and after is the commit that added this section. Measured like
+the section above, best of 7.
+
+| File | One CPU | `--cores 4` |
+| --- | --- | --- |
+| Scan in color, JPEG, 300 dpi, 15 pages | 1.459 → 0.823 | 0.474 → 0.265 |
+| Scan in grey, JPEG, 200 dpi, 15 pages | 0.837 → 0.724 | 0.270 → 0.218 |
+| Digital paper, 15 pages | 0.918 → 0.925 | 0.278 → 0.295 |
+| The same from its text layer | 0.204 → 0.207 | 0.096 → 0.099 |
+| Fax, CCITT, 300 dpi, 15 pages | 0.863 → 0.864 | 0.272 → 0.277 |
+| Books in JPEG 2000, 20 pages | 1.777 → 1.764, 1.769 → 1.769 | 0.603 → 0.603, 0.565 → 0.571 |
+
+Files without such pages gain nothing. Looking for them costs 2 to 3 ms a run, mostly to load the
+module. The digital paper's 17 ms with `--cores 4` are more than that, and in another comparison it
+was 7 ms faster, so most of it is noise. On one CPU, 25 more runs in turns gave 0.911 and 0.912.
+
+Other kinds of scans, 15 pages with `--cores 4`, best of 5:
+
+| Scan in color, JPEG | Before → after |
+| --- | --- |
+| 100 dpi | 0.238 → 0.177 |
+| 150 dpi | 0.244 → 0.191 |
+| 600 dpi | 0.998 → 0.337 |
+| 200 dpi, in a PDF that gives each pixel a point, as if it had 72 dpi | 1.077 → 0.244 |
+| 300 dpi, 4:4:4 with restarts | 0.475 → 0.246 |
+| 300 dpi, 4:2:2 | 0.434 → 0.235 |
+| 300 dpi, progressive, which PDFium still draws | 0.661 → 0.684 |
+
+The programs above are for AVX-512 VNNI. With the AVX2 one, `build/netra-proved`, on the same
+machine, best of 5:
+
+| File | One CPU | `--cores 4` |
+| --- | --- | --- |
+| Digital paper, 15 pages | 1.216 | 0.369 |
+| Scan in color, JPEG, 300 dpi, 15 pages | 1.118 | 0.321 |
+| Scan in grey, JPEG, 200 dpi, 15 pages | 1.030 | 0.293 |
+| Fax, CCITT, 300 dpi, 15 pages | 1.164 | 0.359 |
+| Books in JPEG 2000, 20 pages | 2.074, 2.024 | 0.694, 0.637 |
+
+The decoder alone takes 12.3 ms for the color page at 300 dpi, a file of 1 MB, and 6.1 ms for the
+grey one. PDFium takes 47 and 9. Three quarters of the 12.3 ms are Huffman codes and the transform,
+and most of the rest is scaling to 200 dpi. It gets there so fast because it skips the two color
+components, and because most blocks of a page are flat: 93% on that one.
+
+The decoded page is at most 1 level of 255 from libjpeg's grey component. Scaled, it is on average
+0.2 levels from PDFium's page, and at most 2, except for a few strongly colored pixels. Compared with
+the PDF's own text, the pages have as many errors as before within the noise, 6.1 to 6.3% of the
+characters with all figures and tables. The one that changed is the scan
+that seems to have 72 dpi: from 7.2 to 6.6%, since it is no longer enlarged almost three times.
+
+Tried for the Huffman loop, on both pages:
+
+| Trial | Result |
+| --- | --- |
+| A copy of the reader's state, so that it stays in registers | 12.7 → 12.4 ms, kept |
+| Loading new bits only when fewer than 31 are left | 12.4 → 12.3 ms, kept |
+| A table for 9 or 11 bits, not 10 | 13.9 and 13.0 ms |
 ## 2026-12-24: light text on dark boxes (machine A)
 
 More correct, for 0.5 ms more on most pages. Light text on a dark ground was read badly, above all

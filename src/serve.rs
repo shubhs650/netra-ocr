@@ -8,6 +8,7 @@
 //! There are only a few page buffers, so when all workers are busy the page source has to wait.
 
 use crate::crew::{Crew, Task};
+use crate::jpeg::Decoder;
 use crate::heads::mark_heads;
 use crate::message::{receive, Message, MAX_PAGES};
 use crate::output::{Finished, Format, Source};
@@ -26,6 +27,8 @@ struct Job {
 
 enum Work {
     Image(GreyPage),
+    /// A page whose pixels are still a JPEG file.
+    Jpeg(GreyPage),
     Done(Result<PageText, String>),
 }
 
@@ -120,6 +123,7 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
         for _ in 0..threads {
             scope.spawn(|| {
                 let mut memory = reader.new_memory();
+                let (mut decoder, mut decoded) = (Decoder::new(), GreyPage::default());
                 while let Some(task) = crew.next() {
                     let job = match task {
                         Task::Page(job) => job,
@@ -128,12 +132,21 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                             continue;
                         }
                     };
-                    let is_read = matches!(job.work, Work::Image(_));
+                    let is_read = !matches!(job.work, Work::Done(_));
                     let result = match job.work {
                         Work::Image(image) => {
                             let text = reader.read(&image, &mut memory, &|share| crew.call(share));
                             empty.push(image);
                             text.map(|text| (text, Source::Image))
+                        }
+                        Work::Jpeg(file) => {
+                            let result = decode(&mut decoder, &file, &mut decoded);
+                            empty.push(file);
+                            result
+                                .and_then(|()| {
+                                    reader.read(&decoded, &mut memory, &|share| crew.call(share))
+                                })
+                                .map(|text| (text, Source::Image))
                         }
                         Work::Done(result) => result.map(|mut text| {
                             mark_heads(&mut text);
@@ -177,6 +190,16 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
     received.map(|()| sink.totals)
 }
 
+/// Turns a page whose pixels are a JPEG file into one with pixels.
+fn decode(decoder: &mut Decoder, file: &GreyPage, page: &mut GreyPage) -> Result<(), String> {
+    decoder
+        .decode(&file.pixels, (file.width, file.height), &mut page.pixels)
+        .map_err(String::from)?;
+    (page.width, page.height, page.stride) = (file.width, file.height, file.width);
+    page.dpi = file.dpi;
+    Ok(())
+}
+
 fn receive_all<I: Read, H>(
     input: &mut I,
     empty: &Queue<GreyPage>,
@@ -198,6 +221,7 @@ fn receive_all<I: Read, H>(
                 return if is_whole { Ok(()) } else { Err("the page source left pages out") };
             }
             Message::Grey => Work::Image(page),
+            Message::Jpeg => Work::Jpeg(page),
             Message::Words(text) => {
                 buffer = Some(page);
                 Work::Done(Ok(text))

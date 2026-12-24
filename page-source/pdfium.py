@@ -12,7 +12,8 @@ from ctypes import POINTER, c_char_p, c_double, c_float, c_int, c_uint, c_ulong,
 
 GREY_BITMAP = 1  # FPDFBitmap_Gray
 WITH_ANNOTATIONS = 1  # FPDF_ANNOT
-IMAGE, FORM = 3, 5  # kinds of objects on a page
+TEXT, IMAGE, FORM = 1, 3, 5  # kinds of objects on a page
+INVISIBLE = 3  # FPDF_TEXTRENDERMODE_INVISIBLE
 
 ERRORS = {
     2: "the file can't be read",
@@ -29,6 +30,19 @@ class PdfiumError(Exception):
 
 class Rect(ctypes.Structure):
     _fields_ = [(side, c_float) for side in ("left", "top", "right", "bottom")]
+
+
+class Matrix(ctypes.Structure):
+    """Moves a point to (a x + c y + e, b x + d y + f)."""
+
+    _fields_ = [(name, c_float) for name in "abcdef"]
+
+
+class ImageFacts(ctypes.Structure):
+    _fields_ = [
+        ("width", c_uint), ("height", c_uint), ("dpi_across", c_float), ("dpi_down", c_float),
+        ("bits_per_pixel", c_uint), ("colorspace", c_int), ("mark", c_int),
+    ]
 
 
 FUNCTIONS = {
@@ -48,12 +62,26 @@ FUNCTIONS = {
     "FPDFBitmap_CreateEx": (c_void_p, c_int, c_int, c_int, c_void_p, c_int),
     "FPDFBitmap_Destroy": (None, c_void_p),
     "FPDF_RenderPageBitmap": (None, c_void_p, c_void_p, *[c_int] * 6),
+    "FPDFPage_GetRotation": (c_int, c_void_p),
+    "FPDFPage_GetAnnotCount": (c_int, c_void_p),
     "FPDFPage_CountObjects": (c_int, c_void_p),
     "FPDFPage_GetObject": (c_void_p, c_void_p, c_int),
     "FPDFFormObj_CountObjects": (c_int, c_void_p),
     "FPDFFormObj_GetObject": (c_void_p, c_void_p, c_ulong),
     "FPDFPageObj_GetType": (c_int, c_void_p),
     "FPDFPageObj_GetBounds": (c_int, c_void_p, *[POINTER(c_float)] * 4),
+    "FPDFPageObj_GetMatrix": (c_int, c_void_p, POINTER(Matrix)),
+    "FPDFPageObj_HasTransparency": (c_int, c_void_p),
+    "FPDFPageObj_GetClipPath": (c_void_p, c_void_p),
+    "FPDFClipPath_CountPaths": (c_int, c_void_p),
+    "FPDFClipPath_CountPathSegments": (c_int, c_void_p, c_int),
+    "FPDFClipPath_GetPathSegment": (c_void_p, c_void_p, c_int, c_int),
+    "FPDFPathSegment_GetPoint": (c_int, c_void_p, POINTER(c_float), POINTER(c_float)),
+    "FPDFTextObj_GetTextRenderMode": (c_int, c_void_p),
+    "FPDFImageObj_GetImageMetadata": (c_int, c_void_p, c_void_p, POINTER(ImageFacts)),
+    "FPDFImageObj_GetImageFilterCount": (c_int, c_void_p),
+    "FPDFImageObj_GetImageFilter": (c_ulong, c_void_p, c_int, c_char_p, c_ulong),
+    "FPDFImageObj_GetImageDataRaw": (c_ulong, c_void_p, c_char_p, c_ulong),
     "FPDFText_LoadPage": (c_void_p, c_void_p),
     "FPDFText_ClosePage": (None, c_void_p),
     "FPDFText_CountChars": (c_int, c_void_p),

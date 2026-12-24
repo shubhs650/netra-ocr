@@ -14,6 +14,7 @@ has the design and its reasons.
 | `elementwise.rs`, `resample.rs`, `act.rs` | The other layers, and activations |
 | `reference.rs` | A plain, slow version of every layer, kept as the check on the fast ones |
 | `message.rs` | Reads and checks the [pages](PIPE.md) that the page source sends |
+| `jpeg.rs` | Turns a scan's JPEG file into a grey page. The worker that reads the page does this first. |
 | `page.rs` | A page's image, and the lines and words read from it |
 | `read.rs` | Reads a page, by the steps in [PIPELINE.md](PIPELINE.md) |
 | `boxes.rs` | Light text on dark boxes becomes dark text on paper |
