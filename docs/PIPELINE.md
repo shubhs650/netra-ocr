@@ -133,3 +133,25 @@ lines of small print set close together would run into each other.
 4. The rest is read column by column, each by these same rules. A narrow column of numbers or marks
    that stand beside the next column's lines belongs to those lines.
 5. A column is cut into blocks where the space between lines or the size of the text changes.
+
+## Running heads, footers and page numbers
+
+Each line is one of these kinds: `body`, `header`, `footer` or `page number`. JSON gives it as `kind`.
+hOCR gives the line the class `ocr_line`, `ocr_header`, `ocr_footer` or `ocr_pageno`. The format
+`body` leaves out all but the first kind. Pages with a text layer get kinds, too.
+
+1. Lines side by side make a row. At the top and at the bottom, the rows are looked at from the edge
+   inwards, up to four of them, until one belongs to the body.
+2. A row gets points for what it has, such as a large gap to the next row, a place near the edge, a
+   number at one end, capitals, small print or a web address. Other things cost points, such as a
+   small first letter or a comma at the end. With more than 0 points it is a head or a foot.
+   `train/fit_heads.py` finds the points by logistic regression, and `src/heads.rs` has them.
+3. A line of such a row that is only a number, or like "Page 3 of 12", is a page number.
+
+An image with less than 5 rows, or less than 25 line heights high, is only a part of a page, and all
+of it is body. The rule looks at one page at a time, so a head that looks like a title of a section
+may stay in the body.
+
+Nobody had to label pages for this. In a PDF, what repeats in the same place on the next pages is a
+head or a foot. On a scan, it is what the proofread book doesn't have.
+
