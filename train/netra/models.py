@@ -55,9 +55,27 @@ def reader(classes: int, width: int = 256, depth: int = 5) -> Graph:
 
 
 
+def tall_reader(classes: int, width: int = 256, kernels=(7, 11, 15, 11)) -> Graph:
+    """As many multiply-adds as `reader`, but with more of them while the line still has height,
+    and with a longer reach along the line."""
+    g = Graph()
+    x = g.conv(0, 24, 3, stride=2, act="relu")
+    x = residual(g, separable(g, x, 48, 3, stride=2), 3)
+    x = residual(g, separable(g, x, 64, 3, stride=(2, 1)), 3)
+    skip = g.conv(x, 128, (4, 1), pad=(0, 0), act="relu")
+    x = separable(g, skip, width, (1, 5), stride=(1, 2))
+    for k in kernels:
+        x = residual(g, x, (1, k))
+    x = g.add(g.upsample(g.conv(x, 128), (1, 2)), skip, act="relu")
+    x = residual(g, x, (1, 5))
+    g.conv(x, classes)
+    return g
+
+
 # The designs that were tried, by name. docs/MODELS.md has what each one reached.
 READERS = {
     "base": reader,
+    "tall": tall_reader,
 }
 FINDERS = {
     "base": finder,

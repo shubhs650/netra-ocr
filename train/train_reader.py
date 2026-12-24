@@ -59,7 +59,7 @@ class ReaderTraining(Training):
             scores = self.net(x.contiguous(memory_format=torch.channels_last))
         logs = steps_of(scores.float(), CLASSES).log_softmax(-1).transpose(0, 1)
         columns = torch.full((len(images),), logs.shape[0], dtype=torch.long)
-        loss = F.ctc_loss(logs, labels, columns, lengths, reduction="sum", zero_infinity=True)
+        loss = F.ctc_loss(logs, labels.to(self.device), columns, lengths, reduction="sum", zero_infinity=True)
         return loss / lengths.sum(), len(images)
 
     def check(self):

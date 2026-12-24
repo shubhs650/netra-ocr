@@ -203,8 +203,8 @@ class LineMaker:
         line = Line((x0 + x1) / 2, cy, math.cos(slope), math.sin(slope), x1 - x0, high)
         return FastPage(grey, levels=2 if step < 3 else 5).cut(line)
 
-    def make(self, level: float | None = None, jitter: float = 1.0):
-        """One line as uint8 (255 is ink) and its text."""
+    def raw(self, level: float | None = None):
+        """One line before it is cut out: the scan, its box and its text."""
         r = self.rng
         while True:
             text = self.text.line(self.length())
@@ -220,12 +220,16 @@ class LineMaker:
             grey = damage(ink, r, random_level(r) if level is None else level)
             if r.random() < 0.03:
                 grey = 255 - grey
+            return grey, box, text
+
+    def make(self, level: float | None = None, jitter: float = 1.0):
+        """One line as uint8 (255 is ink) and its text."""
+        while True:
+            grey, box, text = self.raw(level)
             crop = self.crop(grey, box, jitter)
-            columns = crop.shape[1] // 4
-            if columns < fewest_columns(text) or crop.shape[1] > 2048:
-                self.skipped = getattr(self, "skipped", 0) + 1
-                continue
-            return np.round(crop * 255).astype(np.uint8), text
+            # Some fonts are so narrow that there is less than a column for each letter.
+            if crop.shape[1] // 4 >= fewest_columns(text) and crop.shape[1] <= 2048:
+                return np.round(crop * 255).astype(np.uint8), text
 
 
 def fewest_columns(text: str) -> int:

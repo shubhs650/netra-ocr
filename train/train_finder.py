@@ -40,7 +40,8 @@ def crops(folder: Path, seed: int, batch: int, height: int, width: int):
             for _ in range(max(1, round(h * w / (height * width)))):
                 y = 16 * rng.randint(0, max(0, h - height) // 16)
                 x = 16 * rng.randint(0, max(0, w - width) // 16)
-                pool.append([cut(a, y, x, height, width) for a in page])
+                pool.append([cut(page[0], y, x, height, width)]
+                            + [cut(a, y // 4, x // 4, height // 4, width // 4) for a in page[1:]])
             if len(pool) >= 12 * batch:
                 rng.shuffle(pool)
                 while len(pool) > 6 * batch:
@@ -49,8 +50,6 @@ def crops(folder: Path, seed: int, batch: int, height: int, width: int):
 
 
 def cut(a, y, x, height, width):
-    s = 1 if a.dtype == np.uint8 and a.ndim == 2 and a.shape[0] > 700 else 4
-    y, x, height, width = y // s, x // s, height // s, width // s
     out = np.zeros((*a.shape[:-2], height, width), a.dtype)
     part = a[..., y : y + height, x : x + width]
     out[..., : part.shape[-2], : part.shape[-1]] = part

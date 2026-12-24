@@ -328,9 +328,10 @@ class PageMaker:
         "form": (10, {"form": 35, "table": 30, "text": 10, "heading": 10, "list": 10, "gap": 10}),
         "contents": (5, {"contents": 70, "heading": 15, "gap": 10}),
         "drawing": (5, {"figure": 65, "form": 15, "table": 10, "list": 5}),
+        "plain": (0, {"text": 90, "heading": 10}),  # one column, for tests of the text alone
     }
 
-    def make(self, level: float | None = None, skew: float | None = None) -> MadePage:
+    def make(self, level: float | None = None, skew: float | None = None, kind: str | None = None) -> MadePage:
         r = self.rng
         w, h = r.choices(SIZES, (45, 25, 8, 10, 7, 3))[0]
         if r.random() < 0.06:
@@ -338,7 +339,7 @@ class PageMaker:
         self.pen = Pen(self.fonts, r, h, w)
         self.printed: list[Printed] = []
         self.photos, self.holes, ignore = [], [], []
-        kind = r.choices(list(self.MIXES), [m[0] for m in self.MIXES.values()])[0]
+        kind = kind or r.choices(list(self.MIXES), [m[0] for m in self.MIXES.values()])[0]
         points = r.uniform(8.5, 12.5) if r.random() < 0.8 else r.uniform(5.5, 8.5) if r.random() < 0.7 else r.uniform(12.5, 18)
         kinds = {"Serif": 60, "Sans Serif": 28, "Monospace": 9, "Display": 3}
         body = random_style(self.fonts, r, points * PT, {"Serif": 92, "Monospace": 8} if kind == "book" else kinds)

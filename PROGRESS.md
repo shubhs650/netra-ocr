@@ -7,7 +7,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | --- | --- |
 | M0. Foundation | Done |
 | M1. Compute core | Done |
-| M2. Data and models | Not started |
+| M2. Data and models | Data done; first weights in `models/`, training goes on |
 | M3. Reading a page | All steps run, waits for trained weights to measure its gate |
 | M4. PDF to text at full speed | All parts connected, gates not measured |
 | M5. Public benchmark | Not started |
