@@ -135,6 +135,11 @@ impl Decoder {
         }
     }
 
+    /// The confidence of the last line's most doubtful character.
+    pub fn least_confidence(&self) -> f32 {
+        self.chars.iter().fold(1.0, |least, char| least.min(char.confidence))
+    }
+
     /// The scores of each step's blank and of its best other class.
     fn find_tops(&mut self, scores: &Tensor, classes: usize, steps: usize) {
         if steps > 1 {
@@ -179,7 +184,7 @@ impl Decoder {
         classes: &Classes,
         language: &Language,
     ) {
-        if self.chars.iter().all(|char| char.confidence >= DOUBTFUL) {
+        if self.least_confidence() >= DOUBTFUL {
             return;
         }
         self.beam.read(scores, &self.tops, classes, language);

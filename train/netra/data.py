@@ -18,21 +18,25 @@ MOST_LINES = 256
 
 
 class Lines:
-    """Endless batches of about the same number of pixels, each of lines of about one width."""
+    """Endless batches of about the same number of pixels, each of lines of about one width.
 
-    def __init__(self, folder: Path, seed: int, columns: int, shards_at_once: int = 6):
-        self.folder, self.columns, self.at_once = folder, columns, shards_at_once
+    `counts` says how many shards of each folder are in use at once, and so how the lines mix."""
+
+    def __init__(self, counts: dict[Path, int], seed: int, columns: int):
+        self.counts, self.columns = counts, columns
         self.rng = random.Random(seed)
-        self.uses: dict[str, int] = {}
+        self.uses: dict[Path, int] = {}
 
     def shards(self):
         """The shards that were used least, so new ones come first while they are being made."""
-        paths = sorted(self.folder.glob("*.npz"))
-        self.rng.shuffle(paths)
-        paths.sort(key=lambda p: self.uses.get(p.name, 0))
-        chosen = paths[: self.at_once]
+        chosen = []
+        for folder, count in self.counts.items():
+            paths = sorted(folder.glob("*.npz"))
+            self.rng.shuffle(paths)
+            paths.sort(key=lambda p: self.uses.get(p, 0))
+            chosen += paths[:count]
         for p in chosen:
-            self.uses[p.name] = self.uses.get(p.name, 0) + 1
+            self.uses[p] = self.uses.get(p, 0) + 1
         return chosen
 
     def __iter__(self):
