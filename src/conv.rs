@@ -208,7 +208,7 @@ impl Conv {
                         grow_windows(&mut scratch.windows, 1, tile);
                         for b in 0..blocks {
                             let run = source.get(b, first, &mut scratch.windows[..n]);
-                            kernel.quantize(b, run, &mut scratch.numbers);
+                            kernel.quantize(b, run, self.before.is_some(), &mut scratch.numbers);
                         }
                         let other = self.after.map(|act| {
                             let first = other.margin + first;

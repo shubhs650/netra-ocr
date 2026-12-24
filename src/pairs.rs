@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A matrix kernel for 8-bit weights that needs no assembly. It has the interface of the crate
-//! `int8` and gives the same sums, but multiplies numbers of 16 bits.
+//! `int8` and gives the same results, but multiplies numbers of 16 bits.
 
 use crate::gemm::ROWS;
-use crate::tensor::LANES;
+use crate::tensor::{LANES, V};
+use std::simd::cmp::SimdPartialOrd;
 use std::simd::num::SimdInt;
-use std::simd::{ToBytes, i16x16, i32x8, i32x16, simd_swizzle};
+use std::simd::{Select, StdFloat, ToBytes, i16x16, i32x8, i32x16, simd_swizzle};
 
 /// Outputs that the kernel gives at once for each row.
 pub const OUTPUTS: usize = 16;
@@ -18,7 +19,10 @@ const LARGEST: i8 = 64;
 /// Sums of this many products stay below 2^31.
 const MOST_INPUTS: usize = 1 << 15;
 const PAIRS: usize = LANES / 2;
-const SUMS: usize = ROWS * OUTPUTS;
+const VECTORS: usize = OUTPUTS / LANES;
+
+/// Six rows of eight outputs.
+type Rows = [V; ROWS];
 
 /// The weights of 16 outputs for 8 inputs: for each two inputs, those of 8 outputs side by side.
 type Weights = [[i16x16; 2]; PAIRS];
@@ -48,10 +52,21 @@ impl Panel {
         Some(Panel { weights: panel })
     }
 
-    /// The sums of 6 rows and 16 outputs. That of row `r` and output `o` is number `16 r + o`.
-    /// Input `8 b + i` of row `r` is `x[b * stride + 8 r + i]`.
-    pub fn multiply(&self, x: &[Number], stride: usize, sums: &mut [i32; SUMS]) {
-        multiply(x, stride, &self.weights, sums);
+    /// Six rows of 16 outputs, in blocks of 8. Input `8 b + i` of row `r` is
+    /// `x[b * stride + 8 r + i]`. `scales` has a scale for each output, and then the biases.
+    ///
+    /// A sum is scaled, `other` is added, and `least` has the lower bounds before and after that. A
+    /// sum that is no number gives the bound.
+    pub fn fill(
+        &self,
+        x: &[Number],
+        stride: usize,
+        scales: &[f32; 2 * OUTPUTS],
+        least: &[f32; 2],
+        other: [&Rows; VECTORS],
+        out: [&mut Rows; VECTORS],
+    ) {
+        fill(x, stride, &self.weights, scales, least, other, out);
     }
 }
 
@@ -79,16 +94,34 @@ macro_rules! step {
     };
 }
 
-macro_rules! store_sums {
-    ($out:ident, $sums:ident, $($r:literal)*) => {
-        $( $out[2 * $r] = $sums[$r][0].to_array(); )*
-        $( $out[2 * $r + 1] = $sums[$r][1].to_array(); )*
+/// `x`, or `least` where `x` isn't greater. It is one instruction.
+#[inline(always)]
+fn at_least(least: V, x: V) -> V {
+    x.simd_gt(least).select(x, least)
+}
+
+macro_rules! store {
+    ($sums:ident, $o:literal, $scales:ident, $least:ident, $other:ident, $out:ident,
+        $($r:literal)*) => {
+        let (scale, bias) = (V::from_array($scales[$o]), V::from_array($scales[VECTORS + $o]));
+        $(
+            let scaled = $sums[$r][$o].cast::<f32>().mul_add(scale, bias);
+            $out[$o][$r] = at_least($least[1], at_least($least[0], scaled) + $other[$o][$r]);
+        )*
     };
 }
 
 #[inline(never)]
-fn multiply(x: &[Number], stride: usize, weights: &[Weights], out: &mut [i32; SUMS]) {
-    let mut sums = [[i32x8::splat(0); 2]; ROWS];
+fn fill(
+    x: &[Number],
+    stride: usize,
+    weights: &[Weights],
+    scales: &[f32; 2 * OUTPUTS],
+    least: &[f32; 2],
+    other: [&Rows; VECTORS],
+    out: [&mut Rows; VECTORS],
+) {
+    let mut sums = [[i32x8::splat(0); VECTORS]; ROWS];
     let mut at = 0;
     for w in weights {
         let x: &[[Number; LANES]; ROWS] =
@@ -99,7 +132,9 @@ fn multiply(x: &[Number], stride: usize, weights: &[Weights], out: &mut [i32; SU
         step!(sums, x, w, 3, 0 1 2 3 4 5);
         at += stride;
     }
-    let out: &mut [[i32; LANES]; 2 * ROWS] = out.as_chunks_mut().0.try_into().unwrap();
+    let scales: &[[f32; LANES]; 2 * VECTORS] = scales.as_chunks().0.try_into().unwrap();
+    let least = least.map(V::splat);
     // Written out like this, the sums stay in registers.
-    store_sums!(out, sums, 0 1 2 3 4 5);
+    store!(sums, 0, scales, least, other, out, 0 1 2 3 4 5);
+    store!(sums, 1, scales, least, other, out, 0 1 2 3 4 5);
 }

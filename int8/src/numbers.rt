@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Turns floats into the numbers from 0 to 255 that `wide::Panel` takes, in AVX-512.
+
+ghost { from native.List use get_or };
+
+use super::at_least;
+use core::num::MaybeNan;
+use std::simd::f32x8;
+
+/// Floats from 2^23 to 2^24 are whole numbers. So adding this one rounds, and the number is then in
+/// the float's lowest bits.
+const ZERO: f32 = 8_388_608.0;
+const MOST: f32 = 8_388_863.0;
+
+/// The lowest byte of each of 32 floats. The instruction takes 64 places, but only the first 32
+/// matter.
+const PLACES: [u8; 64] = [
+    0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60,
+    64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124,
+    0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60,
+    64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124,
+];
+
+/// It has what the instructions need besides their arguments.
+#[derive(Drop)]
+pub struct Rounder {
+    places: [u8; 64],
+    ghost right: { specs.ArePlaces places },
+}
+
+impl Rounder {
+    #[total]
+    pub fn new() -> Rounder {
+        Rounder { places: PLACES }
+    }
+
+    /// The numbers of `x * step`, halves rounded to the even neighbor. It panics unless there is a
+    /// multiple of 8 vectors, and `out` has as many places as they have lanes.
+    pub fn round(&self, out: &mut [u8], x: &[f32x8], step: &f32x8) {
+        assert!(x.len() % 8 == 0 && out.len() % 8 == 0 && out.len() / 8 == x.len());
+        round(out, x, step, &self.places);
+    }
+}
+
+/// Number `8 * r + k` is that of lane `k` of `x[r]`.
+#[total]
+pub asm fn round(out: &mut [u8], x: &[f32x8], step: &f32x8, places: &[u8; 64])
+    requires whole { length x.now % 8 ≡ 0 }
+    requires room { length out.old ≡ 8 * length x.now }
+    requires right { specs.ArePlaces places.now }
+    ensures { specs.AreNumbers x.now step.now out.new }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" { specs.rounds_in_avx512 }
+{
+    let mut i = 0;
+    while i < out.len() {
+        out[i] = number(x[i / 8].as_array()[i % 8], step.as_array()[i % 8]);
+        i += 1;
+    }
+}
+
+#[total]
+fn number(x: f32, step: f32) -> u8
+    ensures { result ≡ specs.number x step }
+{
+    let zero = MaybeNan::<f32>::new(ZERO);
+    let float = MaybeNan::<f32>::new(x).mul_add(MaybeNan::<f32>::new(step), zero);
+    let whole = at_most(MOST, at_least(ZERO, f32::from_bits(float.to_bits())));
+    (whole.to_bits() % 256) as u8
+}
+
+/// `x` if it is smaller, and otherwise `most`.
+#[total]
+fn at_most(most: f32, x: f32) -> f32
+    ensures { result ≡ specs.at_most most x }
+{
+    if x < most { x } else { most }
+}

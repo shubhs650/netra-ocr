@@ -350,6 +350,7 @@ and the 95 scans is the same as before.
 | 125 others | 1,341 → 1,330 |
 
 Most of what is left is in tables and charts, or where a PDF's own order is another one.
+
 ## 2026-12-24: the layers around the int8 kernels (machine B)
 
 Before is commit 1671e86, and after is the commit that added this section. Both give the same bits.
@@ -517,3 +518,64 @@ On whole pages, the scans, the made pages and the 125 PDF pages kept for reports
 What is left in single words is mostly the case of letters that look alike, such as "is" read as
 "iS": without other words, the line's box doesn't show whether they are small.
 
+## 2026-12-24: int8 kernels that also scale, add and store (machine B)
+
+Before is commit 46dc06d, and after is this section's change on top of it. The proved kernels now
+turn their sums into `f32`, scale them, add another image and store the result, which was a second
+pass in plain Rattle. With AVX-512, a second proved function turns `f32` into bytes. The text, JSON
+and hOCR of the paper's 15 pages are the same as before in all three programs.
+
+`build/network-proved` and `-wide` on one thread, best of 8, with the change on top of commit
+6b85ef6. The weights of the two new readers are random:
+
+| Model and image | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| Present reader, 32x1120 | 1.151 → 1.136 ms | 0.552 → 0.533 ms |
+| `tall_reader`, 32x1120 | 1.221 → 1.201 ms | 0.644 → 0.620 ms |
+| `large_reader`, 32x1120 | 2.518 → 2.396 ms | 1.223 → 1.180 ms |
+| Finder, 1168x832 | 14.12 → 13.15 ms | 10.75 → 10.02 ms |
+
+One layer of 8-bit weights with all its steps, in µs for a row of the image:
+
+| Layer | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| 256x256, 140 columns | 95.6 → 95.8 | 37.8 → 34.4 |
+| 128x256, 140 columns | 52.8 → 51.1 | 22.6 → 19.7 |
+| 128x128, 280 columns | 53.6 → 51.7 | 24.5 → 20.8 |
+| 64x64, 280 columns | 16.6 → 15.5 | 8.9 → 7.2 |
+
+Page 2 of "Attention Is All You Need" at 200 dpi, `build/page-proved` and `-wide`, best of 8 rounds
+of 15 runs:
+
+| Step | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| Find lines | 11.3 → 10.2 ms | 8.2 → 7.8 ms |
+| Read lines | 56.1 → 54.7 ms | 26.8 → 25.4 ms |
+| Whole page | 80.0 → 77.6 ms | 47.7 → 45.9 ms |
+
+The same again on top of commit 6b85ef6 gave 79.6 → 78.8 and 47.8 → 46.5 ms for the whole page, so
+the gain with AVX2 is 1 to 3%, about as much as such runs differ.
+
+All 15 pages of the paper, with `--cores N --stats`, best of 5, in pages/s:
+
+| Workers | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| 1 | 16.0 → 16.4 | 25.4 → 26.1 |
+| 2 | 31.4 → 32.2 | 48.4 → 50.2 |
+| 4 | 58.4 → 59.6 | 86.1 → 88.1 |
+
+`tools/prove.sh kernel` now measures the last steps too, and still gives 91 to 114 G/s with AVX2 and
+261 to 370 with VNNI.
+
+Tried, and not kept:
+
+| Trial | Result |
+| --- | --- |
+| Storing in a function of its own, after the kernel (in C) | 14 to 17 ns a call, against 1 to 6 for a kernel that ends with it |
+| Making bytes with 512-bit vectors in plain Rattle | Rattle splits them into 256-bit pieces |
+| Making bytes with 512-bit code everywhere | The depthwise layer just before it, in 256-bit code, got slower by more than that saved. So it runs only for 128 pixels or more at once. |
+| Loading 64 bytes in two halves, in case they were stored just before | `large_reader` took 1.163 ms, not 1.144 |
+
+What is left with VNNI: each call of the kernel for 6 rows costs about 10 ns of 75 before and after
+its loop. One call for a whole tile would save most of that, by estimate 5% of a line with VNNI and
+1.5% with AVX2.

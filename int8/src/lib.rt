@@ -9,8 +9,12 @@
 
 ghost { from native.List use get_or };
 
+use core::num::MaybeNan;
+use core::num::casts::FloatCast;
 use std::marker::Model;
+use std::simd::f32x8;
 
+pub mod numbers;
 pub mod wide;
 
 /// Rows that the kernel takes at once.
@@ -18,7 +22,10 @@ pub const ROWS: usize = 6;
 /// Outputs that the kernel gives for each row.
 pub const OUTPUTS: usize = 16;
 
-/// The weights of 16 outputs, checked once, so that `multiply` can't overflow.
+/// Eight channels of 6 pixels.
+pub type Rows = [f32x8; ROWS];
+
+/// The weights of 16 outputs, checked once, so that `fill` can't overflow.
 #[derive(Drop)]
 pub struct Panel {
     weights: Vec<i8>,
@@ -33,7 +40,7 @@ impl Model for Panel {
 }
 
 impl Panel {
-    /// Takes the weights in the order that `add_products` describes.
+    /// Takes the weights in the order that the function `fill` describes.
     ///
     /// It gives `None` unless there are 16 for each input, a multiple of 8 inputs and at most
     /// 32,768, and no weight beyond 64 either way.
@@ -47,12 +54,20 @@ impl Panel {
         Some(Panel { weights })
     }
 
-    /// The sums of 6 rows and 16 outputs. It panics if `x` is too short.
-    pub fn multiply(&self, x: &[u8], stride: usize, sums: &mut [i32; 96])
-        ensures { specs.AddsProducts 16 x.now stride self.now sums.new }
-    {
+    /// Six rows of 16 outputs, in blocks of 8. It panics if `x` is too short.
+    pub fn fill(
+        &self,
+        x: &[u8],
+        stride: usize,
+        scales: &[f32; 32],
+        least: &[f32; 2],
+        other: [&Rows; 2],
+        out: [&mut Rows; 2],
+    ) {
         assert!(is_in_reach(stride, self.weights.len(), x.len()));
-        add_products(sums, x, stride, &self.weights);
+        let [out0, out1] = out;
+        let [other0, other1] = other;
+        fill(out0, out1, x, stride, &self.weights, scales, least, other0, other1);
     }
 }
 
@@ -87,26 +102,72 @@ fn is_in_reach(stride: usize, weights: usize, inputs: usize) -> bool
     }
 }
 
-/// Adds up the products of 6 rows of inputs and 16 columns of weights.
+/// Six rows of inputs times 16 columns of weights, scaled and added to an image.
 ///
 /// Input `8 * b + i` of row `r` is at `stride * b + 8 * r + i`, for `i` below 8, so a row's inputs
 /// lie in blocks of 8. That is how the engine's tensors hold their channels, with pixels as rows.
-/// Weight `i` of output `o` is at `64 * (i / 4) + 4 * o + i % 4`, and the sum of row `r` and output
-/// `o` at `16 * r + o`.
+/// Weight `i` of output `o` is at `64 * (i / 4) + 4 * o + i % 4`. Output `8 * b + k` of row `r`
+/// goes to lane `k` of `outb[r]`. `specs.finished` says what becomes of its sum.
 #[total]
-pub asm fn add_products(sums: &mut [i32; 96], x: &[u8], stride: usize, w: &[i8])
+pub asm fn fill(
+    out0: &mut Rows,
+    out1: &mut Rows,
+    x: &[u8],
+    stride: usize,
+    w: &[i8],
+    scales: &[f32; 32],
+    least: &[f32; 2],
+    other0: &Rows,
+    other1: &Rows,
+)
     requires whole { length w.now % 128 ≡ 0 }
     requires short { length w.now ≤ 16 * specs.MOST_INPUTS }
     requires in_reach { specs.IsInReach 16 stride (length w.now) (length x.now) }
     requires small_weights { specs.AreWithin 64 w.now }
-    ensures { specs.AddsProducts 16 x.now stride w.now sums.new }
+    ensures {
+        let gives = specs.Gives 16 x.now stride w.now scales.now least.now in
+        gives 0 other0.now out0.new × gives 1 other1.now out1.new
+    }
     for "x86-64-v3" { specs.in_avx2 }
 {
-    let mut slot = 0;
-    while slot < 96 {
-        sums[slot] = one_sum(x, stride, w, slot / 16, slot % 16);
-        slot += 1;
+    let mut row = 0;
+    while row < 6 {
+        out0[row] = eight(x, stride, w, scales, least, &other0[row], row, 0);
+        out1[row] = eight(x, stride, w, scales, least, &other1[row], row, 1);
+        row += 1;
     }
+}
+
+/// Eight outputs of one row, by the formula.
+#[total]
+fn eight(
+    x: &[u8],
+    stride: usize,
+    w: &[i8],
+    scales: &[f32; 32],
+    least: &[f32; 2],
+    other: &f32x8,
+    row: usize,
+    block: usize,
+) -> f32x8
+    requires whole { length w.now % 128 ≡ 0 }
+    requires short { length w.now ≤ 16 * specs.MOST_INPUTS }
+    requires in_reach { specs.IsInReach 16 stride (length w.now) (length x.now) }
+    requires small_weights { specs.AreWithin 64 w.now }
+    requires inside { row < 6 × block < 2 }
+    ensures {
+        specs.GivesEight 16 x.now stride w.now scales.now least.now row block other.now result
+    }
+{
+    let mut eight = [0.0; 8];
+    let mut k = 0;
+    while k < 8 {
+        let o = 8 * block + k;
+        let sum = one_sum(x, stride, w, row, o);
+        eight[k] = finished(sum, scales[o], scales[16 + o], other.as_array()[k], least);
+        k += 1;
+    }
+    f32x8::from_array(eight)
 }
 
 /// One row's inputs times one output's weights, by the formula.
@@ -129,4 +190,28 @@ fn one_sum(x: &[u8], stride: usize, w: &[i8], row: usize, output: usize) -> i32
         i += 1;
     }
     sum
+}
+
+/// What becomes of a sum.
+#[total]
+fn finished(sum: i32, scale: f32, bias: f32, other: f32, least: &[f32; 2]) -> f32
+    ensures {
+        let least_at = specs.float_at least.now in
+        result ≡ specs.finished sum scale bias (least_at 0) other (least_at 1)
+    }
+{
+    // Some of these may be a NaN, and arithmetic doesn't say which one.
+    let float: MaybeNan<f32> = FloatCast::cast(sum);
+    let product = float.mul_add(MaybeNan::<f32>::new(scale), MaybeNan::<f32>::new(bias));
+    let scaled = MaybeNan::<f32>::new(at_least(least[0], f32::from_bits(product.to_bits())));
+    let total = scaled + MaybeNan::<f32>::new(other);
+    at_least(least[1], f32::from_bits(total.to_bits()))
+}
+
+/// `x` if it is greater, and otherwise `least`, also if `x` isn't a number.
+#[total]
+fn at_least(least: f32, x: f32) -> f32
+    ensures { result ≡ specs.at_least least x }
+{
+    if x > least { x } else { least }
 }
