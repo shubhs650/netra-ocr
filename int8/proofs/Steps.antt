@@ -1,0 +1,25 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the proofs of both kernels need to run their code.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from RattleAssembly.Proofs.Running use Branches
+from std.Bool use Bool, false, true
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+abbrev pub Each : (count : ℕ) → (ℕ → Type 0) → Type 0
+Each zero _ = Unit
+Each (suc count) P = P 0 × Each count λ v. P (suc v)
+
+pub each : (count : ℕ) (P : ℕ → Type 0) → Each count P → (v : ℕ) → v < count → P v
+each zero P _ v is_in = absurd omega
+each (suc count) P all zero _ = all.0
+each (suc count) P all (suc v) is_in = each count (λ v. P (suc v)) all.1 v omega
+
+pub decide : {known : Option Bool} {holds : Bool} {Taken Passed : Type 0}
+    → known ≡ some holds
+    → (holds ≡ true → Taken)
+    → (holds ≡ false → Passed)
+    → Branches known Taken Passed
+decide is taken passed = rw is (taken, passed)

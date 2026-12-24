@@ -34,8 +34,10 @@ python="${NETRA_PYTHON:-python3}"
 is_fresh() {
   [ -x "$1" ] && [ -z "$(find "$root/src" "$root/programs" "$root/int8" -newer "$1" -print -quit)" ]
 }
-# The proved engine is faster, but `tools/prove.sh engine` takes minutes to build it.
-program="$root/build/netra-proved"
+# The proved engine is faster, but `tools/prove.sh engine` takes minutes to build it. It makes one
+# more for CPUs with AVX-512 VNNI, which crashes on others.
+program="$root/build/netra-proved-wide"
+"$root/tools/has-wide.sh" && is_fresh "$program" || program="$root/build/netra-proved"
 is_fresh "$program" || program="$root/build/netra"
 if ! is_fresh "$program"; then
   echo "ocr: building the engine first" >&2

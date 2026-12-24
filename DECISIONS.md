@@ -35,10 +35,14 @@ One line of reasoning each, newest last.
 | 2026-12-24 | The int8 kernel takes 6 rows by 16 outputs, and one half of the outputs at a time | It loads fewer weights than taking a row's two halves in turn, and was up to 9% faster |
 | 2026-12-24 | Its inputs lie in blocks of 8 with rows 8 bytes apart, not in groups of 4 | That is how tensors hold their channels, so nothing has to be repacked, and it is as fast |
 | 2026-12-24 | Its inputs have all 8 bits | With 7 bits, one instruction could serve two groups of inputs, but a trial in C was only about 11% faster |
-| 2026-12-24 | `int8::Panel` checks weights and biases once, when a model is loaded | The kernel's contract needs those limits, and then code without contracts can call it |
+| 2026-12-24 | `int8::Panel` checks weights once, when a model is loaded | The kernel's contract needs those limits, and then code without contracts can call it |
 | 2026-12-24 | Proof builds use Rattle's own Bazel rules, from the prebuilt toolchain's source | They hold the steps that lead to a verdict, and need no setup but Bazel itself |
 | 2026-12-24 | Only the matrix layers have 8-bit weights; images stay in `f32` between layers | Each such layer stands alone, so the other layers and their tests don't change. Going to bytes and back takes about a quarter of such a layer's time |
 | 2026-12-24 | Weights are turned into 8 bits after training, with 48 made pages to find the ranges | Errors on made pages changed by -0.02 to 0.06 points, where 0.1 is allowed, so training with 8 bits in mind isn't needed yet |
 | 2026-12-24 | Layers with fewer than 32 inputs or 9 outputs keep `f32` weights | There, going to bytes and back takes as long as the kernel saves |
 | 2026-12-24 | One weights file for all builds, and a 16-bit kernel where the proved one can't run | Two files could drift apart. The 16-bit kernel takes a page from 141 to 126 ms, and the proved one to 106 |
 | 2026-12-24 | No AVX-512 for now | Unproved Rattle builds can't use it. With `rustc` and `f32` it took a page from 137 to 97 ms, so a proved AVX-512 kernel is worth a try later |
+| 2026-12-24 | A second proved kernel for AVX-512 VNNI, in place of "No AVX-512 for now" | It takes a page from 87 to 56 ms, and rivals use VNNI too. AVX2 stays the main target |
+| 2026-12-24 | It takes 6 rows by 32 outputs | In C, 12x16 was held back by its loads, and 12x32, 14x32 and 8x48 were 5 to 10% faster, which is about 1% of a page. The rows stay as they are |
+| 2026-12-24 | One program for each kind of CPU, and `ocr` picks | A proof with AVX-512 code holds only on such CPUs, so it can't cover one program for both kinds |
+| 2026-12-24 | The int8 kernels take no biases | The engine adds them as `f32`, and copying start values cost 13 ns a call, a sixth of a call with 128 inputs |
