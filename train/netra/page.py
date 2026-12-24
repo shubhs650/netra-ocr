@@ -190,6 +190,9 @@ class Page:
         while len(self.levels) < LEVELS:
             self.levels.append(halve(self.levels[-1]))
 
+    def sample(self, x, y, ux, uy, h: int, w: int) -> np.ndarray:
+        return sample(self.levels, x, y, ux, uy, h, w)
+
     def cut(self, line: Line) -> np.ndarray:
         """The line as the reader's input: 32 rows, and a multiple of 8 columns."""
         return pad_width(stretch(self.cut_ink(line)))
@@ -202,7 +205,7 @@ class Page:
         back, up = line.length / step / 2 + END_ROOM, LINE_HEIGHT / 2
         x = line.cx - back * ux + up * uy
         y = line.cy - back * uy - up * ux
-        return sample(self.levels, x, y, ux, uy, LINE_HEIGHT, w)
+        return self.sample(x, y, ux, uy, LINE_HEIGHT, w)
 
     def finder_input(self, turns: int = 0, slope: float = 0.0) -> tuple[np.ndarray, Frame]:
         """The page at 100 dpi, for text that needs `turns` quarter turns to the left to be
@@ -223,7 +226,7 @@ class Page:
         frame = Frame(
             w / 2 - wide / 2 * ux + high / 2 * uy, h / 2 - wide / 2 * uy - high / 2 * ux, ux, uy
         )
-        ink = sample(self.levels, frame.ox, frame.oy, ux, uy, out_h, out_w)
+        ink = self.sample(frame.ox, frame.oy, ux, uy, out_h, out_w)
         most = self.contrast()
         return np.minimum(ink, most).astype(np.float32) / np.float32(most), frame
 

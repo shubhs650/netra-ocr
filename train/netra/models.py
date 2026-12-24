@@ -20,7 +20,7 @@ def residual(g, x, kernel, act="relu"):
     return g.add(x, separable(g, x, g.channels[x], kernel, act=act))
 
 
-def finder(outputs: int = 2) -> Graph:
+def finder(outputs: int = 3) -> Graph:
     """Reads a page at 100 dpi and gives maps at a quarter of its size."""
     g = Graph()
     x = g.conv(0, 16, 3, stride=2, act="relu")
@@ -52,6 +52,16 @@ def reader(classes: int, width: int = 256, depth: int = 5) -> Graph:
     x = residual(g, x, (1, 5))
     g.conv(x, classes)
     return g
+
+
+
+# The designs that were tried, by name. docs/MODELS.md has what each one reached.
+READERS = {
+    "base": reader,
+}
+FINDERS = {
+    "base": finder,
+}
 
 
 def main():

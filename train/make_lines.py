@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Makes training lines and keeps them in DATA/lines, for the reader.
+
+    python train/make_lines.py --workers 4 --shards 200 [--name train] [--split train]
+
+Each shard is a file with 4,096 lines. A shard's name decides what is in it, so a run that was
+stopped goes on where it was, and several machines can make different shards with --first.
+"""
+
+import argparse
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from netra.paths import DATA  # noqa: E402
+
+SHARD = 4096
+_maker = {}
+
+
+def write(path: Path, lines):
+    """Lines side by side in one image, with their widths, and the texts under each other."""
+    images, texts = zip(*lines)
+    part = path.with_suffix(".part")
+    with open(part, "wb") as f:
+        np.savez(f, pixels=np.hstack(images), widths=np.array([i.shape[1] for i in images], np.int32),
+                 texts=np.frombuffer("\n".join(texts).encode(), np.uint8))
+    part.rename(path)
+
+
+def read(path: Path):
+    with np.load(path) as f:
+        pixels, widths = f["pixels"], f["widths"]
+        texts = f["texts"].tobytes().decode().split("\n")
+    ends = np.cumsum(widths)
+    return [(pixels[:, e - w : e], t) for e, w, t in zip(ends, widths, texts)]
+
+
+def shard(job):
+    import cv2
+
+    from netra.render import LineMaker
+
+    cv2.setNumThreads(1)
+
+    path, split, seed, level = job
+    if split not in _maker:
+        _maker[split] = LineMaker(split, 0)
+    maker = _maker[split]
+    maker.rng.seed(seed)
+    write(path, [maker.make(level) for _ in range(SHARD)])
+    return path
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--shards", type=int, default=100)
+    p.add_argument("--first", type=int, default=0)
+    p.add_argument("--name", default="train")
+    p.add_argument("--split", default="train")
+    p.add_argument("--level", type=float, default=None)
+    a = p.parse_args()
+    out = DATA / "lines" / a.name
+    out.mkdir(parents=True, exist_ok=True)
+    jobs = [(out / f"{i:05d}.npz", a.split, f"{a.name} {i}", a.level) for i in range(a.first, a.first + a.shards)]
+    jobs = [j for j in jobs if not j[0].exists()]
+    start = time.time()
+    with ProcessPoolExecutor(a.workers) as pool:
+        for i, path in enumerate(pool.map(shard, jobs), 1):
+            rate = i * SHARD / (time.time() - start)
+            print(f"{path.name}: {i} of {len(jobs)}, {rate:.0f} lines/s", flush=True)
+
+
+if __name__ == "__main__":
+    main()
