@@ -173,7 +173,7 @@ Phase 0 passes when it meets all four marks below, measured by one public script
 | Pass mark | Target | Reference point |
 | --- | --- | --- |
 | English text error, OmniDocBench | 0.058 or lower | [PP-OCRv5 0.058, Tesseract 0.096](https://openaccess.thecvf.com/content/CVPR2026/papers/Cui_PP-OCRv5_A_Specialized_5M-Parameter_Model_Rivaling_Billion-Parameter_Vision-Language_Models_on_CVPR_2026_paper.pdf) |
-| Character error, old print (BHL) | 6.2% or lower | [Indra 1.1.2: 6.2%](https://arxiv.org/pdf/2611.38018) |
+| Character error, old print (BHL) | Lower than Indra Tiny on the same pages | [Indra Tiny: 5.7%](BENCHMARK.md). It was 6.2%, the error of the older Indra 1.1.2, until 24 December 2026 |
 | Speed, scanned pages | Faster than every rival tested, and 250 ms or less on one core | Our own runs, Indra Tiny included |
 | Scaling | 85% or better, one core to all physical cores | [Indra: 89% from 4 to 32 cores](https://github.com/datalab-to/indra/blob/main/docs/benchmarks.md) |
 
