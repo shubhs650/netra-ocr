@@ -489,7 +489,7 @@ def split_words(chars: list[Char], crop: np.ndarray) -> list[Word]:
 # Reading order
 
 SMALLEST_GUTTER = 0.5  # that cuts a line, in heights of the lines around it
-SMALLEST_GAP = 0.1  # between the lines of two columns, in heights of the zone's lines
+SMALLEST_GAP = 0.2  # between the lines of two columns, in heights of the zone's lines
 LARGEST_SPACE = 2.5  # between lines of one column, in heights
 REACH = 0.35  # lines side by side overlap by this share of their height, to each side
 DEEPEST = 6

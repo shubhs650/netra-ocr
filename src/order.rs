@@ -9,7 +9,7 @@ use crate::lists::{Look, find_lists};
 /// The narrowest gap that cuts a line, in heights of the lines around it.
 const SMALLEST_GUTTER: f64 = 0.5;
 /// The narrowest gap between the lines of two columns, in heights.
-const SMALLEST_GAP: f64 = 0.1;
+const SMALLEST_GAP: f64 = 0.2;
 /// Between lines of one column, in heights.
 const LARGEST_SPACE: f64 = 2.5;
 /// Lines overlap up and down if they do so within this share of their height, to each side.
