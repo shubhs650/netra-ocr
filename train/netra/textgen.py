@@ -48,6 +48,8 @@ RAISED = str.maketrans("0123456789+-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ")
 LOWERED = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 GREEK = [c for c in CLASS if "α" <= c <= "ω" or "Γ" <= c <= "Ω"]
 ACCENTED = [c for c in CLASS if "À" <= c <= "ž"]
+ACCENTS = {"a": "àâäáãåæ", "e": "éèêëéé", "i": "îïíì", "o": "ôöóòõøœ", "u": "ûüùú", "c": "ç", "n": "ñ", "s": "šß",
+           "y": "ýÿ", "z": "ž", "A": "ÀÂÄÁÅÆ", "E": "ÉÈÊË", "O": "ÔÖÓØŒ", "U": "ÜÛÚ", "C": "ÇČ"}
 ASCII = [chr(c) for c in range(33, 127)]
 
 # How often each source is used, by its name in DATA/text.
@@ -96,6 +98,12 @@ class Text:
             out.append(w)
             n += len(w) + 1
         # A line may end in the middle of a word.
+        if out and self.rng.random() < 0.04:  # a note's number or mark
+            i = self.rng.randrange(len(out))
+            out[i] += self.rng.choice((str(self.rng.randint(1, 9)), str(self.rng.randint(10, 99)))).translate(RAISED) if self.rng.random() < 0.8 else self.rng.choice("*†‡")
+        if out and self.rng.random() < 0.04:  # words of other languages
+            i = self.rng.randrange(len(out))
+            out[i] = "".join(self.rng.choice(ACCENTS[c]) if c in ACCENTS and self.rng.random() < 0.4 else c for c in out[i])
         if out and len(out[-1]) > 6 and out[-1].isalpha() and self.rng.random() < 0.12:
             out[-1] = out[-1][: self.rng.randrange(2, len(out[-1]) - 2)] + "-"
         return " ".join(out)
