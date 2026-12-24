@@ -93,8 +93,42 @@ class PaddleOcr:
 
     def read(self, page: dict) -> tuple[str, str]:
         result = self.engine(page["path"])
-        # Lines come sorted by their top, which mixes columns. RapidOCR has no layout step.
-        return "\n".join(result.txts or ()), "\n".join(result.txts or ())
+        if not result.txts:
+            return "", ""
+        lines = []
+        for corners, text in zip(result.boxes, result.txts, strict=True):
+            across, down = [x for x, _ in corners], [y for _, y in corners]
+            lines.append((min(across), min(down), max(across), max(down), text))
+        heights = sorted(line[3] - line[1] for line in lines)
+        text = "\n".join(line[4] for line in by_columns(lines, heights[len(heights) // 2]))
+        return text, text
+
+
+def by_columns(lines: list[tuple], height: float) -> list[tuple]:
+    """Lines (left, top, right, bottom, text) in reading order.
+
+    RapidOCR sorts lines by their top, which mixes the columns of a page. This cuts the page at an
+    empty strip from top to bottom, or else at its widest one from left to right, again and again.
+    """
+
+    def widest(start: int, end: int) -> tuple[float, list[tuple], list[tuple]]:
+        ordered = sorted(lines, key=lambda line: line[start])
+        best, reached = (0.0, ordered, []), ordered[0][end]
+        for place, line in enumerate(ordered[1:], 1):
+            if line[start] - reached > best[0]:
+                best = (line[start] - reached, ordered[:place], ordered[place:])
+            reached = max(reached, line[end])
+        return best
+
+    if len(lines) < 2:
+        return lines
+    gap, first, second = widest(0, 2)
+    # Not a column: the number beside a heading or formula, or a wide space in one line.
+    if gap < height / 2 or min(len(first), len(second)) < 3:
+        gap, first, second = widest(1, 3)
+        if gap <= 0:
+            return sorted(lines, key=lambda line: (line[1] + line[3], line[0]))
+    return by_columns(first, height) + by_columns(second, height)
 
 
 class Indra:
