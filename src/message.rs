@@ -199,6 +199,7 @@ fn words(payload: &[u8], width: usize, height: usize) -> Result<PageText, &'stat
                 text: String::new(),
                 confidence: 1.0,
                 bounds,
+                direction: [1.0, 0.0],
                 block,
                 kind: Kind::Body,
                 words: Vec::new(),

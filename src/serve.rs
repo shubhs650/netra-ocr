@@ -10,7 +10,7 @@
 use crate::crew::{Crew, Task};
 use crate::jpeg::Decoder;
 use crate::message::{MAX_PAGES, Message, receive};
-use crate::output::{Finished, Format, Source};
+use crate::output::{Finished, Output, Part, Progress, Source};
 use crate::page::{GreyPage, PageText};
 use crate::queue::Queue;
 use std::collections::BTreeMap;
@@ -80,7 +80,9 @@ pub enum Stop {
 /// Results that wait for an earlier page, and the output.
 struct Sink<'a, W> {
     output: &'a mut W,
-    waiting: BTreeMap<usize, String>,
+    form: &'a Output,
+    progress: Progress,
+    waiting: BTreeMap<usize, Part>,
     next: usize,
     totals: Totals,
     /// The place in the output of `first_failed`.
@@ -89,9 +91,9 @@ struct Sink<'a, W> {
 }
 
 impl<W: Write> Sink<'_, W> {
-    fn write(&mut self, text: &str) {
+    fn write(&mut self, bytes: &[u8]) {
         if self.error.is_none() {
-            let result = self.output.write_all(text.as_bytes());
+            let result = self.output.write_all(bytes);
             self.note(result);
         }
     }
@@ -112,14 +114,20 @@ impl<W: Write> Sink<'_, W> {
         }
     }
 
-    fn add(&mut self, turn: usize, text: String) {
-        self.waiting.insert(turn, text);
-        while let Some(text) = self.waiting.remove(&self.next) {
-            self.write(&text);
+    fn add(&mut self, turn: usize, part: Part) {
+        self.waiting.insert(turn, part);
+        while let Some(part) = self.waiting.remove(&self.next) {
+            self.write_part(part);
             self.next += 1;
         }
         // A page that is done shouldn't wait for the next one.
         self.flush();
+    }
+
+    fn write_part(&mut self, part: Part) {
+        let mut bytes = Vec::new();
+        self.form.add(&mut self.progress, part, &mut bytes);
+        self.write(&bytes);
     }
 
     fn count(&mut self, turn: usize, finished: &Finished, is_read: bool) {
@@ -142,7 +150,7 @@ impl<W: Write> Sink<'_, W> {
 pub fn serve<I: Read, W: Write + Send, R: Reader>(
     input: &mut I,
     output: &mut W,
-    format: Format,
+    form: &Output,
     threads: usize,
     reader: &R,
 ) -> Result<Totals, Stop> {
@@ -154,15 +162,18 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
         empty.push(GreyPage::default());
     }
     let crew: Crew<Job, R::Share> = Crew::new(threads, buffers);
+    let (first, progress) = form.start();
     let sink = Mutex::new(Sink {
         output,
+        form,
+        progress,
         waiting: BTreeMap::new(),
         next: 0,
         totals: Totals::default(),
         failed_turn: 0,
         error: None,
     });
-    lock(&sink).write(format.start());
+    lock(&sink).write(first);
 
     let received = std::thread::scope(|scope| {
         for _ in 0..threads {
@@ -198,11 +209,11 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                             (text, Source::TextLayer)
                         }),
                     };
-                    let finished = Finished { page: job.page, dpi: job.dpi, result };
-                    let text = format.page(job.turn, &finished);
+                    let mut finished = Finished { page: job.page, dpi: job.dpi, result };
+                    let part = form.page(job.turn, &mut finished);
                     let mut sink = lock(&sink);
                     sink.count(job.turn, &finished, is_read);
-                    sink.add(job.turn, text);
+                    sink.add(job.turn, part);
                     if sink.error.is_some() {
                         // Nobody reads the output, so stop the receiver too.
                         empty.close();
@@ -219,10 +230,12 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
     let mut sink = lock(&sink);
     // After an error, pages may be missing. Those behind them still go out.
     let waiting = std::mem::take(&mut sink.waiting);
-    for (_, text) in waiting {
-        sink.write(&text);
+    for (_, part) in waiting {
+        sink.write_part(part);
     }
-    sink.write(format.end());
+    let mut bytes = Vec::new();
+    form.end(&mut sink.progress, &mut bytes);
+    sink.write(&bytes);
     sink.flush();
     if let Some(error) = sink.error.take() {
         return Err(error);

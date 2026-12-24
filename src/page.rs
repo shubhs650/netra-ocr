@@ -56,6 +56,8 @@ pub struct Line {
     pub text: String,
     pub confidence: f32,
     pub bounds: Bounds,
+    /// Which way the text runs on the page's image: across and down, one pixel long.
+    pub direction: [f32; 2],
     /// The paragraph or column that the line belongs to. Numbers never go down along a page.
     pub block: usize,
     pub kind: Kind,
