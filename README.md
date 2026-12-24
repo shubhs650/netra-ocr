@@ -3,10 +3,10 @@
 A CPU-only OCR engine for printed English in PDFs, written from first principles in Anthropic's
 [Rattle](https://github.com/anthropics/rattle) language. Code and weights are to be Apache 2.0.
 
-**Status: early.** Its speed is there, and its accuracy isn't yet. On 40 pages of a public benchmark it
-takes 138 ms a page on one core with AVX2, against 621 ms for the next fastest engine. On modern print
-it makes fewer errors than Tesseract and more than the best small models, and on old print about as
-many as Tesseract. [docs/BENCHMARK.md](docs/BENCHMARK.md) compares it with seven other engines.
+**Status: early.** On 40 pages of a public benchmark it takes 144 ms a page on one core with AVX2, against
+720 ms for the next fastest engine. On modern print it makes fewer errors than five of the seven
+engines it was compared with, on old print about as many as Indra Tiny, and it still loses to four of
+them on pages with several columns. [docs/BENCHMARK.md](docs/BENCHMARK.md) has the numbers.
 [PROGRESS.md](PROGRESS.md) says what is done and what comes next.
 
 ## Try it
