@@ -19,7 +19,7 @@ import numpy as np
 from .heads import BODY, Seen, find_kinds
 from .hyphens import Joint, Split, find_joints
 from .language import Language, best_text, choose, find_steps, whole_scores
-from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, Frame, Line, Page
+from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, Frame, Line, Page, halve
 
 # ---------------------------------------------------------------------------------------------
 # Which way is up, and how much the page is skewed
@@ -103,7 +103,7 @@ SMALL = 120_000  # but not on a page of fewer pixels at half its size, an eighth
 
 def find_turns(page: Page) -> list[Turn]:
     """The turn, which is 0 or 1 quarter turns to the left. If the other one is not much worse,
-    that comes second.
+    that comes second. A small image is first tried as it is.
 
     This can't tell a page from the same page upside down.
     """
@@ -115,11 +115,11 @@ def find_turns(page: Page) -> list[Turn]:
         Turn(1, -turned_slope, *_text_height(turned_strips, page.contrast())),
     ]
     if turned_score > score:
+        # A narrow column of numbers or a single digit looks turned, too.
+        if image.size < SMALL:
+            return turns
         turns.reverse()
     is_clear = CLEAR * min(score, turned_score) <= max(score, turned_score)
-    # A narrow column of numbers looks turned, too.
-    if image.size < SMALL and turned_score > score:
-        is_clear = False
     return turns[:1] if is_clear else turns
 
 
@@ -870,11 +870,24 @@ PROBE_LENGTH = 15.0  # in heights, if there is a choice
 SURE = 0.9  # upright text reads with at least this mean confidence
 FLIPPED = 1.0  # a page is upside down if the probes read better so, by more than this sum
 PLAIN = 5.0  # if the sums differ by less, more lines have to tell
+# A page that may have large letters is tried again at a quarter of its size, unless that is too
+# small to have text.
+SMALLER = 4
+LEAST_SIDE = 16
+LARGE = 80.0  # the height of large letters' lines, at 200 dpi
+FEW = 10  # characters in the first lines that are read
+MANY = 20  # lines of a page of usual text
 LEAST_CERTAIN = 0.6  # lines with less than this are mostly specks, pictures or the page behind
 
 
 def turn_over(place: Line) -> Line:
     return replace(place, ux=-place.ux, uy=-place.uy, bend=-place.bend)
+
+
+def larger(place: Line, times: int) -> Line:
+    """The same line on a page that is `times` larger."""
+    cx, cy, length, height = (times * v for v in (place.cx, place.cy, place.length, place.height))
+    return Line(cx, cy, place.ux, place.uy, length, height, place.bend / times)
 
 
 def page_ends(frame: Frame, shape: tuple[int, int], is_flipped: bool) -> tuple[float, float]:
@@ -982,6 +995,14 @@ class Attempt:
     certainty: float
     is_sure: bool
     ends: tuple[float, float]  # the top and the bottom of the upright page, in the units of `fits`
+    read: int  # characters in the first lines that were read
+
+    def may_be_large(self, dpi: float) -> bool:
+        """Whether the letters may be too large for the finder, as in the title of a poster. It
+        then gives large lines, or a few pieces of them, or nothing."""
+        height = median([place.height for place in self.places] or [0.0])
+        is_large = height * 200 > LARGE * max(dpi, 200)
+        return is_large or self.read < FEW or not self.is_sure and len(self.places) < MANY
 
 
 # A line with a character of less confidence than this goes to the careful reader too.
@@ -1069,18 +1090,29 @@ class Models:
         # The other turn may have read fewer lines.
         certainty, _ = sum_up([readings[i] for i in sequence[:PROBES]])
         ends = page_ends(frame, page.levels[0].shape, is_flipped)
-        return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE, ends)
+        read = sum(reading.count for reading in readings.values())
+        return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE, ends, read)
+
+    def try_page(self, page: Page) -> Attempt:
+        """Finds the page's lines after the turn that reads best."""
+        turn, *others = find_turns(page)
+        first = self.try_turn(page, turn)
+        if not others or first.is_sure:
+            return first
+        second = self.try_turn(page, others[0])
+        return second if second.certainty > first.certainty else first
 
     def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:
         """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""
-        dpi = 200 if dpi < 50 else dpi
-        page = Page(grey, dpi)
-        turn, *others = find_turns(page)
-        attempt = self.try_turn(page, turn)
-        if others and not attempt.is_sure:
-            second = self.try_turn(page, others[0])
-            if second.certainty > attempt.certainty:
-                attempt = second
+        page = Page(grey, 200 if dpi < 50 else dpi)
+        attempt, times = self.try_page(page), 1
+        while attempt.may_be_large(page.dpi) and min(grey.shape) >= SMALLER * LEAST_SIDE:
+            grey = halve(halve(grey))
+            small = Page(grey, 200)
+            second = self.try_page(small)
+            if second.certainty <= attempt.certainty:
+                break
+            page, attempt, times = small, second, times * SMALLER
         fits, places, readings = attempt.fits, attempt.places, attempt.readings
         for i in range(len(fits)):
             if i not in readings:
@@ -1127,6 +1159,7 @@ class Models:
         ]
         for line, joint in zip(lines, find_joints(splits, self.language)):
             line.joint = joint
+            line.place = larger(line.place, times)
         return lines
 
 

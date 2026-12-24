@@ -49,6 +49,8 @@ def true_chars(page) -> list[tuple[str, float, float]]:
     chars = []
     for i in range(text.count_chars()):
         code = raw.FPDFText_GetUnicode(text, i)
+        # PDFium's sign for a hyphen that splits a word at a line's end.
+        code = ord("-") if code in (2, 0xFFFE) else code
         # The last are codes that only the PDF's own font knows.
         if code <= 32 or chr(code).isspace() or code == ord("_") or 0xE000 <= code < 0xF900:
             continue

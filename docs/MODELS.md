@@ -102,7 +102,7 @@ odd letter shapes (Yuji Mai, Yuji Boku, Wire One) another 23%.
 | Real print that training never sees | First weights | These |
 | --- | --- | --- |
 | 95 pages of old English books (`train/read_scans.py --page 1`) | 0.38 | **0.23** |
-| 125 pages of modern PDFs (`train/read_pdfs.py --first 2`) | 0.76 | **0.61** |
+| 125 pages of modern PDFs (`train/read_pdfs.py --first 2`) | 0.65 | **0.50** |
 | 4,000 lines of the test PDFs of 2026, reader alone | 2.60 | **1.60** |
 | 4,000 lines of old English books, reader alone | 0.65 | **0.27** |
 | 1,381 lines of old books in five other languages, reader alone | 2.70 | **1.28** |

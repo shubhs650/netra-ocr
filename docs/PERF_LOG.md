@@ -763,3 +763,48 @@ pages got worse than better, also if only columns of running text could do so.
 
 Ordering takes 0.40 ms a page, where it took 0.38. The errors in the characters stay the same: 0.610%
 (before 0.611%) on 125 modern pages, and 0.228% on 95 pages of old books.
+
+## 2026-12-24: large print and tiny images (machine A)
+
+`train/read_sizes.py` draws a block of up to three lines from each of 160 documents in ten sizes. 120
+of the test documents have such a block (92 at 700 px, where the longest get too large). A block is
+bad if over 10% of its characters are wrong. Before (1c1f5e2) and after, with `--split test`:
+
+| Height of a line | Bad before | after | Mean error rate before | after |
+| --- | --- | --- | --- | --- |
+| 10 px | 9 | 9 | 4.50% | 4.50% |
+| 14 px | 5 | 5 | 1.97% | 1.97% |
+| 20 px | 3 | 3 | 1.60% | 1.60% |
+| 30 px | 4 | 4 | 1.54% | 1.54% |
+| 60 px | 4 | 4 | 1.88% | 1.88% |
+| 110 px | 7 | 3 | 2.56% | 1.58% |
+| 160 px | 25 | 5 | 6.84% | 2.19% |
+| 240 px | 106 | 4 | 66.27% | 2.55% |
+| 400 px | 120 | 3 | 97.15% | 1.57% |
+| 700 px | 92 of 92 | 8 of 92 | 99.76% | 5.22% |
+
+The page is read again at a quarter of its size if its lines are high, have few characters or aren't
+clear (docs/PIPELINE.md). 550 usual pages, 300 of modern PDFs and 250 of old books, keep their text to
+the last sign. 11 of them get the second look, of which 10 have no text and one has a line. That
+takes about 8 ms on such a page. The mean of 200 pages is 119.2 ms, where it was 119.5 (unproved
+builds, one core).
+
+Tiny images are now read as they stand before they are read as turned. On blocks of 1 to 8
+characters, cut out of modern pages, the mean error rate went from 14.5 to 12.4% (1,293 blocks of the
+training documents) and from 16.2 to 15.0% (752 of the test documents). Single characters are right
+in 74% instead of 68%. The rest is mostly the finder's: it finds nothing in a fifth of the single
+characters. Blocks that really are turned lose a little, 3.5% instead of 2.9%, and longer blocks stay
+the same.
+
+**The scorer was too strict.** `train/read_pdfs.py` took PDFium's sign for a hyphen at a line's end
+for an unknown letter, so each hyphen that was read right counted as an error. It is mended, and all
+numbers for modern PDFs above this line are about 0.11 points too high. On the 125 pages of
+`--first 2`, the weights before 44ef12f have 0.653% errors and today's 0.498%, with 0.545% missed. On
+the pages for tuning (`--first 0`) it is 0.395%. Old books stay at 0.228%, since their scorer is
+another one.
+
+Tried again with the new weights, and left as they were, because nothing was clearly better: the
+language model's weight and its limit for doubtful characters, the best height for the finder and
+the range around it, and the confidence at which a page is sure. A lower limit for junk finds 143
+more characters and adds 841 that aren't text. The rule for running heads, fitted again, finds no more
+of them on the test pages.

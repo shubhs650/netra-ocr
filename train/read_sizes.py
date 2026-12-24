@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Reads the same few lines of modern pages in many sizes, from tiny print to a poster's title.
+
+    tools/rattle-build.sh build/page bench/page.rs -O3
+    python train/read_sizes.py build/page [another program] --split test
+
+A size is the height of a line in pixels, and the program is always told 200 dpi. The lines are
+blocks of up to three from the documents of `train/data_sources/pdfs_2026.tsv`, whose own text says
+what is right. A block is bad if more than a tenth of its characters are wrong.
+"""
+
+import argparse
+import csv
+import random
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fetch_pdfs import LIST, PDFS  # noqa: E402
+from netra.charset import plain  # noqa: E402
+from netra.score import distance  # noqa: E402
+from read_blocks import blocks  # noqa: E402
+
+ROOT = Path(__file__).parent.parent
+SIZES = (10, 14, 20, 30, 60, 110, 160, 240, 400, 700)
+LONGEST = 30  # in heights
+PAGES = 12  # a block is on one of a document's first pages
+LARGEST = 4e7  # pixels
+LONGEST_SIDE = 15_000
+
+
+def draw(page, box, scale):
+    """The part of the page in `box`, in PDF points from the top left, as grey pixels."""
+    width, height = page.get_size()
+    x0, y0, x1, y1 = box
+    crop = (max(0, x0), max(0, height - y1), max(0, width - x1), max(0, y0))
+    grey = page.render(scale=scale, grayscale=True, crop=crop).to_numpy()
+    return grey.reshape(grey.shape[0], grey.shape[1], -1)[..., 0]
+
+
+def document(job):
+    """For each size and program, how many characters of one block are wrong and how many it has."""
+    import pypdfium2
+    from netra.pdftext import Page
+
+    name, programs = job
+    rng = random.Random(name)
+    doc = pypdfium2.PdfDocument(PDFS / f"{name}.pdf")
+    number = rng.randrange(min(len(doc), PAGES))
+    found = []
+    for block in blocks(Page(doc, number, 200)):
+        boxes = np.array([line.box for line in block])
+        height = float(np.median(boxes[:, 3] - boxes[:, 2]))
+        if len(block) <= 3 and (boxes[:, 1] - boxes[:, 0]).max() < LONGEST * height:
+            found.append((block, boxes, height))
+    if not found:
+        return []
+    block, boxes, height = rng.choice(found)
+    truth = plain(" ".join(line.text for line in block))
+    room = 0.2 * height
+    box = np.array([*(boxes[:, [0, 2]].min(0) - room), *(boxes[:, [1, 3]].max(0) + room)])
+    out = []
+    with tempfile.TemporaryDirectory() as folder:
+        for size in SIZES:
+            w, h = (box[2:] - box[:2]) * size / height
+            if w * h > LARGEST or w > LONGEST_SIDE:
+                continue
+            grey = draw(doc[number], box * 72 / 200, 200 / 72 * size / height)
+            image = Path(folder) / f"{size}.pgm"
+            image.write_bytes(b"P5 %d %d 255\n" % (grey.shape[1], grey.shape[0]) + grey.tobytes())
+            for k, program in enumerate(programs):
+                command = [program, ROOT / "models", image, "200", "0"]
+                lines = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+                read = plain(" ".join(line.split("\t", 3)[3] for line in lines.splitlines()))
+                out.append((size, k, min(distance(truth, read), len(truth)), len(truth)))
+    return out
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("programs", nargs="+", help="builds of bench/page.rs")
+    p.add_argument("--split", default="train", choices=("train", "test"))
+    p.add_argument("--documents", type=int, default=160)
+    p.add_argument("--workers", type=int, default=4)
+    a = p.parse_args()
+    with open(LIST) as f:
+        names = sorted(r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split)
+    names = [n for n in names if (PDFS / f"{n}.pdf").exists()]
+    random.Random(1).shuffle(names)
+    programs = [str(Path(program).resolve()) for program in a.programs]
+    with ProcessPoolExecutor(a.workers) as pool:
+        jobs = [(name, programs) for name in names[: a.documents]]
+        found = [row for rows in pool.map(document, jobs) for row in rows]
+    for k, program in enumerate(a.programs):
+        print(program)
+        for size in SIZES:
+            rows = [(wrong, count) for s, j, wrong, count in found if (s, j) == (size, k)]
+            share = 100 * np.mean([wrong / count for wrong, count in rows])
+            bad = sum(wrong > 0.1 * count for wrong, count in rows)
+            print(f"  {size:3} px: {bad:3} of {len(rows)} blocks bad, mean error rate {share:5.2f}%")
+
+
+if __name__ == "__main__":
+    main()
