@@ -17,6 +17,8 @@ use std::time::Instant;
 /// Positions on a page up to this size fit 16 bits before the point and 16 after it.
 const LARGEST_SIDE: usize = 16_000;
 const USUAL_DPI: usize = 200;
+/// Nobody can read text at less than this, so a page that claims it is wrong.
+const LEAST_DPI: usize = 50;
 /// Lines that tell whether the page is upside down.
 const PROBES: usize = 6;
 /// The probes' length, in heights, if there is a choice.
@@ -153,7 +155,8 @@ fn shrink(page: &GreyPage) -> (GreyPage, usize) {
         image = half;
         times *= 2;
     }
-    let dpi = (page.dpi / times).max(1);
+    let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi };
+    let dpi = (dpi / times).max(LEAST_DPI);
     let (width, height) = (image.w, image.h);
     (GreyPage { width, height, stride: width, dpi, pixels: image.data }, times)
 }
@@ -175,10 +178,14 @@ fn read_whole(
     let slope = if slope.abs() < 2 { 0.0 } else { slope as f64 / SLOPE_UNITS };
     watch.lap(&mut work.nanos, 1);
 
-    let dpi = if page.dpi == 0 { USUAL_DPI } else { page.dpi } as f64;
+    let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
     let least = page.width.max(page.height) as f64 * 1.2 / FINDER_LIMIT * 100.0;
-    let frame = work.cutter.finder_input(&work.ink, dpi.max(least), turns, slope, &mut work.plane);
+    let dpi = dpi.max(least);
+    let frame = work.cutter.finder_input(&work.ink, dpi, turns, slope, false, &mut work.plane);
     watch.lap(&mut work.nanos, 2);
+    if work.plane.h == 0 {
+        return;
+    }
     let Ok(maps) = models.finder.run(&work.plane, &mut work.finder) else { return };
     watch.lap(&mut work.nanos, 3);
     if maps.h == 0 || maps.w == 0 {

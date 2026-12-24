@@ -8,12 +8,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/setup.sh
 mkdir -p build/tests
-tests=(parity malformed pipe reading)
+tests=(parity malformed pipe reading odd_pages)
 declare -A builds
 arguments() {
   case $1 in
     pipe) echo build/tests ;;
     reading) echo tests/fixtures/reading.txt ;;
+    odd_pages) echo tests/fixtures/models ;;
     *) echo tests/fixtures/*.ntr ;;
   esac
 }
