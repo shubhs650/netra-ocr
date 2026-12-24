@@ -248,7 +248,7 @@ small letter, which those of numbered lists don't. Of 420 documents this changed
 bills or committee prints. `lines` in JSON and the plain formats keep the numbers.
 
 `src/structure.rs` says what each line is, and which lines belong together. It uses decision trees,
-which add up integers, so any build gives the same result. They take about 2 ms a page.
+which add up integers, so any build gives the same result. They take about 3 ms a page.
 
 | Step | What it does |
 | --- | --- |
