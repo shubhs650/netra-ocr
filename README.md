@@ -34,6 +34,7 @@ bench/run.sh kernels 4
 | Path | Contents |
 | --- | --- |
 | `src/` | The engine, in Rattle's Rust dialect. It also builds with `rustc`, as a check. |
+| `int8/` | The int8 matrix kernel in machine code, with a proof that it is correct |
 | `programs/` | The engine's command line |
 | `page-source/` | Opens PDFs with PDFium, in its own process |
 | `tests/` | Test programs, and fixtures that hold PyTorch's results |
