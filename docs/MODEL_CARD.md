@@ -70,5 +70,5 @@ distance on modern print (OmniDocBench) and 3.5% wrong characters on old print (
   their characters on our test PDFs, for each reader alone.
 - The long s (ſ) of print before 1800 isn't among the characters that the readers know.
 - A chart whose labels run in two directions can be read in the wrong one.
-- Very large print is misread: capitals over 0.6 inches high, as on posters, lose letters or come out
-  as nonsense. Up to that size, tests were read right.
+- Very large print, as on posters, has more errors: about 10% of the characters with capitals 0.7 to
+  0.9 inches high, and 40% with 1.2 inches, on made pages in 24 fonts. Up to half an inch it is below 1%.

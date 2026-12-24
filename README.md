@@ -65,7 +65,7 @@ which is why it runs in a process of its own, and they say nothing about how goo
 - Printed English only. Letters with accents are read too, but no other script and no handwriting.
 - Tables and formulas come out as lines of text, without their structure.
 - Running heads are left out by `--format body` in 80% of the benchmark's cases, and by Indra in 90%.
-- Very large print, with capitals over 0.6 inches high, is misread.
+- Very large print, with capitals over an inch high, is often misread.
 - Linux on x86-64 only.
 - Rattle is a research preview that nobody maintains. The same source also builds with `rustc`.
 

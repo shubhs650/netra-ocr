@@ -13,7 +13,7 @@ use crate::lines::{Fit, Lines};
 use crate::net::{Net, Workspace};
 use crate::order::{Box, Extent, LONGEST_LABEL, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
-use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
+use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn, in_large_print};
 use crate::tensor::Plane;
 use crate::weights::{Error, File};
 use std::ops::Range;
@@ -353,10 +353,18 @@ fn read_whole(
     let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
     let size = [page.width as f64, page.height as f64];
     let mut attempt = try_turn(models, &share, turn, (dpi, size), work, call, &mut watch);
-    if let Some(other) = other.filter(|_| !attempt.is_sure) {
-        let second = try_turn(models, &share, other, (dpi, size), work, call, &mut watch);
-        if second.certainty > attempt.certainty {
-            attempt = second;
+    // The first one again and the other one come last, in case the print is very large.
+    for (turn, is_large) in [(other, false), (Some(turn), true), (other, true)] {
+        let Some(mut turn) = turn.filter(|_| !attempt.is_sure) else { continue };
+        if is_large {
+            let ink = &share.0.lock().ink;
+            let large = in_large_print(&ink.levels[1..], ink.contrast(), &turn, &mut work.skew);
+            let Some(large) = large else { continue };
+            turn = large;
+        }
+        let other = try_turn(models, &share, turn, (dpi, size), work, call, &mut watch);
+        if other.certainty > attempt.certainty {
+            attempt = other;
         }
     }
 

@@ -53,6 +53,7 @@ SHORTEST, LONGEST = 4, 100  # rows of letters
 FEWEST = 2  # stretches of rows that tell the text's size; a single word can have as few
 FULL_HEIGHT = 1.27  # of a line's box, in heights of what most strips see of it
 LEAST_HEIGHT = 1.9  # the same, in heights of what they see of small letters and small text
+LARGE = 40.0  # pixels at half the page's size; strips see only parts of letters in taller boxes
 
 
 @dataclass
@@ -65,15 +66,19 @@ class Turn:
     least: float  # the same if the page's small text is what counts
 
 
-def _text_height(strips: np.ndarray, contrast: int) -> tuple[float, float]:
-    """`height` and `least` of a `Turn`.
+def _stretches(strips: np.ndarray, contrast: int) -> np.ndarray:
+    """The heights of letters, sorted.
 
     A strip is about as wide as a letter or two. Its rows with much change are those with letters,
     so they come in stretches about as long as letters are high."""
     is_text = np.pad(strips >= contrast, ((1, 1), (0, 0)))
     steps = np.diff(is_text.astype(np.int8), axis=0).T
     lengths = np.nonzero(steps == -1)[1] - np.nonzero(steps == 1)[1]
-    lengths = np.sort(lengths[(lengths >= SHORTEST) & (lengths < LONGEST)])
+    return np.sort(lengths[(lengths >= SHORTEST) & (lengths < LONGEST)])
+
+
+def _text_height(lengths: np.ndarray) -> tuple[float, float]:
+    """`height` and `least` of a `Turn`."""
     n = len(lengths)
     if n < FEWEST:
         return 0.0, 0.0
@@ -85,12 +90,31 @@ def _text_height(strips: np.ndarray, contrast: int) -> tuple[float, float]:
     )
 
 
-def _best_slope(image: np.ndarray) -> tuple[int, int, np.ndarray]:
+def _strips(image: np.ndarray) -> np.ndarray:
+    """Letters change along a line, and rules don't, so only changes count."""
     h, w = image.shape
     n = -(-w // STRIP)
-    # Letters change along a line, and rules don't, so only changes count.
     changes = np.abs(np.diff(image.astype(np.int64), axis=1))
-    strips = np.pad(changes, ((0, 0), (0, n * STRIP - w + 1))).reshape(h, n, STRIP).sum(2)
+    return np.pad(changes, ((0, 0), (0, n * STRIP - w + 1))).reshape(h, n, STRIP).sum(2)
+
+
+def in_large_print(page: Page, turn: Turn) -> Turn | None:
+    """The same turn if the page's letters are much wider than a strip, or None if they can't be.
+
+    In smaller images of the page a strip sees more of a letter. The smallest one counts in which
+    the stretches still cover nearly as much of the page as in any other."""
+    found = []
+    for level, image in enumerate(page.levels[1:]):
+        lengths = _stretches(_strips(image.T if turn.turns else image), page.contrast())
+        height = min(_text_height(lengths)) * 2.0**level
+        found.append((int(lengths.sum()) * 4**level, height))
+    most = max(area for area, _ in found)
+    height = [height for area, height in found if height > 0.0 and 5 * area >= 4 * most][-1:]
+    return replace(turn, height=height[0], least=height[0]) if height and height[0] > LARGE else None
+
+
+def _best_slope(image: np.ndarray) -> tuple[int, int, np.ndarray]:
+    strips = _strips(image)
     best = max((_slope_score(strips, s), -abs(s), s) for s in range(-STEEPEST, STEEPEST + 1, 2))
     around = [(_slope_score(strips, s), -abs(s), s) for s in (best[2] - 1, best[2] + 1)]
     score, _, slope = max([best] + around)
@@ -111,8 +135,8 @@ def find_turns(page: Page) -> list[Turn]:
     score, slope, strips = _best_slope(image)
     turned_score, turned_slope, turned_strips = _best_slope(image.T)
     turns = [
-        Turn(0, slope, *_text_height(strips, page.contrast())),
-        Turn(1, -turned_slope, *_text_height(turned_strips, page.contrast())),
+        Turn(0, slope, *_text_height(_stretches(strips, page.contrast()))),
+        Turn(1, -turned_slope, *_text_height(_stretches(turned_strips, page.contrast()))),
     ]
     if turned_score > score:
         turns.reverse()
@@ -128,7 +152,7 @@ def find_turns(page: Page) -> list[Turn]:
 
 BEST_HEIGHT = 14.0  # of a line in the finder's image
 GOOD_HEIGHTS = 13.0, 20.0  # lines that are fine at 100 dpi
-MOST_FINE, MOST_COARSE = 2.5, 0.25  # times 100 dpi
+MOST_FINE, MOST_COARSE = 2.5, 0.05  # times 100 dpi
 
 
 def finder_scale(page: Page, turn: Turn) -> float:
@@ -1075,12 +1099,15 @@ class Models:
         """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""
         dpi = 200 if dpi < 50 else dpi
         page = Page(grey, dpi)
-        turn, *others = find_turns(page)
-        attempt = self.try_turn(page, turn)
-        if others and not attempt.is_sure:
-            second = self.try_turn(page, others[0])
-            if second.certainty > attempt.certainty:
-                attempt = second
+        turns = find_turns(page)
+        attempt = self.try_turn(page, turns[0])
+        for is_large in (False, True):
+            for turn in turns if is_large else turns[1:]:
+                turn = in_large_print(page, turn) if is_large else turn
+                if turn and not attempt.is_sure:
+                    other = self.try_turn(page, turn)
+                    if other.certainty > attempt.certainty:
+                        attempt = other
         fits, places, readings = attempt.fits, attempt.places, attempt.readings
         for i in range(len(fits)):
             if i not in readings:
