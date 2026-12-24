@@ -346,7 +346,7 @@ fn main() {
                 Err(Stop::Broken(reason)) => {
                     is_reader && reason.starts_with("can't write the output: ")
                 }
-                Ok(_) => false,
+                Ok(_) | Err(Stop::Refused(_)) => false,
             };
             if !is_right {
                 fail("an output that takes no more bytes gives the wrong error");
