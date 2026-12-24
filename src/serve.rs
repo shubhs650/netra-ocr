@@ -8,7 +8,8 @@
 //! There are only a few page buffers, so when all workers are busy the page source has to wait.
 
 use crate::crew::{Crew, Task};
-use crate::message::{MAX_PAGES, Message, receive};
+use crate::heads::mark_heads;
+use crate::message::{receive, Message, MAX_PAGES};
 use crate::output::{Finished, Format, Source};
 use crate::page::{GreyPage, PageText};
 use crate::queue::Queue;
@@ -134,7 +135,10 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                             empty.push(image);
                             text.map(|text| (text, Source::Image))
                         }
-                        Work::Done(result) => result.map(|text| (text, Source::TextLayer)),
+                        Work::Done(result) => result.map(|mut text| {
+                            mark_heads(&mut text);
+                            (text, Source::TextLayer)
+                        }),
                     };
                     let is_failed = result.is_err();
                     let finished = Finished { page: job.page, dpi: job.dpi, result };

@@ -10,7 +10,7 @@ use netra::serve::{Reader, serve};
 use std::time::Instant;
 
 const USAGE: &str =
-    "usage: netra [--models FOLDER] [--format text|json|hocr] [--cores N] [--stats]";
+    "usage: netra [--models FOLDER] [--format text|body|json|hocr] [--cores N] [--stats]";
 
 struct Options {
     models: String,

@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "train"))
 from make_language import Counts, choose_nodes, choose_symbols, weigh_backoffs  # noqa: E402
 from make_language import write as write_language  # noqa: E402
 from netra import pipeline as p  # noqa: E402
+from netra.heads import Seen, find_kinds  # noqa: E402
 from netra.language import Language, choose, whole_scores  # noqa: E402
 from netra.page import Frame, Line, Page  # noqa: E402
 
@@ -210,6 +211,34 @@ def made_scores(steps, noise, n, extra):
     return ((mix(t, c + noise) % 64).astype(np.float32) / 16 + extra * (c == favorite)).astype(np.float32)
 
 
+HEADS = (
+    "12", "– 7 –", "(iv)", "Page 3 of 12", "3 of 12", "THE HISTORY OF PUMPS. 45", "46 A Short History",
+    "Vol. 12, No. 3", "https://example.org/a", "© 2026 The Authors", "Journal of Pumps", "119",
+    "chapter two", "and so it went on for a long while, until the water was gone.", "Fig. 2. A valve",
+    "Table 4", "It was the best of pumps, and it was the worst of pumps in the whole of that town",
+    "which", "2019.", "Émile ÉTÉ", "• 5 kg", "²³ Id.", "", "The valve is shut before the pump starts, or it",
+)
+
+
+def head_rows():
+    """Pages of made-up lines with heads and feet of all kinds."""
+    for n in range(60):
+        seen, y = [], 20.0 + float(mix(n, 1) % 60)
+        count = 4 + int(mix(n, 2) % 30)
+        for r in range(count):
+            is_edge = r < 3 or r + 3 >= count or mix(r, n) % 12 == 0
+            x = 10.0 * float(mix(r, n + 3) % 20) if is_edge else 20.0
+            for k in range(1 + int(mix(r, n + 5) % 3) // 2):
+                text = HEADS[int(mix(9 * r + k, n + 7) % len(HEADS))] if is_edge else HEADS[-1]
+                height = 14.0 + float(mix(r + k, n + 9) % 5)
+                width = 0.45 * height * len(text)
+                seen.append(Seen(x, x + width, y + float(k), height, text))
+                x += width + 30.0
+            y += 18.0 + (8.0 * float(mix(r, n + 11) % 6) if is_edge else 0.0)
+        kinds = find_kinds(seen, 0.0, y + float(mix(n, 13) % 60))
+        yield f"heads {len(seen)} {' '.join(kind[0] for kind in kinds)}"
+
+
 def scores():
     language = Language(MODELS / "language.nlm")
     for n, (steps, per_column) in enumerate(((40, 1), (64, 2), (1, 1), (90, 1))):
@@ -293,7 +322,7 @@ if __name__ == "__main__":
     MODELS.mkdir(exist_ok=True)
     write_models(MODELS)
     write_made_up_language(MODELS / "language.nlm")
-    lines = [line for part in (pages, maps, layouts, scores) for line in part()]
+    lines = [line for part in (pages, maps, layouts, head_rows, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")

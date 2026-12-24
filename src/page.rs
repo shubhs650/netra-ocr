@@ -31,6 +31,16 @@ pub struct Word {
     pub bounds: Bounds,
 }
 
+/// What a line is on its page.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Kind {
+    #[default]
+    Body,
+    Header,
+    Footer,
+    PageNumber,
+}
+
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Line {
     /// The words, with one space between each two.
@@ -39,6 +49,7 @@ pub struct Line {
     pub bounds: Bounds,
     /// The paragraph or column that the line belongs to. Numbers never go down along a page.
     pub block: usize,
+    pub kind: Kind,
     pub words: Vec<Word>,
 }
 

@@ -4,7 +4,8 @@
     models = Models("models/finder.ntr", "models/reader.ntr")
     for line in models.read(grey, dpi=200): print(line.text)
 
-This is the plain version of `src/skew.rs`, `src/lines.rs`, `src/ctc.rs` and `src/order.rs`. Sums
+This is the plain version of `src/skew.rs`, `src/lines.rs`, `src/ctc.rs` and `src/order.rs`, and
+`heads.py` is that of `src/heads.rs`. Sums
 are of integers and in the same order as there, so both give the same boxes for the same maps.
 """
 
@@ -15,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .heads import BODY, Seen, find_kinds
 from .language import Language, best_text, choose, find_steps, whole_scores
 from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, Frame, Line, Page
 
@@ -823,6 +825,7 @@ class TextLine:
     block: int
     place: Line
     words: list[Word] = field(default_factory=list)  # their columns are those of the whole line's crop
+    kind: str = BODY
 
 
 PROBES = 6  # lines that tell whether the page is turned right
@@ -835,6 +838,17 @@ LEAST_CERTAIN = 0.6  # lines with less than this are mostly specks, pictures or 
 
 def turn_over(place: Line) -> Line:
     return replace(place, ux=-place.ux, uy=-place.uy, bend=-place.bend)
+
+
+def page_ends(frame: Frame, shape: tuple[int, int], is_flipped: bool) -> tuple[float, float]:
+    """Where the page starts and ends from top to bottom, after it is turned upright."""
+    h, w = shape
+    size = frame.ux * frame.ux + frame.uy * frame.uy
+    corners = [
+        ((y - frame.oy) * frame.ux - (x - frame.ox) * frame.uy) / size
+        for x, y in ((0.0, 0.0), (w, 0.0), (0.0, h), (w, h))
+    ]
+    return (-max(corners), -min(corners)) if is_flipped else (min(corners), max(corners))
 
 
 def upright_box(fit: Fit, is_flipped: bool, span: tuple[float, float] | None = None) -> Box:
@@ -903,6 +917,7 @@ class Attempt:
     is_flipped: bool
     certainty: float
     is_sure: bool
+    ends: tuple[float, float]  # the top and the bottom of the upright page, in the units of `fits`
 
 
 # A line with a character of less confidence than this goes to the careful reader too.
@@ -989,7 +1004,8 @@ class Models:
             break
         # The other turn may have read fewer lines.
         certainty, _ = sum_up([readings[i] for i in sequence[:PROBES]])
-        return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE)
+        ends = page_ends(frame, page.levels[0].shape, is_flipped)
+        return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE, ends)
 
     def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:
         """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""
@@ -1016,17 +1032,19 @@ class Models:
             is_whole = b - a == len(spans[k])
             span = (spans[k][a][0], spans[k][b - 1][1])
             boxes.append(whole[k] if is_whole else upright_box(fits[kept[k]], attempt.is_flipped, span))
+        texts = [" ".join(word.text for word in words[kept[k]][a:b]) for k, a, b in pieces]
+        seen = [Seen(b.x0, b.x1, b.y, b.height, text) for b, text in zip(boxes, texts)]
+        kinds = find_kinds(seen, *attempt.ends)
         lines = []
         for number, block in enumerate(order(boxes)):
             for row in block:
                 for piece in row:
                     k, a, b = pieces[piece]
                     some, place = words[kept[k]][a:b], places[kept[k]]
-                    text = " ".join(word.text for word in some)
                     mean = sum(word.confidence for word in some) / len(some)
                     if b - a < len(spans[k]):
                         place = part_of(place, some)
-                    lines.append(TextLine(text, mean, number, place, some))
+                    lines.append(TextLine(texts[piece], mean, number, place, some, kinds[piece]))
         return lines
 
 

@@ -5,7 +5,7 @@
 //! The page source handles hostile files, so nothing it sends is trusted. Every size is checked
 //! before any memory is set aside for it.
 
-use crate::page::{GreyPage, Line, PageText, Word, join};
+use crate::page::{join, GreyPage, Kind, Line, PageText, Word};
 use std::io::Read;
 
 pub const HEADER: usize = 64;
@@ -195,6 +195,7 @@ fn words(payload: &[u8], width: usize, height: usize) -> Result<PageText, &'stat
                 confidence: 1.0,
                 bounds,
                 block,
+                kind: Kind::Body,
                 words: Vec::new(),
             });
         }

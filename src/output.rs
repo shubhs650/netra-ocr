@@ -2,11 +2,13 @@
 
 //! Writes what was read as plain text, JSON or hOCR.
 
-use crate::page::{Bounds, PageText};
+use crate::page::{Bounds, Kind, PageText};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format {
     Text,
+    /// Text without running heads, footers and page numbers.
+    BodyText,
     Json,
     Hocr,
 }
@@ -30,6 +32,7 @@ impl Format {
     pub fn from_name(name: &str) -> Option<Format> {
         match name {
             "text" => Some(Format::Text),
+            "body" => Some(Format::BodyText),
             "json" => Some(Format::Json),
             "hocr" => Some(Format::Hocr),
             _ => None,
@@ -39,7 +42,7 @@ impl Format {
     /// What comes before the first page.
     pub fn start(self) -> &'static str {
         match self {
-            Format::Text => "",
+            Format::Text | Format::BodyText => "",
             Format::Json => "{\"pages\":[",
             Format::Hocr => HOCR_START,
         }
@@ -48,7 +51,7 @@ impl Format {
     /// What comes after the last page.
     pub fn end(self) -> &'static str {
         match self {
-            Format::Text => "",
+            Format::Text | Format::BodyText => "",
             Format::Json => "\n]}\n",
             Format::Hocr => " </body>\n</html>\n",
         }
@@ -58,7 +61,8 @@ impl Format {
     pub fn page(self, turn: usize, finished: &Finished) -> String {
         let mut out = String::new();
         match self {
-            Format::Text => text(&mut out, finished),
+            Format::Text => text(&mut out, finished, |_| true),
+            Format::BodyText => text(&mut out, finished, |kind| kind == Kind::Body),
             Format::Json => {
                 out.push_str(if turn == 0 { "\n" } else { ",\n" });
                 json(&mut out, finished);
@@ -70,10 +74,10 @@ impl Format {
 }
 
 /// Lines, with an empty line between blocks and a form feed after the page.
-fn text(out: &mut String, finished: &Finished) {
+fn text(out: &mut String, finished: &Finished, is_wanted: impl Fn(Kind) -> bool) {
     if let Ok((page, _)) = &finished.result {
         let mut block = None;
-        for line in &page.lines {
+        for line in page.lines.iter().filter(|line| is_wanted(line.kind)) {
             if matches!(block, Some(before) if before != line.block) {
                 out.push('\n');
             }
@@ -104,7 +108,14 @@ fn json(out: &mut String, finished: &Finished) {
         out.push_str(if i == 0 { "\n {\"text\":" } else { ",\n {\"text\":" });
         quote(out, &line.text);
         place(out, line.confidence, line.bounds);
-        out.push_str(&format!(",\"block\":{},\"words\":[", line.block));
+        let kind = match line.kind {
+            Kind::Body => "body",
+            Kind::Header => "header",
+            Kind::Footer => "footer",
+            Kind::PageNumber => "page number",
+        };
+        out.push_str(&format!(",\"block\":{},\"kind\":\"{}\"", line.block, kind));
+        out.push_str(",\"words\":[");
         for (j, word) in line.words.iter().enumerate() {
             out.push_str(if j == 0 { "{\"text\":" } else { ",{\"text\":" });
             quote(out, &word.text);
@@ -145,7 +156,7 @@ const HOCR_START: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
   <title></title>
   <meta http-equiv=\"Content-Type\" content=\"text/html;charset=utf-8\"/>
   <meta name=\"ocr-system\" content=\"netra\"/>
-  <meta name=\"ocr-capabilities\" content=\"ocr_page ocr_par ocr_line ocrx_word\"/>
+  <meta name=\"ocr-capabilities\" content=\"ocr_page ocr_par ocr_line ocr_header ocr_footer ocr_pageno ocrx_word\"/>
  </head>
  <body>
 ";
@@ -181,7 +192,13 @@ fn hocr(out: &mut String, finished: &Finished) {
         out.push_str(&format!(" title='{}'>\n", bbox(bounds)));
         for (offset, line) in page.lines[i..end].iter().enumerate() {
             let id = i + offset + 1;
-            out.push_str(&format!("    <span class='ocr_line' id='line_{}_{}'", number, id));
+            let class = match line.kind {
+                Kind::Body => "ocr_line",
+                Kind::Header => "ocr_header",
+                Kind::Footer => "ocr_footer",
+                Kind::PageNumber => "ocr_pageno",
+            };
+            out.push_str(&format!("    <span class='{}' id='line_{}_{}'", class, number, id));
             out.push_str(&format!(" title='{}'>", bbox(line.bounds)));
             for (j, word) in line.words.iter().enumerate() {
                 word_number += 1;
