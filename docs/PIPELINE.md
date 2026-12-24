@@ -72,13 +72,18 @@ confidence, they are read again upside down, and the more confident reading deci
 2. Each region gets a line by least squares, and a long one also gets a bend. The box's height is the
    mean of the height map over the region.
 3. A region that is too thick for its line is cut again with a higher threshold.
-4. Pieces of one line join if they are less than 0.9 heights apart and in line with each other.
+4. Pieces of one line join if they are at most 0.4 heights apart and in line with each other.
 5. Short lines take the slope that most long lines have.
 
 ## Reading order
 
-1. Bands are groups of lines with a clear horizontal cut between them. Bands join into a zone as long
-   as they keep the same gutters, which are gaps from top to bottom of at least one line's height.
-2. A zone's columns are read one after the other, each by these same rules. But if the lines are short
-   and stand side by side, the zone is a table and is read row by row.
-3. A column is cut into blocks where the space between lines or the size of the text changes.
+1. Bands are groups of lines with a clear horizontal cut between them. A gutter is a gap from top to
+   bottom of at least half a line's height. The tallest stretch of bands with a gutter through all of
+   it comes first, and then the bands above and below it by the same rule. A running head doesn't
+   count, though it often has a gap.
+2. A stretch is cut where bands move apart, and each part with cells side by side is a table. It is
+   read row by row. Columns count as running text, and not as cells, if most of their rows reach
+   about as far as the next column.
+3. The rest is read column by column, each by these same rules. A narrow column of numbers or marks
+   that stand beside the next column's lines belongs to those lines.
+4. A column is cut into blocks where the space between lines or the size of the text changes.

@@ -346,7 +346,7 @@ impl Lines {
                 let left = &left.fit;
                 let (small, large) = (left.height.min(line.height), left.height.max(line.height));
                 let gap = line.x0 - left.x1;
-                if large > 1.4 * small || gap > 0.9 * small || gap < -0.5 * small {
+                if large > 1.4 * small || gap > 0.4 * small || gap < -0.5 * small {
                     continue;
                 }
                 let joint = (line.x0 + left.x1) / 2.0;

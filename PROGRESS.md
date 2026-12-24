@@ -31,7 +31,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M1 | Every layer within 1e-4 of PyTorch | Yes: 25 fixtures, worst error 5.7e-7 |
 | M1 | Both compilers agree | Yes: identical bits on all fixtures |
 | M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
-| M3 | Bit-stable output | Yes for every step but the models: 315 results are the same bits from Python and both compilers |
+| M3 | Bit-stable output | Yes for every step but the models: 445 results are the same bits from Python and both compilers |
 | M3 | Text error within 0.1 points of the PyTorch pipeline | Not measured yet |
 | M4 | No crash on 1,000 malformed inputs | Yes: 3,000 damaged page streams, and 1,000 damaged PDFs without page reading |
 | M4 | Identical output for any thread count | Yes with a stand-in for page reading. To be repeated with the real one. |

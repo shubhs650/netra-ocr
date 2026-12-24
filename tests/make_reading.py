@@ -128,30 +128,39 @@ def maps():
 
 
 def layouts():
-    """Zones of one to four columns, with lines missing, short or moved."""
-    for n in range(60):
+    """Zones of columns, tables, lists and running heads, with lines missing, short or moved."""
+    for n in range(150):
         boxes, y = [], 0
-        for zone in range(4):
-            columns = 1 + int(mix(zone, n) % 4)
+        for zone in range(5):
+            kind = int(mix(zone + 5, n) % 4)
+            # Text in columns, a table, a list, or one line with a gap in it.
+            columns = [1, 3, 1, 2][kind] + int(mix(zone, n)) % [4, 4, 2, 1][kind]
             wide = 800 // columns
-            for r in range(int(mix(zone + 9, n) % 9) + 1):
+            rows = 1 if kind == 3 else int(mix(zone + 9, n) % 9) + 1
+            for r in range(rows):
                 for c in range(columns):
                     m = int(mix(r * 10 + c, n * 10 + zone))
                     if m % 11 == 0:
                         continue
-                    length = 20 + m // 11 % (wide - 50) if m % 3 == 0 else wide - 30
                     x0 = c * wide + m // 7 % 5
-                    boxes.append(
-                        p.Box(
-                            float(x0),
-                            float(x0 + length),
-                            y + (m // 13 % 9) / 4 + c * 2,
-                            12.0 + m // 17 % 3 + 8 * (zone % 2) * (n % 2),
-                        )
-                    )
-                y += 15 + 6 * (int(mix(r, n)) % 5 == 0)
+                    place = y + (m // 13 % 9) / 4 + (c * 2 if kind == 0 else 0)
+                    height = 12.0 + m // 17 % 3 + 8 * (zone % 2) * (n % 2)
+                    if kind == 2:
+                        if m % 3 > 0:
+                            boxes.append(p.Box(float(x0), x0 + 12.0, place, height))
+                        x0 += 30
+                    if kind % 2 == 1:
+                        length = 20 + m // 11 % (wide * 6 // 10)
+                    elif m % 3 == 0:
+                        length = 20 + m // 11 % (wide - 80)
+                    else:
+                        length = wide - 60
+                    boxes.append(p.Box(float(x0), float(x0 + length), place, height))
+                y += 15 + 6 * (int(mix(r, n)) % 5 == 0) + 10 * (kind == 1 and n % 3 == 0)
             y += 10 * int(mix(zone, n + 3) % 4)
-        yield f"layout {n} {show_order(p.order(boxes))}"
+        blocks = p.order(boxes)
+        assert sorted(i for block in blocks for row in block for i in row) == [*range(len(boxes))]
+        yield f"layout {n} {show_order(blocks)}"
 
 
 CHARSET = " abcdefghij°µ"
