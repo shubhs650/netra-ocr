@@ -75,7 +75,8 @@ first published in 2026, which is after the public benchmarks were made.
 - **Alone:** people often have only a title, a cell of a table or a page number as an image. With
   `--short`, `make_lines.py` and `make_pdf_lines.py` make lines of a few characters, cut with the
   larger mistakes that the finder makes there. With `--blocks`, `make_pages.py` and `make_pdf_pages.py`
-  give the finder small parts of pages, by the engine's own steps.
+  give the finder small parts of pages, by the engine's own steps. With `--letters` too, those are
+  single letters.
 
 A tenth of the documents are only for tests, as `pdf-test`, `pdf-short-test` and `pdf-val`. They are no
 benchmark. `train/read_blocks.py` reads single blocks of them, and counts errors by their length.
