@@ -137,3 +137,6 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Trees decide twice whether a line of text starts a new row, and a long table counts less for each of its rows | With both, and with the room left in a column, all rows are right in 83% of the papers' tables that the trees didn't see, instead of 80%. The same idea for the columns brought nothing |
 | 2026-12-24 | A number that stands in many cells of a paper's table goes to the cell where it is printed | The order of the text alone put many of them into the wrong row of the training labels |
 | 2026-12-24 | Only lines with a letter or a digit tell which way is up, and lines of nothing but dashes aren't text | The rules of a chart read as sure rows of dashes both ways, and turned a page upside down. The PDFs have dashes at 7 of 351 such places |
+| 2026-12-24 | Columns of running text may have wider spaces in them than tables | Typed letters need it: on pairs of pages with wide line spacing, text out of place fell from 8.5 to 1.8%. For tables, the same rule joins what doesn't belong together |
+| 2026-12-24 | One page buffer more than workers, not two | It saves 3.5 MB and no time is lost |
+| 2026-12-24 | The careful reader still reads whole lines, not only their doubtful words | Reading less would save 10% of the time, but clean lines get slightly worse, and that gate is met by a hair |

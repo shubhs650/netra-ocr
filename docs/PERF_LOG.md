@@ -1086,3 +1086,49 @@ where it was 733 and 40.
 
 Whole pages stay the same: 0.441% errors on 125 modern pages and 0.205% on 95 of old books, and in
 `train/read_columns.py` 211 steps back, and 1.50% on 147 pairs, where main (0e0e69d) has 1.48% on the same.
+
+## 2026-12-24: typed letters, numerals and marks in lists, and memory (machine A)
+
+The benchmark of 0e0e69d named three kinds of old scans that were still read across. We made pages of
+these kinds ourselves, and `train/read_columns.py` now measures them too: 117 pairs of old book pages
+with more space between their lines, and 120 made lists in two columns. All with the finder of PR 68:
+
+| Text that differs | v0.1 | 0e0e69d | now |
+| --- | --- | --- | --- |
+| 149 pairs of pages side by side | 1.55% | 1.45% | 1.49% |
+| 117 pairs with wide line spacing | 9.19% | 8.47% | **1.84%** |
+| made lists that end in Roman numerals | 26.37% | 24.59% | **1.16%** |
+| made lists that end in stars and question marks | 65.09% | 65.09% | **2.69%** |
+| Steps back on 48 index pages | 804 | 211 | 211 |
+
+- **A space as wide as two usual steps can lie within columns of running text.** Before, 2.5 heights of a
+  line ended the columns, and a typed letter has that between two paragraphs. The same for all columns,
+  not only for running text, lost 5 of 253 tables in modern PDFs.
+- **Roman numerals, stars and question marks end an entry like numbers do**, and a third of the rows is
+  enough. But then each of the columns has to look like entries. With two of them, as before, some tables
+  of papers became lists.
+- **A title above a list doesn't hide its gutters.** Leaving such lines out for all stretches, and not only
+  for lists, lost 4 of 147 tables in papers.
+- The lines of a typed letter stay in one block, so plain text has no empty line after each of them.
+
+Modern PDFs: 287 of 11,706 pairs of lines torn (285 before) and 17 in the wrong order (18). On 97 test
+documents, 88.4% of the lines have the right kind, as before, and 64.4% of 104 tables have no mistake, as
+before. Of all 253 tables, two fewer are found whole. Old books: 0.208% errors, 0.205% before.
+
+**Memory.** There is now one page buffer more than workers, not two. A page that waits and one on its way
+don't need one each: the page source is fast enough. Unproved builds, peak:
+
+| Pages | Before | Now |
+| --- | --- | --- |
+| a paper of 15 pages with one worker | 54.6 MB | 51.2 MB |
+| one of 33 pages with one worker | 58.2 MB | 54.6 MB |
+| the 33 pages with four workers | 169.4 MB | 165.9 MB |
+
+The time is the same, 2,378 and 2,382 ms with one worker, 1,656 and 1,653 ms with four.
+
+Tried and left out:
+
+- One workspace for all three networks. It saves as much again with one worker, and 14 MB with four, but
+  takes 3% more time.
+- Reading only the doubtful words of a line again, and not all of it. It saves 10% of a page's time, but
+  the errors on clean made lines go from 0.72 to 0.73% or more, and that gate is only just met.

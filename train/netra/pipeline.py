@@ -12,6 +12,7 @@ are of integers and in the same order as there, so both give the same boxes for 
 import math
 import struct
 from dataclasses import dataclass, field, replace
+from itertools import takewhile
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,7 @@ import numpy as np
 from .heads import BODY, Seen, find_kinds
 from .hyphens import Joint, Split, find_joints
 from .language import Language, best_text, choose, find_steps, whole_scores
-from .lists import Look, find_lists, look
+from .lists import Look, are_numbers, find_lists, look
 from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, WIDER, Frame, Line, Page, halve, widen
 
 # ---------------------------------------------------------------------------------------------
@@ -491,7 +492,14 @@ def split_words(chars: list[Char], crop: np.ndarray) -> list[Word]:
 SMALLEST_GUTTER = 0.5  # that cuts a line, in heights of the lines around it
 SMALLEST_GAP = 0.2  # between the lines of two columns, in heights of the zone's lines
 LARGEST_SPACE = 2.5  # between lines of one column, in heights
+# From one line of a column to the next, in usual steps. Typed letters have a lot of space between
+# their lines, and more between paragraphs.
+LARGEST_STEP = 2.0
 REACH = 0.35  # lines side by side overlap by this share of their height, to each side
+# From one row of a paragraph to the next, in heights, if the rows around keep the same step.
+LARGEST_EVEN_STEP = 3.5
+LARGEST_LONE_STEP = 2.2  # the same if there are only two rows
+MOST_HEADS = 4  # lines that stand alone above or below columns and can hide their gutters
 DEEPEST = 6
 LONGEST_LABEL = 3.0  # of numbers and marks beside a column, in heights
 FILL = 0.7  # of its column's width that a row of running text covers
@@ -604,23 +612,26 @@ def _is_table(boxes: list[Box], columns: list[list[int]]) -> bool:
     return prose == 0 and len(rest) == 1 and 10 * _count_paired(boxes, rest[0]) >= 9 * len(rest[0])
 
 
-def _find_labels(boxes: list[Box], columns: list[list[int]]) -> list[tuple[list[int], list[int]]]:
+def _find_labels(
+    boxes: list[Box], looks: list[Look], columns: list[list[int]]
+) -> list[tuple[list[int], list[int]]]:
     """The columns, each with the numbers and marks that stand beside its lines."""
     found: list[tuple[list[int], list[int]]] = []
     labels: list[int] = []
     for k, column in enumerate(columns):
-        if median(_spans(boxes, column)) < LONGEST_LABEL:
 
-            def belong_to(other):
-                return 5 * _count_aligned(boxes, column, other) >= 4 * len(column)
+        def belong_to(other, column=column):
+            return 5 * _count_aligned(boxes, column, other) >= 4 * len(column)
 
-            if k + 1 < len(columns) and belong_to(columns[k + 1]):
-                labels += column
-                continue
-            if found and belong_to(found[-1][0]):
-                found[-1][1].extend(labels + column)
-                labels = []
-                continue
+        is_narrow = median(_spans(boxes, column)) < LONGEST_LABEL
+        if is_narrow and k + 1 < len(columns) and belong_to(columns[k + 1]):
+            labels += column
+            continue
+        # Numbers after the entries of an index can be long, such as LXXXVIII.
+        if (is_narrow or are_numbers(looks, column)) and found and belong_to(found[-1][0]):
+            found[-1][1].extend(labels + column)
+            labels = []
+            continue
         found.append((column, labels))
         labels = []
     return found
@@ -739,6 +750,21 @@ def _split_once(boxes: list[Box], words: list[list[tuple[float, float]]]) -> lis
     return pieces
 
 
+def _usual_step(boxes, which):
+    """The usual way down from a line to the next one below it, or 0 if no line is below another."""
+    steps = []
+    for i in which:
+        line = boxes[i]
+        below = [
+            boxes[j].y - line.y
+            for j in which
+            if boxes[j].y - line.y >= 0.5 * line.height and boxes[j].x0 < line.x1 and boxes[j].x1 > line.x0
+        ]
+        if below:
+            steps.append(min(below))
+    return median(steps) if steps else 0.0
+
+
 class _Bands:
     """Bands of lines, from top to bottom, and the space above each."""
 
@@ -747,6 +773,7 @@ class _Bands:
         self.bands = _bands(boxes, which)
         self.usual = median([boxes[i].height for i in which])
         self.least = SMALLEST_GAP * self.usual
+        self.largest = LARGEST_STEP * _usual_step(boxes, which) - 2 * REACH * self.usual
         self.tops = [min(boxes[i].y - REACH * boxes[i].height for i in b) for b in self.bands]
         self.bottoms = [max(boxes[i].y + REACH * boxes[i].height for i in b) for b in self.bands]
 
@@ -779,6 +806,13 @@ class _Bands:
         is_away = space >= self.usual and space >= 1.5 * inner
         return is_away and len(self.rows(k, k + 1)) == 1 and bool(self.gutters(k, k + 1))
 
+    def is_inside(self, k, a, b):
+        """Whether the space above band k may be one within columns, of which the bands a to b are a
+        part."""
+        return self.space(k) < LARGEST_SPACE * self.usual or (
+            self.space(k) < self.largest and sum(_are_prose(self.boxes, self.columns(a, b))) >= 2
+        )
+
     def tallest(self, a, b):
         """The tallest stretch of the bands a to b with a gutter through all of it."""
         best = None
@@ -786,9 +820,9 @@ class _Bands:
             if not self.gutters(seed, seed + 1):
                 continue
             c, d = seed, seed + 1
-            while d < b and self.space(d) < LARGEST_SPACE * self.usual and self.gutters(c, d + 1):
+            while d < b and self.is_inside(d, c, d) and self.gutters(c, d + 1):
                 d += 1
-            while c > a and self.space(c) < LARGEST_SPACE * self.usual and self.gutters(c - 1, d):
+            while c > a and self.is_inside(c, c, d) and self.gutters(c - 1, d):
                 c -= 1
             if d - c >= 3 and self.is_running(c, self.space(c + 1), self.space(c + 2)):
                 c += 1
@@ -800,6 +834,21 @@ class _Bands:
             if best is None or height > best[0]:
                 best = (height, c, d)
         return best and best[1:]
+
+    def without_heads(self, a, b):
+        """Leaves out lines that stand alone above or below a stretch and hide one of its gutters,
+        such as the title of a list that has four columns."""
+
+        def lone_lines(bands):
+            return len(list(takewhile(lambda band: len(band) == 1, bands[:MOST_HEADS])))
+
+        def count(c, d):
+            return len(self.gutters(c, d)) if c < d and len(self.rows(c, d)) >= 3 else -1
+
+        above, below = lone_lines(self.bands[a:b]), lone_lines(self.bands[a:b][::-1])
+        c = max(range(a, a + above + 1), key=lambda k: (count(k, b), -k))
+        d = max(range(b - below, b + 1), key=lambda k: (count(c, k), k))
+        return c, d
 
     def is_cut(self, a, b, k):
         """Whether there is more space above band k than the bands around it keep."""
@@ -843,16 +892,20 @@ def order(boxes: list[Box], looks: list[Look] | None = None, which: list[int] | 
             waiting += [(d, b), (c, d), (a, c)]
             continue
         waiting.append((d, b))
-        lists = find_lists(looks, page.columns(c, d), lambda some: _rows(boxes, some))
+        e, f = page.without_heads(c, d)
+        lists = find_lists(looks, page.columns(e, f), lambda some: _rows(boxes, some))
         if lists:
+            if c < e:
+                blocks += _paragraphs(boxes, page.lines(c, e))
             for one in lists:
                 blocks += order(boxes, looks, one, depth + 1)
+            waiting.append((f, d))
             continue
         for c, d, is_table in page.without_tables(c, d):
             if is_table:
                 blocks.append(page.rows(c, d))
                 continue
-            for column, labels in _find_labels(boxes, page.columns(c, d)):
+            for column, labels in _find_labels(boxes, looks, page.columns(c, d)):
                 some = order(boxes, looks, column, depth + 1)
                 _put_labels(boxes, some, labels)
                 blocks += some
@@ -867,8 +920,10 @@ def _paragraphs(boxes: list[Box], which: list[int]) -> list[list[list[int]]]:
     for k, (above, row) in enumerate(zip(rows, rows[1:])):
         a, b = boxes[above[0]].height, boxes[row[0]].height
         # The space that the rows around this one keep.
-        near = min(steps[max(k - 1, 0) : k + 2])
-        is_apart = steps[k] > 1.3 * near or steps[k] > 2.2 * max(a, b)
+        around = steps[max(k - 1, 0) : k + 2]
+        # Typed letters have a lot of space between all their lines.
+        largest = LARGEST_EVEN_STEP if len(around) > 1 else LARGEST_LONE_STEP
+        is_apart = steps[k] > 1.3 * min(around) or steps[k] > largest * max(a, b)
         if is_apart or max(a, b) > 1.25 * min(a, b):
             blocks.append([])
         blocks[-1].append(row)
