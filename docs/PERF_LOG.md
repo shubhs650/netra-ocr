@@ -1026,3 +1026,26 @@ Things that didn't help enough to stay:
   nothing. The new finder does this better.
 - Straightening columns that lean, before looking for gutters: no difference on these pages.
 - The narrowest gap between columns: 0.1, 0.2, 0.3 or 0.5 heights give 214, 211, 213 and 228 steps back.
+## 2026-12-24: pictures for Word and HTML, and whole folders
+
+Cutting a picture of 1,400 × 1,400 px in color out of its page and writing it as JPEG, one AVX2 core, best
+of several runs:
+
+| Step | Before | Now |
+| --- | ---: | ---: |
+| Cut out, on a straight page | 74 ms | 6.5 ms |
+| Cut out, on a tilted page | 83 ms | 50 ms |
+| Write | 78 ms | 27 ms |
+
+A straight page's pixels are now copied, where they went through the sampling for tilted pages before.
+That one now takes whole numbers. The writer takes 8 numbers of a block at a time with SIMD, and the
+files are the same as those of the plain version, byte for byte (`tests/jpeg.rs`).
+
+300 PDFs with 615 pages, 4 cores of the shared 2.1 GHz Xeon, proved engine, before this change:
+
+| `ocr FOLDER --output OTHER` | Time | Pages a second |
+| --- | ---: | ---: |
+| `--ocr-all`, text | 29.4 s | 21 |
+| `--ocr-all`, Word | 36.1 s | 17 |
+| Text that the PDFs have | 7.4 s | 83 |
+| All pages in one PDF, `--ocr-all`, text | 25.3 s | 24 |

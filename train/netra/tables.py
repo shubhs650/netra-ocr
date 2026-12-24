@@ -5,12 +5,14 @@
 2. A rule, learned from true tables, says for each gap between two words of a band whether a column
    ends there.
 3. The columns are the fewest that part all these gaps.
-4. A second rule says whether a band goes on with the row above, as where a cell has several lines,
-   and a third one whether a row is a head.
+4. More rules say whether a band goes on with the row above, as where a cell has several lines. They
+   look twice: the second time they see what was said of the bands around.
+5. The last rule says whether a row is a head.
 
 `src/tables.rs` is the fast version, and gives the same cells.
 """
 
+import math
 import re
 from dataclasses import dataclass, field, replace
 
@@ -224,10 +226,11 @@ def pieces_of(band: Band, border_after: list[bool], cuts: list[float]) -> list[P
     return pieces
 
 
+NOTHING = 1e9  # in place of a score, where there is no band
 ROW_NAMES = [
     "step", "usual step", "rule", "shared", "only above", "only below", "first above", "first below", "small starts", "digits", "digits above",
     "ends open", "share", "height", "weight", "weight above", "band", "bands", "columns", "step below", "wide", "capital first", "whole rule", "bracket",
-    "least step", "indent",
+    "least step", "indent", "room", "wraps", "numbers", "with first", "filled", "rank", "step before", "step after",
 ]  # fmt: skip
 
 
@@ -244,10 +247,25 @@ def row_features(bands, pieces, columns: int, rules) -> np.ndarray:
     left, right = min(b.words[0].x0 for b in bands), max(b.words[-1].x1 for b in bands)
     weights = [sum(w.weight for w in b.words) / len(b.words) for b in bands]
     usual_weight = max(float(np.median(weights)), 1e-3)
+    places = [{p.column + k: p for p in own for k in range(p.columns)} for own in pieces]
+    ranks = {i: rank for rank, i in enumerate(sorted(range(n - 1), key=lambda i: steps[i]))}
+    ends = [[math.inf, -math.inf] for _ in range(columns)]
+    for band, own in zip(bands, pieces):
+        for p in own:
+            if p.columns == 1:
+                x0, x1 = ends[p.column]
+                ends[p.column] = [min(x0, band.words[p.first].x0), max(x1, band.words[p.last].x1)]
     for i in range(1, n):
         one, two = bands[i - 1], bands[i]
-        a = {p.column + k: p for p in pieces[i - 1] for k in range(p.columns)}
-        b = {p.column + k: p for p in pieces[i] for k in range(p.columns)}
+        a, b = places[i - 1], places[i]
+        # A text goes on in the next line only if that line's first word had no room in this one.
+        rooms, numbers = [], 0
+        for k in b:
+            if k in a and a[k].columns == b[k].columns == 1:
+                start, next_ = one.words[a[k].first], two.words[b[k].first]
+                wanted = one.words[a[k].last].x1 - start.x0 + 0.3 * height + next_.x1 - next_.x0
+                rooms.append((ends[k][1] - ends[k][0] - wanted) / height)
+                numbers += has_digits(start.text) and has_digits(next_.text)
         shared = [k for k in b if k in a]
         between = [end - start for is_level, (start, end, at) in rules if is_level and one.y < at < two.y]
         starts = [two.words[p.first].text for p in pieces[i]]
@@ -278,9 +296,26 @@ def row_features(bands, pieces, columns: int, rules) -> np.ndarray:
             "step below": steps[i] / height if i < n - 1 else 9.0,
             "wide": max((two.words[p.last].x1 - two.words[p.first].x0) for p in pieces[i]) / max(right - left, 1e-3),
             "indent": (two.words[0].x0 - one.words[0].x0) / height,
+            "room": min(rooms, default=-9.0),
+            "wraps": sum(room > 0.5 for room in rooms) / len(rooms) if rooms else -1.0,
+            "numbers": numbers / max(len(rooms), 1),
+            "with first": sum(0 in own for own in places) / n,
+            "filled": sum(len(own) for own in places) / (n * columns),
+            "rank": ranks[i - 1] / max(n - 2, 1),
+            "step before": steps[i - 1] / max(steps[i - 2], 1e-3) if i > 1 else -1.0,
+            "step after": steps[i - 1] / max(steps[i], 1e-3) if i < n - 1 else -1.0,
         }
         out[i - 1] = [f[name] for name in ROW_NAMES]
     return out
+
+
+def again_features(features, scores) -> np.ndarray:
+    """The same bands with what the first trees say of them, of the two before and after, and of all."""
+    n = len(scores)
+    padded = np.concatenate([[NOTHING] * 2, scores, [NOTHING] * 2]).astype(float)
+    near = np.stack([padded[k : n + k] for k in range(5)], axis=1)
+    whole = [np.mean(scores > 0), np.max(scores), np.min(scores)] if n else [0.0] * 3
+    return np.hstack([features, near, np.tile(whole, (n, 1))])
 
 
 HEAD_NAMES = [
@@ -391,7 +426,8 @@ def find_grid(look, inside, forests) -> Grid | None:
         return None
     goes_on = []
     if len(bands) > 1:
-        goes_on = forests["rows"].scores(row_features(bands, pieces, columns, rules))[:, 0] > 0
+        features = row_features(bands, pieces, columns, rules)
+        goes_on = forests["again"].scores(again_features(features, forests["rows"].scores(features)[:, 0]))[:, 0] > 0
     rows = rows_by(goes_on)
     heads = forests["heads"].scores(head_features(bands, pieces, rows, columns, rules))[:, 0] > 0
     # Heads are on top, and there is something below them.

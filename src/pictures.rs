@@ -334,8 +334,11 @@ fn first_word(page: &PageText, line: usize) -> &str {
     page.lines[line].text.split(' ').next().unwrap_or("")
 }
 
-/// Steps between two pixels, for places that aren't at one.
-const PARTS: i64 = 256;
+/// A place in an image counts these parts of a pixel. A color between pixels is mixed from 256.
+const PIXEL: i64 = 1 << PIXEL_BITS;
+const PIXEL_BITS: u32 = 32;
+const MIXED: i32 = 1 << MIXED_BITS;
+const MIXED_BITS: u32 = 8;
 /// How far a color is from grey at least, if it isn't the paper's.
 const LEAST_COLOR: u8 = 10;
 
@@ -365,20 +368,24 @@ pub fn cut(image: &GreyPage, page: &PageText, area: [f64; 4]) -> Option<Picture>
     {
         return None;
     }
+    // One pixel of the page for each pixel of the picture. Where the page isn't tilted, they are the
+    // page's own pixels and no mixed ones.
+    let (across, down) = (view.ux / scale, view.uy / scale);
+    let start = |shrink: f64| {
+        let (x, y) = view.to_page(x0, y0);
+        let (x, y) =
+            (x / shrink + (across - down - 1.0) / 2.0, y / shrink + (across + down - 1.0) / 2.0);
+        if across == 0.0 || down == 0.0 { (x.round(), y.round()) } else { (x, y) }
+    };
     let own = Source { pixels: &image.pixels, stride: image.stride, step: 1 };
-    let grey = own.sample((width, height), (image.width, image.height), |x, y| {
-        view.to_page(x0 + (x as f64 + 0.5) / scale, y0 + (y as f64 + 0.5) / scale)
-    });
+    let grey = own.sample((width, height), (image.width, image.height), start(1.0), (across, down));
     let (w, h) = (image.width.div_ceil(2), image.height.div_ceil(2));
     let mut picture = Picture { width, height, grey: grey?, colors: None };
     if image.colors.len() == 3 * w * h {
         let own = [0, 1, 2].map(|at| {
             let source = Source { pixels: &image.colors[at..], stride: 3 * w, step: 3 };
-            source.sample((width.div_ceil(2), height.div_ceil(2)), (w, h), |x, y| {
-                let at = |v: usize| (2 * v + 1) as f64 / scale;
-                let (x, y) = view.to_page(x0 + at(x), y0 + at(y));
-                (x / 2.0, y / 2.0)
-            })
+            let size = (width.div_ceil(2), height.div_ceil(2));
+            source.sample(size, (w, h), start(2.0), (across, down))
         });
         if let [Some(blue), Some(green), Some(red)] = own {
             picture.colors = Some(against_grey(&blue, &green, &red)).filter(has_color);
@@ -413,33 +420,51 @@ struct Source<'a> {
 }
 
 impl Source<'_> {
-    /// The picture of a size whose pixels lie where `place` says, in an image with these sides.
+    /// A picture of a size from an image with these sides. Its first pixel is at `start`, and the
+    /// next one to the right a step of `across` and `down` further.
     fn sample(
         &self,
         (width, height): (usize, usize),
         (w, h): (usize, usize),
-        place: impl Fn(usize, usize) -> (f64, f64),
+        start: (f64, f64),
+        (across, down): (f64, f64),
     ) -> Option<Vec<u8>> {
         if self.pixels.len() < (h - 1) * self.stride + (w - 1) * self.step + 1 {
             return None;
         }
+        let fixed = |v: f64| (v.clamp(-1e6, 1e6) * PIXEL as f64).round() as i64;
         // The two pixels beside a place, and how far it is from the first.
-        let split = |v: f64, side: usize| {
-            let v = ((v - 0.5) * PARTS as f64).round() as i64;
-            let v = v.clamp(0, (side as i64 - 1) * PARTS);
-            let first = (v / PARTS) as usize;
-            (first, (first + 1).min(side - 1), v % PARTS)
+        let split = |v: i64, side: usize| {
+            let v = v.clamp(0, (side as i64 - 1) * PIXEL);
+            let first = (v >> PIXEL_BITS) as usize;
+            let part = (v >> (PIXEL_BITS - MIXED_BITS)) as i32 & (MIXED - 1);
+            (first, (first + 1).min(side - 1), part)
         };
+        let step = (fixed(across), fixed(down));
         let mut out = Vec::with_capacity(width * height);
         for y in 0..height {
-            for x in 0..width {
-                let (px, py) = place(x, y);
-                let ((left, right, dx), (top, bottom, dy)) = (split(px, w), split(py, h));
-                let at = |x: usize, y: usize| self.pixels[y * self.stride + x * self.step] as i64;
-                let above = at(left, top) * (PARTS - dx) + at(right, top) * dx;
-                let below = at(left, bottom) * (PARTS - dx) + at(right, bottom) * dx;
-                let sum = above * (PARTS - dy) + below * dy;
-                out.push(((sum + PARTS * PARTS / 2) / (PARTS * PARTS)) as u8);
+            let mut x = fixed(start.0 - y as f64 * down);
+            let mut y = fixed(start.1 + y as f64 * across);
+            let is_whole = step == (PIXEL, 0) && x % PIXEL == 0 && y % PIXEL == 0;
+            if is_whole && x >= 0 && (x / PIXEL) as usize + width <= w {
+                let row = (y / PIXEL).clamp(0, h as i64 - 1) as usize * self.stride;
+                let from = row + (x / PIXEL) as usize * self.step;
+                let own = &self.pixels[from..from + (width - 1) * self.step + 1];
+                if self.step == 1 {
+                    out.extend_from_slice(own);
+                } else {
+                    out.extend(own.chunks(self.step).map(|pixel| pixel[0]));
+                }
+                continue;
+            }
+            for _ in 0..width {
+                let ((left, right, dx), (top, bottom, dy)) = (split(x, w), split(y, h));
+                let at = |x: usize, y: usize| self.pixels[y * self.stride + x * self.step] as i32;
+                let above = at(left, top) * (MIXED - dx) + at(right, top) * dx;
+                let below = at(left, bottom) * (MIXED - dx) + at(right, bottom) * dx;
+                let sum = above * (MIXED - dy) + below * dy;
+                out.push(((sum + MIXED * MIXED / 2) >> (2 * MIXED_BITS)) as u8);
+                (x, y) = (x + step.0, y + step.1);
             }
         }
         Some(out)

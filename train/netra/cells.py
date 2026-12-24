@@ -4,6 +4,9 @@
 from collections import defaultdict
 from dataclasses import dataclass
 
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
 from .jats import plain_words
 
 
@@ -62,9 +65,86 @@ def is_whole(look, units, words) -> bool:
     return good >= 0.85 * len(cells) and all(m == sorted(m) for m in middles)
 
 
+ROUNDS = 3
+FAR = 20  # in heights of a line; more is no worse
+MOST_PLACES = 200
+SPACE = 0.6  # between words of a cell, at most
+NEXT = 2.2  # as far as a cell's next line, as `settled` measures it
+
+
+def settled(look, units, words):
+    """Gives words that stand in several cells of a table to the nearest ones, and those that stand alone
+    in the middle of another cell to that one. The file's words were found on the page by their order,
+    which goes wrong where cells have several lines, or where a word was misread as another one."""
+    lines = look["lines"]
+    spots = [(*lines[i]["words"][w][:2], lines[i]["place"][2], lines[i]["place"][3]) for i, w, _ in words]
+    owners = [u for *_, u in words]
+    same = defaultdict(list)
+    for k, (i, w, _) in enumerate(words):
+        same[tuple(plain_words(lines[i]["text"].split(" ")[w]))].append(k)
+    # Each cell takes a word as often as it has it.
+    table, slots = units[owners[0]].cell.table, defaultdict(list)
+    for u, unit in enumerate(units):
+        if unit.cell and unit.cell.table == table:
+            for word in unit.words:
+                slots[word].append(u)
+    same = [(own, slots[text[0]]) for text, own in same.items() if len(text) == 1]
+    same = [(own, places) for own, places in same if len(set(places)) > 1 and len(own) <= len(places) <= MOST_PLACES]
+    height = np.median([spot[3] for spot in spots])
+
+    def apart(a, b):
+        return min((max(a[0] - b[1], b[0] - a[1], 0) + 1.5 * abs(a[2] - b[2])) / height, FAR)
+
+    for _ in range(ROUNDS):
+        members, rows, columns = defaultdict(list), defaultdict(list), defaultdict(list)
+        for k, u in enumerate(owners):
+            members[u].append(k)
+            cell = units[u].cell
+            if cell.row_span == 1:
+                rows[cell.row].append(spots[k][2])
+            if cell.column_span == 1:
+                columns[cell.cell].append((spots[k][0] + spots[k][1]) / 2)
+        rows, columns = ({at: np.median(v) for at, v in x.items()} for x in (rows, columns))
+
+        def cost(k, u, group):
+            others = [spots[q] for q in members[u] if q not in group]
+            if others:
+                return min(apart(spots[k], other) for other in others)
+            cell, (x0, x1, y, _) = units[u].cell, spots[k]
+            x, y = columns.get(cell.cell, (x0 + x1) / 2) - (x0 + x1) / 2, rows.get(cell.row, y) - y
+            return min((abs(x) + 1.5 * abs(y)) / height, FAR)
+
+        changed = False
+        for group, places in same:
+            inside = set(group)
+            each = {u: [cost(k, u, inside) for k in group] for u in {*places, *(owners[k] for k in group)}}
+            costs = np.array([each[u] for u in places]).T
+            order = linear_sum_assignment(costs)[1]
+            if costs[range(len(group)), order].sum() < sum(each[owners[k]][n] for n, k in enumerate(group)) - 1:
+                changed = True
+                for k, j in zip(group, order):
+                    owners[k] = places[j]
+        if not changed:
+            break
+    for _ in range(ROUNDS):
+        changed = False
+        for k, spot in enumerate(spots):
+            near = [q for q, other in enumerate(spots) if q != k and apart(spot, other) < NEXT]
+            if any(owners[q] == owners[k] for q in near):
+                continue
+            beside = {owners[q] for q in near if abs(spots[q][2] - spot[2]) < 0.4 * height and apart(spot, spots[q]) < SPACE + 0.6}
+            beside = {u for u in beside if min(max(spots[q][0] - spot[1], spot[0] - spots[q][1]) for q in near if owners[q] == u) < SPACE * height}
+            if len(beside) == 1:
+                owners[k], changed = beside.pop(), True
+        if not changed:
+            break
+    return [(i, w, u) for (i, w, _), u in zip(words, owners)]
+
+
 def from_article(look, units, table_words) -> list[TrueTable]:
     out = []
     for words in table_words.values():
+        words = settled(look, units, words)
         if not is_whole(look, units, words):
             continue
         spots = {}
