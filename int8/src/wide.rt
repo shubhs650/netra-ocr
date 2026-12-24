@@ -6,13 +6,14 @@
 
 ghost { from native.List use get_or };
 
-use crate::are_small;
+use crate::{Rows, are_small, finished};
 use std::marker::Model;
+use std::simd::f32x8;
 
 /// Outputs that the kernel gives for each row.
 pub const OUTPUTS: usize = 32;
 
-/// The weights of 32 outputs, checked once, so that `multiply` can't overflow.
+/// The weights of 32 outputs, checked once, so that `fill` can't overflow.
 #[derive(Drop)]
 pub struct Panel {
     weights: Vec<i8>,
@@ -27,7 +28,7 @@ impl Model for Panel {
 }
 
 impl Panel {
-    /// Takes the weights in the order that `add_products` describes.
+    /// Takes the weights in the order that the function `fill` describes.
     ///
     /// It gives `None` unless there are 32 for each input, a multiple of 8 inputs and at most
     /// 32,768, and no weight beyond 64 either way.
@@ -41,12 +42,23 @@ impl Panel {
         Some(Panel { weights })
     }
 
-    /// The sums of 6 rows and 32 outputs. It panics if `x` is too short.
-    pub fn multiply(&self, x: &[u8], stride: usize, sums: &mut [i32; 192])
-        ensures { specs.AddsProducts 32 x.now stride self.now sums.new }
-    {
+    /// Six rows of 32 outputs, in blocks of 8. It panics if `x` is too short.
+    pub fn fill(
+        &self,
+        x: &[u8],
+        stride: usize,
+        scales: &[f32; 64],
+        least: &[f32; 2],
+        other: [&Rows; 4],
+        out: [&mut Rows; 4],
+    ) {
         assert!(is_in_reach(stride, self.weights.len(), x.len()));
-        add_products(sums, x, stride, &self.weights);
+        let [out0, out1, out2, out3] = out;
+        let [other0, other1, other2, other3] = other;
+        fill(
+            out0, out1, out2, out3, x, stride, &self.weights, scales, least, other0, other1,
+            other2, other3,
+        );
     }
 }
 
@@ -65,26 +77,79 @@ fn is_in_reach(stride: usize, weights: usize, inputs: usize) -> bool
     }
 }
 
-/// Adds up the products of 6 rows of inputs and 32 columns of weights.
+/// Six rows of inputs times 32 columns of weights, scaled and added to an image.
 ///
 /// Input `8 * b + i` of row `r` is at `stride * b + 8 * r + i`, for `i` below 8, so a row's inputs
 /// lie in blocks of 8. That is how the engine's tensors hold their channels, with pixels as rows.
-/// Weight `i` of output `o` is at `128 * (i / 4) + 4 * o + i % 4`, and the sum of row `r` and
-/// output `o` at `32 * r + o`.
+/// Weight `i` of output `o` is at `128 * (i / 4) + 4 * o + i % 4`. Output `8 * b + k` of row `r`
+/// goes to lane `k` of `outb[r]`. `specs.finished` says what becomes of its sum.
 #[total]
-pub asm fn add_products(sums: &mut [i32; 192], x: &[u8], stride: usize, w: &[i8])
+pub asm fn fill(
+    out0: &mut Rows,
+    out1: &mut Rows,
+    out2: &mut Rows,
+    out3: &mut Rows,
+    x: &[u8],
+    stride: usize,
+    w: &[i8],
+    scales: &[f32; 64],
+    least: &[f32; 2],
+    other0: &Rows,
+    other1: &Rows,
+    other2: &Rows,
+    other3: &Rows,
+)
     requires whole { length w.now % 256 ≡ 0 }
     requires short { length w.now ≤ 32 * specs.MOST_INPUTS }
     requires in_reach { specs.IsInReach 32 stride (length w.now) (length x.now) }
     requires small_weights { specs.AreWithin 64 w.now }
-    ensures { specs.AddsProducts 32 x.now stride w.now sums.new }
+    ensures {
+        let gives = specs.Gives 32 x.now stride w.now scales.now least.now in
+        gives 0 other0.now out0.new × gives 1 other1.now out1.new × gives 2 other2.now out2.new
+        × gives 3 other3.now out3.new
+    }
     for "x86-64-v4+vbmi2+vnni+vpopcntdq" { specs.in_avx512 }
 {
-    let mut slot = 0;
-    while slot < 192 {
-        sums[slot] = one_sum(x, stride, w, slot / 32, slot % 32);
-        slot += 1;
+    let mut row = 0;
+    while row < 6 {
+        out0[row] = eight(x, stride, w, scales, least, &other0[row], row, 0);
+        out1[row] = eight(x, stride, w, scales, least, &other1[row], row, 1);
+        out2[row] = eight(x, stride, w, scales, least, &other2[row], row, 2);
+        out3[row] = eight(x, stride, w, scales, least, &other3[row], row, 3);
+        row += 1;
     }
+}
+
+/// Eight outputs of one row, by the formula.
+#[total]
+fn eight(
+    x: &[u8],
+    stride: usize,
+    w: &[i8],
+    scales: &[f32; 64],
+    least: &[f32; 2],
+    other: &f32x8,
+    row: usize,
+    block: usize,
+) -> f32x8
+    requires whole { length w.now % 256 ≡ 0 }
+    requires short { length w.now ≤ 32 * specs.MOST_INPUTS }
+    requires in_reach { specs.IsInReach 32 stride (length w.now) (length x.now) }
+    requires small_weights { specs.AreWithin 64 w.now }
+    requires inside { row < 6 × block < 4 }
+    ensures {
+        specs.GivesEight 32 x.now stride w.now scales.now least.now row block other.now result
+    }
+{
+    let mut eight = [0.0; 8];
+    let mut k = 0;
+    while k < 8 {
+        let o = 8 * block + k;
+        let sum = one_sum(x, stride, w, row, o);
+        eight[k] = finished(sum, scales[o], scales[32 + o], other.as_array()[k], least);
+        k += 1;
+    }
+    f32x8::from_array(eight)
 }
 
 /// One row's inputs times one output's weights, by the formula.

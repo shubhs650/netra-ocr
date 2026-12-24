@@ -21,11 +21,13 @@ pub const SLOPE_UNITS: f64 = 512.0;
 const STEEPEST: i32 = 90;
 /// A quarter turn that scores this many times as much as the other one is right.
 const CLEAR: u64 = 3;
+/// But not on a page of fewer pixels at half its size, an eighth of a usual one.
+const SMALL: usize = 120_000;
 /// Rows of letters.
 const SHORTEST: usize = 4;
 const LONGEST: usize = 100;
-/// Stretches of rows that tell the text's size.
-const FEWEST: usize = 30;
+/// Stretches of rows that tell the text's size. A single word can have as few.
+const FEWEST: usize = 2;
 /// Of a line's box, in heights of what most strips see of it.
 const FULL_HEIGHT: f64 = 1.27;
 /// The same, in heights of what they see of small letters and small text.
@@ -64,7 +66,10 @@ pub fn find_turn(page: &Image, contrast: u8, work: &mut Skew) -> (Turn, Option<T
     let turned = work.best_slope(page.w, count);
     let turned_heights = work.text_heights(page.w, contrast);
     let turned_is_best = turned.0 > level.0;
+    // A narrow column of numbers looks turned, too.
+    let is_small = page.w * page.h < SMALL;
     let is_clear = CLEAR * level.0.min(turned.0) <= level.0.max(turned.0);
+    let is_clear = is_clear && !(is_small && turned_is_best);
     let (height, least) = level_heights;
     let level = Turn { turns: 0, slope: level.1, height, least };
     let (height, least) = turned_heights;
@@ -150,7 +155,8 @@ impl Skew {
             return (0.0, 0.0);
         }
         // Letters like "d" and "p" and capitals are the longer ones. The longest are pictures.
-        let times_mean = |by: f64, from: usize, to: usize| {
+        let times_mean = |by: f64, tenth: usize| {
+            let (from, to) = (tenth * n / 10, ((tenth + 1) * n / 10).max(tenth * n / 10 + 1));
             let (mut seen, mut sum) = (0, 0);
             for (i, &count) in good.iter().enumerate() {
                 let next = seen + count;
@@ -159,10 +165,7 @@ impl Skew {
             }
             by * sum as f64 / (to - from) as f64
         };
-        (
-            times_mean(FULL_HEIGHT, 7 * n / 10, 8 * n / 10),
-            times_mean(LEAST_HEIGHT, 2 * n / 10, 3 * n / 10),
-        )
+        (times_mean(FULL_HEIGHT, 7), times_mean(LEAST_HEIGHT, 2))
     }
 
     /// The best score and its slope. Among equal scores, the flattest slope wins.

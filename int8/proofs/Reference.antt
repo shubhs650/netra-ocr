@@ -5,13 +5,18 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.int8.crate.proofs.Dot use dot-next, dot_within
 from Rattle.int8.crate.proofs.Numbers use magnitude-add, product_within
-from Rattle.int8.specs use AreWithin, MOST_INPUTS, dot
+from Rattle.int8.crate.proofs.Upto use LanesUpto, RowsUpto
+from Rattle.int8.specs use
+    AreWithin, GivesEight, MOST_INPUTS, dot, finished, float_at, given_at
+from RattleIeee.Float use Float, canonical_nan
 from RattleIntegers.Integer use magnitude, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
-from native.List use get_elem?, get_or, get_or-eq_default, length
+from native.List use
+    get_elem?, get_or, get_or-eq_default, get_or-set-ne, get_or-set_same, length, length-set,
+    set
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some as Some
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ---- Items past the end count as 0
 
@@ -44,6 +49,22 @@ found [] i d is = absurd grind_qf
 found (_ ∷ _) zero d is = grind_qf
 found (_ ∷ rest) (suc i) d is = found rest i d is
 
+-- One more item is right.
+pub set_next : {A : Type 0} {P : ℕ → A → Type 0} (all : List A) (d item : A) (i next : ℕ)
+    → next ≡ i + 1
+    → i < length all
+    → ((j : ℕ) → j < i → P j (get_or all j d))
+    → P i item
+    → (j : ℕ)
+    → j < next
+    → P j (get_or (set all i item) j d)
+set_next {P = P} all d item i next is inside before here j is_done =
+    let cases : (i ≡ j) ⊎ (j < i) = omega in
+    elim cases [
+      | inl same ↦ rw (← same, get_or-set_same all i item d inside) here
+      | inr below ↦ rw (get_or-set-ne all i j item d (λ same. omega)) (before j below)
+    ]
+
 mod _ (outputs : ℕ) (x : List ℕ) (w : List ℤ) (stride row output i : ℕ) {a : ℕ} {u : ℤ}
     (input_is : get_elem? x (stride * (i / 8) + 8 * row + i % 8) ≡ Some a)
     (weight_is : get_elem? w (4 * outputs * (i / 4) + 4 * output + i % 4) ≡ Some u) where
@@ -68,3 +89,53 @@ mod _ (outputs : ℕ) (x : List ℕ) (w : List ℤ) (stride row output i : ℕ) 
         (omega only (few, dot_within outputs x w stride row output are_bytes are_small i,
           product_within a u byte small,
           magnitude-add (dot outputs x w stride row output i) (pos a *ℤ u)))
+
+-- ---- The rows that the reference makes
+
+mod _ (outputs : ℕ) (x : List ℕ) (stride : ℕ) (w : List ℤ) (scales least : List Float) where
+  -- One more lane of block `b` of a row. Output `o` is the lane's.
+  pub next_lane : (row b : ℕ) (other eight : List Float) (k o next : ℕ)
+      {sum : ℤ} {scale bias from item : Float}
+      → next ≡ k + 1
+      → k < 8
+      → o ≡ 8 * b + k
+      → sum ≡ dot outputs x w stride row o (length w / outputs)
+      → get_elem? scales o ≡ Some scale
+      → get_elem? scales (outputs + o) ≡ Some bias
+      → get_elem? other k ≡ Some from
+      → item ≡ finished sum scale bias (float_at least 0) from (float_at least 1)
+      → LanesUpto outputs x stride w scales least row b other k eight
+      → LanesUpto outputs x stride w scales least row b other next (set eight k item)
+  next_lane row b other eight k o next is inside o_is sum_is scale_is bias_is from_is item_is
+      before =
+      let scale = sym (found scales o canonical_nan scale_is) in
+      let bias = sym (found scales (outputs + o) canonical_nan bias_is) in
+      let from = sym (found other k canonical_nan from_is) in
+      let made = given_at outputs x stride w scales least row b other in
+      let same =
+        item_is
+        ∙ (λ i.
+            finished (sum_is i) (scale i) (bias i) (float_at least 0) (from i) (float_at least 1))
+        ∙ ap
+            (λ o.
+              finished (dot outputs x w stride row o (length w / outputs)) (float_at scales o)
+                (float_at scales (outputs + o)) (float_at least 0) (float_at other k)
+                (float_at least 1))
+            o_is in
+      (length-set eight k _ ∙ before.0, omega (is, inside),
+        set_next {P = λ i it. it ≡ made i} eight canonical_nan _ k next is
+          (omega (before.0, inside)) before.2 same)
+
+  -- One more row of block `b`.
+  pub next_row : (row next b : ℕ) (other out : List (List Float)) {from made : List Float}
+      → next ≡ row + 1
+      → row < 6
+      → get_elem? other row ≡ Some from
+      → GivesEight outputs x stride w scales least row b from made
+      → RowsUpto outputs x stride w scales least row b other out
+      → RowsUpto outputs x stride w scales least next b other (set out row made)
+  next_row row next b other out is inside from_is gives before =
+      (length-set out row _ ∙ before.0,
+        set_next {P = λ r it. GivesEight outputs x stride w scales least r b (get_or other r []) it}
+          out [] _ row next is (omega (before.0, inside)) before.1
+          (rw (found other row [] from_is) gives))

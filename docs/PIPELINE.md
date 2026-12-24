@@ -65,12 +65,18 @@ right slope, the sums of 16 strips next to each other jump at the top and the bo
 text. So a slope's score is the sum of the squares of those jumps. Slopes up to 10 degrees are tried,
 in steps of 1/512, for the page as it is and after a quarter turn, and the best score wins.
 
-If the other quarter turn scores a third as much or more, it comes second.
+If the other quarter turn scores a third as much or more, it comes second. On a small image, less
+than an eighth of a usual page, it always does if the text looks turned, because a narrow column of
+numbers looks turned, too.
 
 Whether the page is upside down shows only when it is read. If six lines of middling length read
-with a mean confidence below 0.9, they are read again upside down, and the more confident reading
-decides for the page. If that isn't sure either, the second quarter turn is tried in the same way,
-and the one wins whose characters have the most confidence above 0.6, which is about what junk gets.
+with a mean confidence below 0.9, they are read again upside down. What counts is the sum of the
+characters' confidences above 0.6, which is about what junk gets. If the two sums differ by less than
+5, six more lines are read both ways, since the first ones may be from a photo. The page is upside
+down if it reads better so by more than 1. A single word that isn't clear stays as it is.
+
+If the page isn't sure either way, the second quarter turn is tried in the same way. The one whose
+first six lines have the higher sum wins.
 
 ## The finder's scale
 
@@ -80,7 +86,8 @@ lines of small print set close together would run into each other.
 - The strips above also tell the size of the text. Each is about as wide as a letter or two, so its
   rows with much change come in stretches as long as letters are high. The mean of those from the
   70th to the 80th hundredth, times 1.27, is the usual height of a line's box. On 200 made pages, half
-  of these were within 4% of the truth, and nine in ten within 15%.
+  of these were within 4% of the truth, and nine in ten within 15%. Two stretches are enough: on
+  images of a few lines with 4 to 7 of them, nine in ten were within 15%, too.
 - If that is less than 13 px at 100 dpi, the finder's image gets larger, up to 2.5 times, so that it
   is 14 px.
 - If it is more than 20 px, the image gets smaller. The page must not have small text then, so the

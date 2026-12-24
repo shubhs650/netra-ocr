@@ -4,10 +4,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.int8.crate.given use
-    add_products-given, are_small-given, one_sum-given, wide-add_products-given, wide-one_sum-given
-from Rattle.int8.specs use IsWithin, dot
+    are_small-given, eight-given, fill-given, numbers-round-given, one_sum-given, wide-eight-given,
+    wide-fill-given, wide-one_sum-given
+from Rattle.int8.crate.proofs.Upto use LanesUpto, RowsUpto
+from Rattle.int8.specs use IsWithin, dot, float_at, number
 from RattleIntegers.Integer use pos
 from native.List use get_or, length
+from std.List use List, []
 from std.Path use ◌≡◌
 
 abbrev pub are_small {𝓁} : are_small-given {𝓁, _}
@@ -25,17 +28,24 @@ one_sum = record {
   loop-i-measure = λ now. now.count - now.i;
 }
 
-abbrev pub add_products {𝓁} : add_products-given {𝓁, _}
-add_products = record {
-  loop-slot = λ now.
+abbrev pub eight {𝓁} : eight-given {𝓁, _}
+eight = record {
+  loop-k = λ now.
       let a = now.args in
-      (now.sums.new ≡ a.sums.new)
-      × (length now.sums.old ≡ 96)
-      × ((i : ℕ)
-          → i < now.slot
-          → get_or now.sums.old i (pos 0)
-            ≡ dot 16 a.x.now a.w.now a.stride (i / 16) (i % 16) (length a.w.now / 16));
-  loop-slot-measure = λ now. 96 - now.slot;
+      LanesUpto 16 a.x.now a.stride a.w.now a.scales.now a.least.now a.row a.block a.other.now now.k
+        now.eight;
+  loop-k-measure = λ now. 8 - now.k;
+}
+
+abbrev pub fill {𝓁} : fill-given {𝓁, _}
+fill = record {
+  loop-row = λ now.
+      let a = now.args in
+      let upto = RowsUpto 16 a.x.now a.stride a.w.now a.scales.now a.least.now now.row in
+      (now.row ≤ 6)
+      × (now.out0.new ≡ a.out0.new × upto 0 a.other0.now now.out0.old)
+      × (now.out1.new ≡ a.out1.new × upto 1 a.other1.now now.out1.old);
+  loop-row-measure = λ now. 6 - now.row;
 }
 
 -- ---- The same for 32 outputs
@@ -48,15 +58,39 @@ wide-one_sum = record {
   loop-i-measure = λ now. now.count - now.i;
 }
 
-abbrev pub wide-add_products {𝓁} : wide-add_products-given {𝓁, _}
-wide-add_products = record {
-  loop-slot = λ now.
+abbrev pub wide-eight {𝓁} : wide-eight-given {𝓁, _}
+wide-eight = record {
+  loop-k = λ now.
       let a = now.args in
-      (now.sums.new ≡ a.sums.new)
-      × (length now.sums.old ≡ 192)
-      × ((i : ℕ)
-          → i < now.slot
-          → get_or now.sums.old i (pos 0)
-            ≡ dot 32 a.x.now a.w.now a.stride (i / 32) (i % 32) (length a.w.now / 32));
-  loop-slot-measure = λ now. 192 - now.slot;
+      LanesUpto 32 a.x.now a.stride a.w.now a.scales.now a.least.now a.row a.block a.other.now now.k
+        now.eight;
+  loop-k-measure = λ now. 8 - now.k;
+}
+
+abbrev pub wide-fill {𝓁} : wide-fill-given {𝓁, _}
+wide-fill = record {
+  loop-row = λ now.
+      let a = now.args in
+      let upto = RowsUpto 32 a.x.now a.stride a.w.now a.scales.now a.least.now now.row in
+      (now.row ≤ 6)
+      × (now.out0.new ≡ a.out0.new × upto 0 a.other0.now now.out0.old)
+      × (now.out1.new ≡ a.out1.new × upto 1 a.other1.now now.out1.old)
+      × (now.out2.new ≡ a.out2.new × upto 2 a.other2.now now.out2.old)
+      × (now.out3.new ≡ a.out3.new × upto 3 a.other3.now now.out3.old);
+  loop-row-measure = λ now. 6 - now.row;
+}
+
+-- ---- Numbers
+
+abbrev pub numbers-round {𝓁} : numbers-round-given {𝓁, _}
+numbers-round = record {
+  loop-i = λ now.
+      let a = now.args in
+      (now.out.new ≡ a.out.new)
+      × (length now.out.old ≡ length a.out.old)
+      × ((j : ℕ)
+          → j < now.i
+          → get_or now.out.old j 0
+            ≡ number (float_at (get_or a.x.now (j / 8) []) (j % 8)) (float_at a.step.now (j % 8)));
+  loop-i-measure = λ now. length now.out - now.i;
 }

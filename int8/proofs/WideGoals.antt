@@ -6,22 +6,53 @@ from RattleGenerated.Prelude use ThisTarget
 mod WideGoals ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.int8.crate.proofs.Ending use rows_fit
+from Rattle.int8.crate.proofs.Floats use Fits, given_fits
+from Rattle.int8.crate.proofs.Steps use each
 from Rattle.int8.crate.proofs.Wide use implements
-from Prim.Native.Nat use ◌<◌
-from Rattle.int8.specs use dot
+from Rattle.int8.specs use dot, float_at
 use Rattle.int8.crate.assembly as assembly
 use Rattle.int8.crate.needs as needs
-from RattleIntegers.Integer use pos
 from RattleIntegers.Proofs.Integer use integers
-from Rattle.int8.crate.proofs.Reference use all_bytes, all_small, one_more, stays_small
-from native.List use get_elem?-eq-get_or, get_or-set-ne, get_or-set_same, length, length-set
-from std.Logic use inl, inr, ◌⊎◌
-from std.Path use refl, ◌∙◌, ◌≡◌
+from Rattle.int8.crate.proofs.Reference use
+    all_bytes, all_small, next_lane, next_row, one_more, stays_small
+from native.List use get_elem?, get_elem?-eq-get_or, get_or
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use refl, subst, ◌≡◌
 
-pub wide-add_products-asm-by_hand {𝓁} : assembly.wide-add_products {𝓁}
-wide-add_products-asm-by_hand _ sums x stride w valid asked =
-    implements sums.old x.now stride w.now asked.whole (all_bytes x.now valid.1.0.1)
-      (all_small w.now asked.small_weights) asked.in_reach asked.short
+pub wide-fill-asm-by_hand {𝓁} : assembly.wide-fill {𝓁}
+wide-fill-asm-by_hand _ out0 out1 out2 out3 x stride w scales least other0 other1 other2 other3
+    valid asked =
+    let inputs = valid.1.1.1.1 in
+    let floats = inputs.1.1.1 in
+    let images = floats.1.1 in
+    let whole = asked.whole in
+    let given = [ other0.now, other1.now, other2.now, other3.now ] in
+    implements
+      (record {
+        x = x.now;
+        stride = stride;
+        w = w.now;
+        scales = scales.now;
+        least = least.now;
+        others = λ b. get_or given b [];
+        whole = whole;
+        few = omega asked.short;
+        in_reach = asked.in_reach;
+        are_bytes = all_bytes x.now inputs.0.1;
+        are_small = all_small w.now asked.small_weights;
+        fit_scale = λ i is_in. given_fits _ (floats.0.1 i is_in);
+        fit_least = λ i is_in. given_fits _ (floats.1.0.1 i is_in);
+        fit_other = λ b r k has_b has_r has_k.
+            each 4
+              (λ b. (r k : ℕ) → r < 6 → k < 8 → Fits (float_at (get_or (get_or given b []) r []) k))
+              (rows_fit _ images.0, (rows_fit _ images.1.0, (rows_fit _ images.1.1.0,
+                (rows_fit _ images.1.1.1.0, tt))))
+              b omega r k has_r has_k;
+      })
+      (λ b. get_or [ out0.old, out1.old, out2.old, out3.old ] b [])
 
 pub wide-one_sum-loop-i-init {𝓁} : needs.wide-one_sum-loop-i-init-goal {𝓁}
 unfolding dot
@@ -49,18 +80,31 @@ wide-one_sum-loop-i-preserved known =
         (one_more 32 a.x.now a.w.now a.stride a.row a.output known.loop-i.i known.element-x.is
           known.element-w.is known.loop-i.sum known.loop-i.invariant.1))
 
-pub wide-add_products-loop-slot-preserved {𝓁} : needs.wide-add_products-loop-slot-preserved-goal {𝓁}
-wide-add_products-loop-slot-preserved known =
-    let now = known.loop-slot.invariant in
-    let slot = known.loop-slot.slot in
-    let all = known.loop-slot.sums in
-    let inside : slot < length all = omega (known.loop-slot-test.is, now.1) in
-    let next = known.slot.is in
-    (refl, length-set all slot _ ∙ now.1, λ i is_done.
-      let cases : (slot ≡ i) ⊎ (i < slot) = omega in
-      elim cases [
-        | inl here ↦
-            rw (← here)
-              (get_or-set_same all slot _ (pos 0) inside ∙ known.one_sum-sums.ensures.value)
-        | inr below ↦ get_or-set-ne all slot i _ (pos 0) (λ same. omega) ∙ now.2 i below
-      ])
+
+pub wide-eight-loop-k-preserved {𝓁} : needs.wide-eight-loop-k-preserved-goal {𝓁}
+wide-eight-loop-k-preserved known =
+    let a = known.args in
+    next_lane 32 a.x.now a.stride a.w.now a.scales.now a.least.now a.row a.block a.other.now
+      known.loop-k.eight known.loop-k.k known.o.result known.k.result known.k.is
+      known.loop-k-test.is known.o.is known.one_sum-sum.ensures.value known.element-scales.is
+      known.element-scales-2.is
+      (subst (λ all. get_elem? all known.loop-k.k ≡ some known.element-value.value)
+        known.as_array.ensures.value known.element-value.is)
+      known.finished-eight.ensures.value known.loop-k.invariant
+
+pub wide-fill-loop-row-preserved {𝓁} : needs.wide-fill-loop-row-preserved-goal {𝓁}
+wide-fill-loop-row-preserved known =
+    let a = known.args in
+    let now = known.loop-row.invariant in
+    let row = known.loop-row.row in
+    let test = known.loop-row-test.is in
+    let next = next_row 32 a.x.now a.stride a.w.now a.scales.now a.least.now row _ in
+    (omega (known.row.is, test),
+      (refl, next 0 a.other0.now _ _ _ known.row.is test known.element-other0.is
+        known.eight-out0.ensures.value now.1.1),
+      (refl, next 1 a.other1.now _ _ _ known.row.is test known.element-other1.is
+        known.eight-out1.ensures.value now.2.1),
+      (refl, next 2 a.other2.now _ _ _ known.row.is test known.element-other2.is
+        known.eight-out2.ensures.value now.3.1),
+      (refl, next 3 a.other3.now _ _ _ known.row.is test known.element-other3.is
+        known.eight-out3.ensures.value now.4.1))

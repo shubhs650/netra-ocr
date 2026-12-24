@@ -31,6 +31,11 @@ const PROBE_LENGTH: f64 = 15.0;
 /// Upright text reads with at least this mean confidence. Below it, the reader also tries the
 /// page upside down, and maybe after a quarter turn.
 const SURE: f32 = 0.9;
+/// The page is upside down if the probes read better so, by more than this. That is a sum of
+/// confidences above `LEAST_CERTAIN`, so a few letters of one word aren't enough.
+const FLIPPED: f32 = 1.0;
+/// If the two sums differ by less than this, more lines have to tell.
+const PLAIN: f32 = 5.0;
 /// Lines with less than this mean confidence are mostly specks, pictures or the page behind.
 const LEAST_CERTAIN: f32 = 0.6;
 /// A line with a character of less confidence than this goes to the careful reader too.
@@ -433,22 +438,36 @@ fn try_turn(
     let mut sequence: Vec<usize> = (0..fits.len()).collect();
     let far = |i: usize| (fits[i].length() / fits[i].height - PROBE_LENGTH).abs();
     sequence.sort_by(|&a, &b| far(a).total_cmp(&far(b)).then(a.cmp(&b)));
-    let probes = PROBES.min(fits.len());
-    sequence[probes..].sort_unstable();
-    let mut turned: Vec<Place> = sequence[..probes].iter().map(|&i| places[i]).collect();
-    let mut probed = read_lines(models, share, turned.clone(), work, call, watch);
-    let (mut certainty, mut mean) = sum_up(&probed);
+    let (mut probed, mut flipped) = (Vec::new(), Vec::new());
+    let mut mean;
     let mut is_flipped = false;
-    if probes > 0 && mean < SURE {
-        turned.iter_mut().for_each(turn_over);
-        let readings = read_lines(models, share, turned, work, call, watch);
-        let (other_certainty, other_mean) = sum_up(&readings);
-        if other_mean > mean {
-            (certainty, mean, probed, is_flipped) = (other_certainty, other_mean, readings, true);
+    loop {
+        let more = probed.len()..(probed.len() + PROBES).min(fits.len());
+        let mut some: Vec<Place> = sequence[more].iter().map(|&i| places[i]).collect();
+        probed.extend(read_lines(models, share, some.clone(), work, call, watch));
+        let certainty;
+        (certainty, mean) = sum_up(&probed);
+        if probed.is_empty() || flipped.is_empty() && mean >= SURE {
+            break;
+        }
+        some.iter_mut().for_each(turn_over);
+        flipped.extend(read_lines(models, share, some, work, call, watch));
+        let (other_certainty, other_mean) = sum_up(&flipped);
+        // Pictures can give many lines that are no text either way.
+        let is_open = (other_certainty - certainty).abs() < PLAIN;
+        if is_open && probed.len() < fits.len() {
+            continue;
+        }
+        if other_mean > mean && other_certainty > certainty + FLIPPED {
+            (mean, probed, is_flipped) = (other_mean, flipped, true);
             places.iter_mut().for_each(turn_over);
         }
+        break;
     }
+    sequence[probed.len()..].sort_unstable();
     let is_sure = mean >= SURE;
+    // The other turn may have read fewer lines.
+    let (certainty, _) = sum_up(&probed[..PROBES.min(probed.len())]);
     Attempt { fits, places, sequence, probed, is_flipped, certainty, is_sure }
 }
 
