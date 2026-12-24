@@ -784,3 +784,68 @@ character are read again by the larger `careful.ntr`. `build/netra-proved` and `
 So the careful reader costs 15 to 25% of the speed. For that, the four sets of made lines have 11 to
 16% fewer errors, and real pages 8 to 13% fewer. Reading every line twice would gain only another
 2%.
+
+## 2026-12-24: large print and tiny images (machine A)
+
+`train/read_sizes.py` draws a block of up to three lines from each of 160 documents in ten sizes. 120
+of the test documents have such a block (92 at 700 px, where the longest get too large). A block is
+bad if over 10% of its characters are wrong. Before (3bded23) and after, with `--split test`:
+
+| Height of a line | Bad before | after | Mean error rate before | after |
+| --- | --- | --- | --- | --- |
+| 10 px | 8 | 8 | 3.96% | 3.96% |
+| 14 px | 4 | 4 | 1.86% | 1.86% |
+| 20 px | 3 | 3 | 1.53% | 1.53% |
+| 30 px | 4 | 4 | 1.58% | 1.58% |
+| 60 px | 5 | 5 | 1.80% | 1.80% |
+| 110 px | 8 | 5 | 2.29% | 1.87% |
+| 160 px | 24 | 6 | 6.37% | 1.88% |
+| 240 px | 103 | 5 | 67.81% | 2.62% |
+| 400 px | 120 | 3 | 97.98% | 1.52% |
+| 700 px | 92 of 92 | 7 of 92 | 99.91% | 4.34% |
+
+Whole pages at 200 dpi, each in one of 48 fonts that training never sees (`--pages`). PR 51 had just
+solved the same problem in another way: it measured the letters in smaller images of the page and
+gave the finder a coarser one. It is taken out again, since this is better at all sizes:
+
+| Height of the capitals | Error rate before | PR 51 | now |
+| --- | --- | --- | --- |
+| 0.1 to 0.3 inches | 0.1 to 0.2% | the same | the same |
+| 0.5 inches | 0.21% | 0.21% | 0.14% |
+| 0.7 inches | 4.70% | 4.43% | 0.15% |
+| 0.9 inches | 54.29% | 4.42% | 0.17% |
+| 1.2 inches | 92.02% | 20.69% | 0.61% |
+| 1.8 inches | 99.89% | 40.28% | 0.87% |
+
+On the blocks above, PR 51 had 80 bad ones of 120 at 400 px and 80 of 92 at 700 px. On the pages
+that PR 51 was made with, it had 40.7% errors with capitals of 1.2 inches, and this has less than 0.1%.
+
+The page is read again at a quarter of its size if its lines are high, have few characters or aren't
+clear (docs/PIPELINE.md). 550 usual pages, 300 of modern PDFs and 250 of old books, keep their text to
+the last sign. 11 of them get the second look, of which 10 have no text and one has a line. That
+takes about 8 ms on such a page. The mean of 200 pages was 119.2 ms, and 119.5 before (unproved
+builds, one core, without the careful reader).
+
+Tiny images are now read as they stand before they are read as turned. On blocks of 1 to 8
+characters, cut out of modern pages, the mean error rate went from 14.1 to 12.0% (1,293 blocks of the
+training documents) and from 15.7 to 14.6% (752 of the test documents). The rest is mostly the
+finder's: it finds nothing in a fifth of the single characters. Longer blocks of the test documents
+stay at 2.01%.
+
+At first this made turned blocks worse, 5.6% instead of 3.0%: a turned line, read as it stands, may
+give nothing but one clear O. So a page is sure of its turn only with ten characters or more. With
+fewer, the other turn is read too, and wins if its sum of confidences is higher by more than 1. That
+brought turned blocks back to 3.0%. Turned blocks of 1 to 8 characters have 39.0%, where it was 38.7%.
+
+**The scorer was too strict.** `train/read_pdfs.py` took PDFium's sign for a hyphen at a line's end
+for an unknown letter, so each hyphen that was read right counted as an error. It is mended, and all
+numbers for modern PDFs above this section are about 0.11 points too high. On the 125 pages of
+`--first 2`, the first weights have 0.653% errors, those of 44ef12f 0.498%, and today's 0.448%, with
+0.560% missed. On the pages for tuning (`--first 0`) it is 0.362%. Old books stay at 0.199%, since
+their scorer is another one.
+
+Tried again with the weights of 44ef12f, and left as they were, because nothing was clearly better: the
+language model's weight and its limit for doubtful characters, the best height for the finder and
+the range around it, and the confidence at which a page is sure. A lower limit for junk finds 143
+more characters and adds 841 that aren't text. The rule for running heads, fitted again, finds no more
+of them on the test pages.

@@ -13,7 +13,7 @@ use crate::lines::{Fit, Lines};
 use crate::net::{Net, Workspace};
 use crate::order::{Box, Extent, LONGEST_LABEL, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
-use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn, in_large_print};
+use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
 use crate::tensor::Plane;
 use crate::weights::{Error, File};
 use std::ops::Range;
@@ -38,6 +38,16 @@ const SURE: f32 = 0.9;
 const FLIPPED: f32 = 1.0;
 /// If the two sums differ by less than this, more lines have to tell.
 const PLAIN: f32 = 5.0;
+/// A page that may have large letters is tried again at a quarter of its size, unless that is too
+/// small to have text.
+const SMALLER: usize = 4;
+const LEAST_SIDE: usize = 16;
+/// The height of large letters' lines, at 200 dpi.
+const LARGE: f64 = 80.0;
+/// Characters in the probes.
+const FEW: usize = 10;
+/// Lines of a page of usual text.
+const MANY: usize = 20;
 /// Lines with less than this mean confidence are mostly specks, pictures or the page behind.
 const LEAST_CERTAIN: f32 = 0.6;
 /// A line with a character of less confidence than this goes to the careful reader too.
@@ -312,22 +322,27 @@ pub fn read_shared_page(
 
 /// Halves the page until its sides are short enough. Also returns by how much it is smaller.
 fn shrink(page: &GreyPage) -> (GreyPage, usize) {
+    let mut times = 1;
+    while page.width.max(page.height).div_ceil(times) > LARGEST_SIDE {
+        times *= 2;
+    }
+    let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi };
+    (smaller(page, times, (dpi / times).max(LEAST_DPI)), times)
+}
+
+/// The page `times` smaller, which is a power of 2.
+fn smaller(page: &GreyPage, times: usize, dpi: usize) -> GreyPage {
     let mut image = Image::default();
     image.reshape(page.height, page.width);
     for y in 0..page.height {
         image.row_mut(y).copy_from_slice(page.row(y));
     }
-    let mut times = 1;
-    while image.w.max(image.h) > LARGEST_SIDE {
+    for _ in 0..times.ilog2() {
         let mut half = Image::default();
         halve(&image, &mut half);
         image = half;
-        times *= 2;
     }
-    let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi };
-    let dpi = (dpi / times).max(LEAST_DPI);
-    let (width, height) = (image.w, image.h);
-    (GreyPage { width, height, stride: width, dpi, pixels: image.data }, times)
+    GreyPage { width: image.w, height: image.h, stride: image.w, dpi, pixels: image.data }
 }
 
 /// Reads a page whose sides are `times` smaller than those of the page that `text` is for.
@@ -341,31 +356,21 @@ fn read_whole(
 ) {
     let mut watch = Watch(Instant::now());
     let share = work.share.clone();
-    let mut sheet = share.0.lock();
-    let ink = &mut sheet.ink;
-    ink.read(page);
-    watch.lap(&mut work.nanos, 0);
-
-    let (turn, other) = find_turn(&ink.levels[1], ink.contrast(), &mut work.skew);
-    drop(sheet);
-    watch.lap(&mut work.nanos, 1);
-
-    let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
-    let size = [page.width as f64, page.height as f64];
-    let mut attempt = try_turn(models, &share, turn, (dpi, size), work, call, &mut watch);
-    // The first one again and the other one come last, in case the print is very large.
-    for (turn, is_large) in [(other, false), (Some(turn), true), (other, true)] {
-        let Some(mut turn) = turn.filter(|_| !attempt.is_sure) else { continue };
-        if is_large {
-            let ink = &share.0.lock().ink;
-            let large = in_large_print(&ink.levels[1..], ink.contrast(), &turn, &mut work.skew);
-            let Some(large) = large else { continue };
-            turn = large;
+    let mut attempt = try_page(models, &share, page, work, call, &mut watch);
+    let (mut times, mut small) = (times, None);
+    loop {
+        let now = small.as_ref().unwrap_or(page);
+        if !attempt.may_be_large(now.dpi) || now.width.min(now.height) < SMALLER * LEAST_SIDE {
+            break;
         }
-        let other = try_turn(models, &share, turn, (dpi, size), work, call, &mut watch);
-        if other.certainty > attempt.certainty {
-            attempt = other;
+        let next = smaller(now, SMALLER, USUAL_DPI);
+        let second = try_page(models, &share, &next, work, call, &mut watch);
+        if second.certainty <= attempt.certainty {
+            share.0.lock().ink.read(now);
+            watch.lap(&mut work.nanos, 0);
+            break;
         }
+        (attempt, small, times) = (second, Some(next), times * SMALLER);
     }
 
     let Attempt { fits, places, sequence, probed, is_flipped, ends, .. } = attempt;
@@ -460,6 +465,52 @@ struct Attempt {
     is_sure: bool,
     /// The top and the bottom of the upright page, in the units of `fits`.
     ends: [f64; 2],
+}
+
+impl Attempt {
+    /// Whether the letters may be too large for the finder, as in the title of a poster. It then
+    /// gives large lines, or a few pieces of them, or nothing.
+    fn may_be_large(&self, dpi: usize) -> bool {
+        let mut heights: Vec<f64> = self.places.iter().map(|place| place.height).collect();
+        heights.sort_by(|a, b| a.total_cmp(b));
+        let height = heights.get(heights.len() / 2).copied().unwrap_or(0.0);
+        height * USUAL_DPI as f64 > LARGE * dpi.max(USUAL_DPI) as f64
+            || self.count() < FEW
+            || !self.is_sure && heights.len() < MANY
+    }
+
+    /// The characters in the probes.
+    fn count(&self) -> usize {
+        self.probed.iter().map(|reading| reading.count).sum()
+    }
+}
+
+/// Cleans the page, and finds its lines after the turn that reads best.
+fn try_page(
+    models: &Models,
+    share: &Share,
+    page: &GreyPage,
+    work: &mut PageWork,
+    call: &impl Fn(&Share),
+    watch: &mut Watch,
+) -> Attempt {
+    let mut sheet = share.0.lock();
+    let ink = &mut sheet.ink;
+    ink.read(page);
+    watch.lap(&mut work.nanos, 0);
+    let (turn, other) = find_turn(&ink.levels[1], ink.contrast(), &mut work.skew);
+    drop(sheet);
+    watch.lap(&mut work.nanos, 1);
+
+    let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
+    let size = [page.width as f64, page.height as f64];
+    let first = try_turn(models, share, turn, (dpi, size), work, call, watch);
+    // A single O that reads well may be a letter of a line that is turned.
+    let is_certain = first.is_sure && first.count() >= FEW;
+    let Some(other) = other.filter(|_| !is_certain) else { return first };
+    let second = try_turn(models, share, other, (dpi, size), work, call, watch);
+    let more = if first.is_sure { FLIPPED } else { 0.0 };
+    if second.certainty > first.certainty + more { second } else { first }
 }
 
 /// Finds the page's lines after a turn, and reads a few of them, also upside down if need be.

@@ -84,8 +84,8 @@ text. So a slope's score is the sum of the squares of those jumps. Slopes up to 
 in steps of 1/512, for the page as it is and after a quarter turn, and the best score wins.
 
 If the other quarter turn scores a third as much or more, it comes second. On a small image, less
-than an eighth of a usual page, it always does if the text looks turned, because a narrow column of
-numbers looks turned, too.
+than an eighth of a usual page, that looks turned, the page as it is always comes first and the
+quarter turn second, because a narrow column of numbers or a single digit looks turned, too.
 
 Whether the page is upside down shows only when it is read. If six lines of middling length read
 with a mean confidence below 0.9, they are read again upside down. What counts is the sum of the
@@ -95,6 +95,25 @@ down if it reads better so by more than 1. A single word that isn't clear stays 
 
 If the page isn't sure either way, the second quarter turn is tried in the same way. The one whose
 first six lines have the higher sum wins.
+
+A turned line, read as it stands, may give nothing but one clear O. So if the first lines have fewer
+than ten characters, the second turn is tried even if they are clear, and then wins only if its sum
+is higher by more than 1.
+
+## Large letters
+
+The finder knows lines of up to about 100 px at 200 dpi. Of larger letters, as in the title of a
+poster or a photo of a sign, it finds pieces or nothing. So the page may have large letters if one of
+these is true:
+
+- half of its lines or more are higher than 80 px at 200 dpi,
+- the first lines that were read have fewer than 10 characters together, or
+- they read with a mean confidence below 0.9, and the page has fewer than 20 lines.
+
+Then the page is tried again at a quarter of its size, from the cleaning on. It stays at that size if
+its first lines have a higher sum of confidences, and may then become smaller once more. Few usual
+pages get such a second look, and those that do are nearly all empty. A page with both a huge title
+and small text is still read at one size, which is that of the text.
 
 ## The finder's scale
 
@@ -111,10 +130,6 @@ lines of small print set close together would run into each other.
 - If it is more than 20 px, the image gets smaller. The page must not have small text then, so the
   20th to 30th hundredth have to be large too.
 - 10 pt text is about 13 px high at 100 dpi, so most pages keep the usual scale.
-- A strip sees only parts of letters that are much wider than it is, so very large print seems small.
-  If a page can't be read with any certainty, the strips look at smaller images of it, down to a
-  sixteenth of its size. The smallest one counts in which they still find four fifths of the text's
-  area. If lines are more than 40 px high at 100 dpi by that, the page is tried again at that scale.
 
 ## From maps to lines
 

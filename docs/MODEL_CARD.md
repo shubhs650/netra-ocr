@@ -55,7 +55,7 @@ Tesseract 5 got the same pixels.
 | 40 clean made pages | 1.37 | 1.25 |
 | 40 damaged made pages | 4.38 | 9.17 |
 | 94 pages of old English books | 0.20 | not measured |
-| 125 pages of modern PDFs | 0.56 | not measured |
+| 125 pages of modern PDFs | 0.45 | not measured |
 
 Our goal for the clean lines was less than 1%, and these weights miss it by a little. The made lines and
 pages use many decorative fonts and strings of random characters, which makes them harder than
@@ -70,5 +70,6 @@ distance on modern print (OmniDocBench) and 3.5% wrong characters on old print (
   their characters on our test PDFs, for each reader alone.
 - The long s (ſ) of print before 1800 isn't among the characters that the readers know.
 - A chart whose labels run in two directions can be read in the wrong one.
-- Very large print, as on posters, has more errors: about 10% of the characters with capitals 0.7 to
-  0.9 inches high, and 40% with 1.2 inches, on made pages in 24 fonts. Up to half an inch it is below 1%.
+- A page is read at one size, so a huge title on a page of small text may be missed. Pages that are
+  all in large print are read well: below 1% errors with capitals up to 1.8 inches high, on made pages
+  in 48 fonts. v0.1 still misreads capitals over 0.6 inches.

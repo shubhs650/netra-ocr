@@ -60,6 +60,7 @@ PAGES = [  # width, height, slope, is_turned, shade, noise, flip, dpi
     (33, 500, 0, False, 0, 5, False, 72),
     (150, 125, 0, False, 0, 5, False, 200),
     (125, 700, 0, False, 0, 5, False, 200),
+    (400, 220, 0, True, 0, 5, False, 200),
 ]
 PLACES = [  # shares of the page's size, then the direction, and sizes in pixels
     (0.5, 0.5, 1.0, 0.0, 400.0, 25.0, 0.0),
@@ -116,17 +117,6 @@ def pages():
         for x, y, ux, uy, length, height, bend in PLACES:
             crop = page.cut(Line(x * w, y * h, ux, uy, length, height, bend))
             yield f"crop {crop.shape[1]} {crc(crop)}"
-
-
-def large_print():
-    """The size of letters that are much wider than a strip."""
-    for n, (w, h, is_turned) in enumerate([(200, 140, False), (130, 190, True)]):
-        grey = made_page(w, h, 0, is_turned, 0, 8, False).repeat(16, axis=0).repeat(16, axis=1)
-        page = Page(grey, 200)
-        for t in p.find_turns(page):
-            large = p.in_large_print(page, t)
-            shown = bits(large.height, large.least) if large else "no"
-            yield f"large {n} turns {t.turns} height {shown}"
 
 
 def boxes():
@@ -433,7 +423,7 @@ if __name__ == "__main__":
     MODELS.mkdir(exist_ok=True)
     write_models(MODELS)
     write_made_up_language(MODELS / "language.nlm")
-    lines = [line for part in (pages, large_print, boxes, maps, two_columns, layouts, head_rows, joints, scores) for line in part()]
+    lines = [line for part in (pages, boxes, maps, two_columns, layouts, head_rows, joints, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")

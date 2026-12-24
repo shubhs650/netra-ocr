@@ -111,7 +111,7 @@ of lines have 1.29, 3.98, 1.50 and 2.95% errors.
 | Real print that training never sees | First weights | These |
 | --- | --- | --- |
 | 94 pages of old English books (`train/read_scans.py --page 1`) | 0.38 | **0.20** |
-| 125 pages of modern PDFs (`train/read_pdfs.py --first 2`) | 0.76 | **0.56** |
+| 125 pages of modern PDFs (`train/read_pdfs.py --first 2`) | 0.65 | **0.45** |
 
 | 1,400 to 2,000 real lines of tests, each reader alone | Reader | Careful reader |
 | --- | --- | --- |

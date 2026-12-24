@@ -15,7 +15,7 @@ use netra::language::Language;
 use netra::lines::Lines;
 use netra::order::{Block, Box, Extent, order, split_lines};
 use netra::page::{GreyPage, Kind, Line};
-use netra::skew::{SLOPE_UNITS, Skew, find_turn, in_large_print};
+use netra::skew::{SLOPE_UNITS, Skew, find_turn};
 use netra::tensor::{Plane, Tensor};
 use std::fmt::Write;
 
@@ -35,7 +35,6 @@ fn main() {
     };
     let mut out = String::new();
     pages(&mut out);
-    large_print(&mut out);
     boxes(&mut out);
     maps(&mut out);
     two_columns(&mut out);
@@ -116,7 +115,7 @@ impl Made {
     }
 }
 
-const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 9] = [
+const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 10] = [
     (700, 500, 0, false, 0, 8, false, 200),
     (1001, 703, 11, false, 90, 20, false, 200),
     (640, 901, -20, true, 60, 12, false, 200),
@@ -126,6 +125,7 @@ const PAGES: [(i64, i64, i64, bool, i64, i64, bool, usize); 9] = [
     (33, 500, 0, false, 0, 5, false, 72),
     (150, 125, 0, false, 0, 5, false, 200),
     (125, 700, 0, false, 0, 5, false, 200),
+    (400, 220, 0, true, 0, 5, false, 200),
 ];
 /// For each image the boxes on it: left, top, right, bottom, the shade, and that of the text.
 const BOXES: [&[[i64; 6]]; 5] = [
@@ -163,30 +163,6 @@ fn show_bits(out: &mut String, values: &[f64]) {
 fn crc_of_plane(crc: &Crc, plane: &Plane) -> u32 {
     let bytes: Vec<u8> = plane.data.iter().flat_map(|v| (v + 0.0).to_le_bytes()).collect();
     crc.of(&bytes)
-}
-
-/// The size of letters that are much wider than a strip.
-fn large_print(out: &mut String) {
-    const TIMES: usize = 16;
-    let (mut ink, mut skew) = (Ink::default(), Skew::default());
-    for (n, (w, h, is_turned)) in [(200, 140, false), (130, 190, true)].into_iter().enumerate() {
-        let (slope, shade, noise, flip) = (0, 0, 8, false);
-        let small = Made { w, h, slope, is_turned, shade, noise, flip, dpi: 200 }.page();
-        let (width, height) = (small.width * TIMES, small.height * TIMES);
-        let pixels = (0..width * height)
-            .map(|i| small.row(i / width / TIMES)[i % width / TIMES])
-            .collect();
-        ink.read(&GreyPage { width, height, stride: width, dpi: 200, pixels });
-        let (best, other) = find_turn(&ink.levels[1], ink.contrast(), &mut skew);
-        for turn in [Some(best), other].into_iter().flatten() {
-            let _ = write!(out, "large {} turns {} height ", n, turn.turns);
-            match in_large_print(&ink.levels[1..], ink.contrast(), &turn, &mut skew) {
-                Some(large) => show_bits(out, &[large.height, large.least]),
-                None => out.push_str("no"),
-            }
-            out.push('\n');
-        }
-    }
 }
 
 fn pages(out: &mut String) {
