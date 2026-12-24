@@ -46,6 +46,6 @@ bench/run.sh kernels 4
 | `benchmark/` | The comparison with other OCR engines on public pages |
 | `train/` | Python for model descriptions, training and export |
 | `tools/` | Compiler setup, build scripts and the test runner |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md), [benchmark](docs/BENCHMARK.md), [engine code](docs/ENGINE.md), [weights format](docs/WEIGHTS_FORMAT.md), [page pipe](docs/PIPE.md), [speed log](docs/PERF_LOG.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md), [benchmark](docs/BENCHMARK.md), [engine code](docs/ENGINE.md), [weights format](docs/WEIGHTS_FORMAT.md), [output formats](docs/OUTPUT.md), [page pipe](docs/PIPE.md), [speed log](docs/PERF_LOG.md) |
 | `DECISIONS.md` | Technical choices, with one line of reasoning each |
 | `DATA_LICENSES.md` | Every font, text and image source |

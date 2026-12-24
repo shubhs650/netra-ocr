@@ -4,7 +4,7 @@ Dec 24, 2026 · @Shubham
 
 Phase 0 is an Apache 2.0 engine that reads printed English at 250 ms per A4 page on one AVX2 core. That is about 4 pages per second per core. The speed comes from very small int8 models and one page per core; Rattle adds proof that the fast code is correct.
 
-[ENGINE.md](ENGINE.md) describes the code that exists so far, and [PROGRESS.md](../PROGRESS.md) what is done.
+This is the design from before the first line of code. [ENGINE.md](ENGINE.md) and [PIPELINE.md](PIPELINE.md) describe the engine as it is, [DECISIONS.md](../DECISIONS.md) says what was decided since, and [PROGRESS.md](../PROGRESS.md) what is done.
 
 ## Decisions at a glance
 
@@ -63,15 +63,15 @@ Rattle can carry the engine core, but not a Windows, Mac or browser product yet.
   + Check text layer · skip OCR if sound
   + Render to grey · 200 dpi by default
 + OCR engine · Rattle, one worker thread per core
-  + Frame reader · checks every size first (proved correct)
-  + Page queue · one page per core (proved correct)
+  + Frame reader · checks every size first (proved memory safe)
+  + Page queue · one page per core (proved memory safe)
   + Clean page · rotate, deskew, contrast (tested only)
   + Find lines · small CNN, then boxes (tested only)
   + Read lines · small CNN, by width (tested only)
   + Decode text · CTC, then a letter model (tested only)
   + Order blocks · columns and paragraphs (tested only)
   + Write output · words, boxes, confidence (tested only)
-  + Int8 kernels · memory arenas · weight loader (proved correct)
+  + Int8 kernels (proved correct) · memory arenas · weight loader (proved memory safe)
 + Output files · plain text, JSON, hOCR
 + Benchmark harness · scores every rival too
 + Training, offline · PyTorch on a GPU: clean-licence data in, int8 weights out
@@ -87,7 +87,7 @@ Rattle can carry the engine core, but not a Windows, Mac or browser product yet.
 + Order blocks → Write output
 + Write output → Output files
 + Output files → Benchmark harness
-+ Training, offline → Int8 kernels · memory arenas · weight loader: weights file
++ Training, offline → weight loader: weights file
 
 PDF files are complex and often malformed, so PDFium handles them in a separate process and passes on only pixels, or a scan's own JPEG file, which the engine decodes. The message is a fixed header (page number, width, height, row length, dpi) followed by grey bytes; [PIPE.md](PIPE.md) has all of it. Pages with a sound text layer skip OCR, unless the user forces it.
 
@@ -120,7 +120,7 @@ AVX2 comes first, because AVX-512 added only about 30% in a trial kernel. The tr
 
 The page budget assumes 40% of the lowest AVX2 figure, or 32 billion per second. Two small models at 4.6 billion operations per page then need about 140 ms.
 
-**Kernels.** Three are enough for Phase 0: matrix multiply for 1×1 layers, small per-channel filters, and rescaling back to 8 bits. Each has an AVX2 version, an AVX-512 version and a plain reference version.
+**Kernels.** Two are enough for Phase 0: matrix multiply for 1×1 layers, which also scales its sums back, and small per-channel filters. The first has an AVX2 version and an AVX-512 version in proved machine code. The filters stay in 32-bit floats and portable SIMD. Each kernel has a plain reference version.
 
 **Overflow rule.** AVX2 adds two products in a 16-bit slot. Weights are limited to ±64, so the largest sum is 2 × 255 × 64 = 32,640, just under the 32,767 limit. Training enforces the limit, the loader checks it, and the proof relies on it.
 
@@ -130,7 +130,7 @@ The page budget assumes 40% of the lowest AVX2 figure, or 32 billion per second.
 
 ## Models and training data
 
-Both models are trained from scratch so that code and weights can carry one Apache 2.0 licence. The sizes below are counted from a draft layer list. No model has been trained yet, so accuracy is unproven.
+Both models are trained from scratch so that code and weights can carry one Apache 2.0 licence. The sizes below are counted from a draft layer list. [MODELS.md](MODELS.md) describes the trained ones.
 
 | Model | Parameters | Operations | Role |
 | --- | --- | --- | --- |
@@ -158,9 +158,9 @@ Proofs cover correctness of the code, never the accuracy of the text or the spee
 | --- | --- | --- |
 | Int8 kernels | Proved | Same result as the plain integer formula, with no overflow |
 | Frame reader, weight loader, memory arenas | Proved | No bad input can read or write outside a buffer |
-| Page queue | Proved | No data races; every accepted page is processed once |
-| Best-path decoder | Proved later | Matches a short written definition |
-| Whole models | Tested | Bit-for-bit match with the exported 8-bit model |
+| Page queue | Proved and tested | Proved: no data races. Tested: every accepted page is processed once |
+| Best-path decoder | Tested | Same text as the plain version in Python |
+| Whole models | Tested | The same text, scores and boxes with the proved kernels and the plain one. Each layer is within 1e-4 of PyTorch |
 | Line boxes, reading order, letter model | Tested | Scored on benchmark pages |
 | PDFium, launcher, Rattle’s own front end | Trusted | Fuzzing, plus comparison with reference outputs |
 
@@ -173,7 +173,7 @@ Phase 0 passes when it meets all four marks below, measured by one public script
 | Pass mark | Target | Reference point |
 | --- | --- | --- |
 | English text error, OmniDocBench | 0.058 or lower | [PP-OCRv5 0.058, Tesseract 0.096](https://openaccess.thecvf.com/content/CVPR2026/papers/Cui_PP-OCRv5_A_Specialized_5M-Parameter_Model_Rivaling_Billion-Parameter_Vision-Language_Models_on_CVPR_2026_paper.pdf) |
-| Character error, old print (BHL) | 6.2% or lower | [Indra 1.1.2: 6.2%](https://arxiv.org/pdf/2611.38018) |
+| Character error, old print (BHL) | Lower than Indra Tiny on the same pages, 5.7% on 24 December 2026. Until then the target was 6.2% | [Indra 1.1.2: 6.2%](https://arxiv.org/pdf/2611.38018) |
 | Speed, scanned pages | Faster than every rival tested, and 250 ms or less on one core | Our own runs, Indra Tiny included |
 | Scaling | 85% or better, one core to all physical cores | [Indra: 89% from 4 to 32 cores](https://github.com/datalab-to/indra/blob/main/docs/benchmarks.md) |
 
@@ -245,7 +245,7 @@ The largest risk is accuracy at this model size, followed by dependence on a lan
 - [ ] Does Phase 0 need tables? Indra Tiny has them, and they are common in engineering documents.
 - [ ] Which script comes first in Phase 1?
 - [ ] What GPU budget is available for training?
-- [ ] What is the engine called?
+- [x] What is the engine called? Netra OCR.
 
 ## Sources
 

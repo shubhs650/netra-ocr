@@ -17,10 +17,11 @@ The targets are those of milestone M7, with the stretch target in brackets.
 | Scaling to all physical cores | 85% (95%) | 86% with AVX2 and 83% with AVX-512, on 4 virtual cores | Not settled: needs a machine with more cores |
 | Weights | 3 MB (1 MB) | 1.4 MB | Target met |
 | OmniDocBench English, edit distance | 0.058 (0.045) | 0.075 | **Not met** |
-| BHL old print, character error | 6.2% (4.8%) | 6.4% | **Not met** |
+| BHL old print, character error | Below Indra Tiny, which has 5.7% (4.8%) | 6.4% | **Not met** |
 
-The BHL target of 6.2% was the error of Indra 1.1.2. Today's Indra Tiny makes 5.7% on these pages, so
-an engine that reaches the target would still lose to its main rival.
+The BHL target was 6.2% at first, the error of Indra 1.1.2. Today's Indra Tiny makes 5.7% on these
+pages, so an engine at 6.2% would still lose to its main rival. The target was therefore raised on
+24 December 2026.
 
 ## About these numbers
 

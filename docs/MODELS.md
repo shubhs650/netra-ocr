@@ -77,4 +77,4 @@ A tenth of the documents are only for tests, as `pdf-test` and `pdf-val`. They a
 ## Fonts and books for tests
 
 Fonts whose family names start alike stay together, and 232 files of 89 families are never used in
-training. The same goes for a tenth of the books. All results below are on those fonts and texts.
+training. The same goes for a tenth of the books. `train/evaluate.py` measures on those fonts and texts.

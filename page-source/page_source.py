@@ -63,6 +63,15 @@ def fitting_dpi(width, height, dpi):
     return max(1, int(dpi))
 
 
+def nameless_file():
+    try:
+        return os.memfd_create("locks")
+    except AttributeError:  # as in some builds of Python 3.9
+        import tempfile
+
+        return tempfile.TemporaryFile()
+
+
 class Board:
     """What the parent and its children all see: numbers in shared memory, and two locks."""
 
@@ -73,7 +82,7 @@ class Board:
         self.total, self.writer = -1, -1
         for me in range(jobs):
             self.turns[me] = -1
-        self.file = os.memfd_create("locks")
+        self.file = nameless_file()
 
     def _number(at):
         def put(self, value):
@@ -416,8 +425,8 @@ def main():
     try:
         pdf = Pdfium()
     except (ImportError, OSError, AttributeError):
-        install = f"{sys.executable} -m pip install pypdfium2"
-        write_all(*refusal(f"PDFium is missing. Install it with: {install}"))
+        install = f"{sys.executable} -m pip install -U pypdfium2"
+        write_all(*refusal(f"PDFium is missing or too old. Install it with: {install}"))
         return 2
     try:
         fcntl.fcntl(1, fcntl.F_SETPIPE_SZ, PIPE_BYTES)

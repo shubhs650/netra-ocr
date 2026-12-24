@@ -43,7 +43,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up. Since then 81 ms a page for that PDF with AVX2 on a faster machine, or 60 to 62 with AVX-512 VNNI, and 47 to 55 for JPEG scans of it |
 | M4 | 85% scaling | Yes: no loss measurable on 4 virtual cores. Not measured on more. |
-| M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. Netra is 4.6 times as fast as Indra Tiny with AVX2, and misses both accuracy targets: 0.075 on OmniDocBench (0.058) and 6.4% on BHL (6.2%) |
+| M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. Netra is 4.6 times as fast as Indra Tiny with AVX2, and misses both accuracy targets: 0.075 on OmniDocBench (0.058) and 6.4% on BHL (less than Indra Tiny's 5.7%; the target was 6.2% until 24 December 2026) |
 | M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 261 to 370. Both now include scaling, adding and storing, and the proof covers those too. |
 | M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
 | M6 | Accuracy loss under 0.1 points | Yes: -0.02 points on 48 clean made pages and 0.02 on 48 damaged ones, without training for 8 bits |
@@ -81,7 +81,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - A page with text in two directions is read in one of them. If they are about equal, a tiny change
   decides which, as on pages 14 and 15 of the paper in `docs/PERF_LOG.md`.
 - `tools/rattle-build.sh`, and so `ocr`, makes a program that no proof covers, and that takes
-  126 ms for a page against 106. `tools/prove.sh engine` makes a proved one from the same source, and
+  102 ms for a page against 81 with AVX2, or 58 with AVX-512 VNNI. `tools/prove.sh engine` makes a proved one from the same source, and
   one more for CPUs with AVX-512 VNNI. `ocr` takes the best that is there and up to date.
 - The compiler says that `Depthwise::run` "is simplified only in part". Its inner loops are in
   other functions, so this costs little.
