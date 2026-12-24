@@ -19,6 +19,10 @@ const LARGEST_SPACE: f64 = 2.5;
 /// From one line of a column to the next, in usual steps. Typed letters have a lot of space
 /// between their lines, and more between paragraphs.
 const LARGEST_STEP: f64 = 2.0;
+/// Steps are even if they differ from the usual one by less than this share of it.
+const EVEN: f64 = 0.15;
+/// The even steps that a typed letter has at least.
+const EVEN_STEPS: usize = 4;
 /// Lines overlap up and down if they do so within this share of their height, to each side.
 const REACH: f64 = 0.35;
 const DEEPEST: usize = 6;
@@ -36,6 +40,8 @@ const ALIGNED_ROWS: usize = 4;
 const ALIGNED: f64 = 0.3;
 /// How wide such a gutter has to be in the line itself, in heights.
 const ALIGNED_GUTTER: f64 = 0.8;
+/// The same, in usual spaces of the line. Typewriters make all spaces wide, and some line up by chance.
+const ALIGNED_SPACES: f64 = 2.0;
 /// Of the line's parts on both sides of such a gutter, in heights.
 const SHORTEST_PART: f64 = 8.0;
 
@@ -120,6 +126,8 @@ fn split_once(boxes: &[Box], words: &[&[Extent]]) -> Vec<Piece> {
     let mut pieces = Vec::new();
     for (i, line) in boxes.iter().enumerate() {
         let mut from = 0;
+        let spaces: Vec<f64> = words[i].windows(2).map(|pair| pair[1].0 - pair[0].1).collect();
+        let usual_space = if spaces.is_empty() { 0.0 } else { median(spaces) };
         for k in 1..words[i].len() {
             let gap = (words[i][k - 1].1, words[i][k].0);
             if gap.1 - gap.0 < SMALLEST_GUTTER * line.height {
@@ -131,6 +139,7 @@ fn split_once(boxes: &[Box], words: &[&[Extent]]) -> Vec<Piece> {
             let below = count_shown(boxes, words, line, gap, below);
             let shortest = (gap.0 - line.x0).min(line.x1 - gap.1);
             let is_aligned = gap.1 - gap.0 > ALIGNED_GUTTER * line.height
+                && gap.1 - gap.0 > ALIGNED_SPACES * usual_space
                 && shortest > SHORTEST_PART * line.height
                 && above.1 + below.1 >= ALIGNED_ROWS;
             if above.0 + below.0 >= 2 || is_aligned {
@@ -234,8 +243,8 @@ fn bands(boxes: &[Box], which: &[usize]) -> Vec<Vec<usize>> {
     bands
 }
 
-/// The usual way down from a line to the next one below it, or 0 if no line is below another.
-fn usual_step(boxes: &[Box], which: &[usize]) -> f64 {
+/// The way down from each line to the next one below it, if there is one.
+fn steps(boxes: &[Box], which: &[usize]) -> Vec<f64> {
     let mut sorted = which.to_vec();
     sorted.sort_by(|&a, &b| boxes[a].y.total_cmp(&boxes[b].y).then(a.cmp(&b)));
     let mut steps = Vec::new();
@@ -248,6 +257,12 @@ fn usual_step(boxes: &[Box], which: &[usize]) -> f64 {
             steps.push(next.y - line.y);
         }
     }
+    steps
+}
+
+/// The usual one of them, or 0 if no line is below another.
+fn usual_step(boxes: &[Box], which: &[usize]) -> f64 {
+    let steps = steps(boxes, which);
     if steps.is_empty() { 0.0 } else { median(steps) }
 }
 
@@ -296,15 +311,15 @@ struct Bands<'a> {
     usual: f64,
     /// The narrowest gap between columns.
     least: f64,
-    /// The largest space between bands with the same columns of running text.
-    largest: f64,
+    /// The usual step from line to line.
+    step: f64,
 }
 
 impl<'a> Bands<'a> {
     fn new(boxes: &'a [Box], which: &[usize]) -> Self {
         let usual = median(which.iter().map(|&i| boxes[i].height).collect());
         let least = SMALLEST_GAP * usual;
-        let largest = LARGEST_STEP * usual_step(boxes, which) - 2.0 * REACH * usual;
+        let step = usual_step(boxes, which);
         let bands = bands(boxes, which);
         let (mut tops, mut bottoms, mut covers) = (Vec::new(), Vec::new(), Vec::new());
         for band in &bands {
@@ -318,7 +333,7 @@ impl<'a> Bands<'a> {
         for k in 1..bands.len() {
             spaces[k] = tops[k] - bottoms[k - 1];
         }
-        Bands { boxes, bands, spaces, tops, bottoms, covers, usual, least, largest }
+        Bands { boxes, bands, spaces, tops, bottoms, covers, usual, least, step }
     }
 
     fn lines(&self, a: usize, b: usize) -> Vec<usize> {
@@ -357,19 +372,52 @@ impl<'a> Bands<'a> {
 
     /// Whether the space above band k may be one within columns, of which the bands a to b are a part.
     fn is_inside(&self, k: usize, a: usize, b: usize) -> bool {
-        self.spaces[k] < LARGEST_SPACE * self.usual
-            || self.spaces[k] < self.largest && count_prose(self.boxes, &self.columns(a, b)) >= 2
+        if self.spaces[k] < LARGEST_SPACE * self.usual {
+            return true;
+        }
+        let columns = self.columns(a, b);
+        if count_prose(self.boxes, &columns) < 2 {
+            return false;
+        }
+        let step = self.even_step(&columns).unwrap_or(0.0).max(self.step);
+        self.spaces[k] < LARGEST_STEP * step - 2.0 * REACH * self.usual
+    }
+
+    /// The largest of the columns' usual steps, if all of them could be typed letters: running text
+    /// with mostly even steps. Those of a table can be of any size.
+    fn even_step(&self, columns: &[Vec<usize>]) -> Option<f64> {
+        let mut largest = 0.0f64;
+        for column in columns {
+            let usual = usual_step(self.boxes, column);
+            let is_even = |step: &&f64| (**step - usual).abs() < EVEN * usual;
+            let even = steps(self.boxes, column).iter().filter(is_even).count();
+            if even < EVEN_STEPS || 2 * even < column.len() {
+                return None;
+            }
+            largest = largest.max(usual);
+        }
+        (count_prose(self.boxes, columns) == columns.len()).then_some(largest)
     }
 
     /// The tallest stretch of the bands a to b with a gutter through all of it.
     fn tallest(&self, a: usize, b: usize) -> Option<(usize, usize)> {
         let mut best = None;
         for seed in a..b {
-            if self.covers[seed].len() < 2 {
-                continue;
-            }
             let (mut c, mut d) = (seed, seed + 1);
             let mut cover = self.covers[seed].clone();
+            // The lines of two typed letters can stand at different heights, all of them. If only
+            // some do, the search from the others finds the columns.
+            let is_in_turn = cover.len() < 2;
+            if is_in_turn {
+                if d == b || self.spaces[d] >= LARGEST_SPACE * self.usual {
+                    continue;
+                }
+                cover = merged(&cover, &self.covers[d], self.least);
+                d += 1;
+                if cover.len() < 2 {
+                    continue;
+                }
+            }
             while d < b && self.is_inside(d, c, d) {
                 let more = merged(&cover, &self.covers[d], self.least);
                 if more.len() < 2 {
@@ -391,6 +439,11 @@ impl<'a> Bands<'a> {
             }
             if d - c >= 3 && self.is_running(d - 1, self.spaces[d - 1], self.spaces[d - 2]) {
                 d -= 1;
+            }
+            let is_found_twice = || self.covers[c..d].iter().any(|cover| cover.len() > 1);
+            let is_typed = || self.even_step(&self.columns(c, d)).is_some();
+            if is_in_turn && (is_found_twice() || !is_typed()) {
+                continue;
             }
             let height = self.bottoms[d - 1] - self.tops[c];
             if best.is_none_or(|(most, _, _)| height > most) && self.rows(c, d).len() >= 3 {

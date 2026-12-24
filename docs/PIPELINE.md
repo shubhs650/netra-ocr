@@ -167,8 +167,9 @@ lines of small print set close together would run into each other.
    about where the line goes on, and no row between may have a word in it. Then the pieces can show
    the gutter to other lines, so this is repeated until no line has to be cut.
    Where all lines around run across too, none shows two sides. Then the gap has to be at least 0.8
-   heights wide, with 8 heights of text on both sides, and four of the eight rows have to leave it
-   free and have a word that starts within 0.3 heights of where the line goes on.
+   heights wide and twice as wide as the line's other spaces usually are, with 8 heights of text on
+   both sides, and four of the eight rows have to leave it free and have a word that starts within 0.3
+   heights of where the line goes on.
    For all of this and for the order, a line reaches from its first word to its last. The finder's
    box can be longer and then closes the gutter for the whole page.
    A rule between two columns is sometimes read as a "|". It counts as part of the space around it,
@@ -178,7 +179,9 @@ lines of small print set close together would run into each other.
    all of it comes first, and then the bands above and below it by the same rule. A running head
    doesn't count, though it often has a gap. A space of more than 2.5 heights ends a stretch. But if
    two of its columns are running text, it may be as wide as two usual steps from line to line: typed
-   letters have a lot of space between their lines, and still more between paragraphs.
+   letters have a lot of space between their lines, and still more between paragraphs. If all columns
+   are running text with mostly even steps, the largest of their own usual steps counts. Two such
+   letters can also have all their lines at different heights, so that no band has a gutter of its own.
 3. The columns of a book's index or of another list have lines side by side, too, but each is read from
    top to bottom. The text tells them from a table's (`src/lists.rs`): either the first letters of two
    columns go up in the alphabet, from the end of the one to the start of the next as well, or two
@@ -201,7 +204,7 @@ lines of small print set close together would run into each other.
 
 `train/read_order.py` compares the order with that of the text in real PDFs. `train/read_columns.py`
 measures it on old scans: on pages of indexes, and on two pages side by side, also with the space
-between lines of a typed letter. And on made lists.
+between lines of a typed letter. And on made lists and made letters.
 
 ## Words that a line's end splits
 
