@@ -804,6 +804,22 @@ bad if over 10% of its characters are wrong. Before (3bded23) and after, with `-
 | 400 px | 120 | 3 | 97.98% | 1.52% |
 | 700 px | 92 of 92 | 7 of 92 | 99.91% | 4.34% |
 
+Whole pages at 200 dpi, each in one of 48 fonts that training never sees (`--pages`). PR 51 had just
+solved the same problem in another way: it measured the letters in smaller images of the page and
+gave the finder a coarser one. It is taken out again, since this is better at all sizes:
+
+| Height of the capitals | Error rate before | PR 51 | now |
+| --- | --- | --- | --- |
+| 0.1 to 0.3 inches | 0.1 to 0.2% | the same | the same |
+| 0.5 inches | 0.21% | 0.21% | 0.14% |
+| 0.7 inches | 4.70% | 4.43% | 0.15% |
+| 0.9 inches | 54.29% | 4.42% | 0.17% |
+| 1.2 inches | 92.02% | 20.69% | 0.61% |
+| 1.8 inches | 99.89% | 40.28% | 0.87% |
+
+On the blocks above, PR 51 had 80 bad ones of 120 at 400 px and 80 of 92 at 700 px. On the pages
+that PR 51 was made with, it had 40.7% errors with capitals of 1.2 inches, and this has less than 0.1%.
+
 The page is read again at a quarter of its size if its lines are high, have few characters or aren't
 clear (docs/PIPELINE.md). 550 usual pages, 300 of modern PDFs and 250 of old books, keep their text to
 the last sign. 11 of them get the second look, of which 10 have no text and one has a line. That
