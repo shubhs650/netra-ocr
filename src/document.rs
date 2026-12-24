@@ -280,6 +280,9 @@ pub fn blocks(
             continue;
         }
         let Some(&first) = part.lines.first() else { continue };
+        if part.grid.is_none() && is_drawn(part.lines.iter().map(|&i| &page.lines[i])) {
+            continue;
+        }
         let line = &page.lines[first];
         let mut block = Block { page: number, end: number, role: part.role, ..Block::default() };
         if let Some(grid) = &part.grid {
@@ -316,6 +319,18 @@ pub fn blocks(
     }
     set_depths(&mut blocks);
     blocks
+}
+
+/// Whether lines of text are a drawn line in truth, which was read as a row of dashes or dots.
+fn is_drawn<'a>(lines: impl Iterator<Item = &'a Line>) -> bool {
+    let mut count = 0;
+    for line in lines {
+        if line.text.chars().any(|c| !"-–—. ".contains(c)) {
+            return false;
+        }
+        count += line.text.chars().filter(|&c| c != ' ').count();
+    }
+    count >= 10
 }
 
 /// How well a picture is kept, from 1 to 100.

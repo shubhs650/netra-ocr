@@ -79,12 +79,12 @@ fn document() -> Document {
     let plain = Grid {
         rows: 2,
         columns: 2,
-        // The table's lines are the tenth and eleventh of the page.
+        // The table's lines are the eleventh and twelfth of the page.
         cells: vec![
-            cell(0, 0, 1, 9, (0, 1)),
-            cell(0, 1, 1, 9, (1, 2)),
-            cell(1, 0, 1, 10, (0, 1)),
-            cell(1, 1, 1, 10, (1, 3)),
+            cell(0, 0, 1, 10, (0, 1)),
+            cell(0, 1, 1, 10, (1, 2)),
+            cell(1, 0, 1, 11, (0, 1)),
+            cell(1, 1, 1, 11, (1, 3)),
         ],
     };
     let wide = Grid {
@@ -116,6 +116,7 @@ fn document() -> Document {
                 ],
                 None,
             ),
+            (Role::Note, vec![line("---------------.------", 100, 370, 20)], None),
             (Role::Item, vec![line("• First of all", 100, 400, 30)], None),
             (Role::Item, vec![line("◦ Deeper down", 160, 440, 30)], None),
             (Role::Item, vec![line("• Second", 100, 480, 30)], None),

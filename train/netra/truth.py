@@ -52,6 +52,8 @@ def settle(look, labels, is_article: bool, has_drawn_tables: bool = False):
             around = [t for t, (a, b, c, d) in frames.items() if a - 2 < (x0[i] + x1[i]) / 2 < c + 2 and b - 2 < y[i] < d + 2]
             if around:
                 kinds[i], units[i] = KINDS.index("table"), TABLES + around[0]
+            elif any(a < x1[i] and x0[i] < c and b - 4 * h[i] < y[i] < d + 4 * h[i] for a, b, c, d in frames.values()):
+                continue  # maybe a head of the table that was read wrong
             elif is_article:
                 before, after = (labels[j] if 0 <= j < n else None for j in (i - 1, i + 1))
                 if before and after and before.unit == after.unit >= 0:
