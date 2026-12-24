@@ -20,16 +20,11 @@ from netra import models  # noqa: E402
 from netra.charset import CHARSET, CLASSES  # noqa: E402
 from netra.data import Lines  # noqa: E402
 from netra.paths import DATA  # noqa: E402
-from netra.pipeline import load  # noqa: E402
 from netra.score import best_path, error_rates  # noqa: E402
 from netra.training import Training, ahead  # noqa: E402
 
 BLANK_BIAS = 3.0
 SHARDS = 8  # that lines are taken from at once
-# Both readers put a character into one column, but not into the same one. With the image moved by so
-# many pixels for the careful reader, 92% of the characters are in the same column of both.
-TEACHER_MOVES = 3
-SOFTER = 2.0
 
 
 def steps_of(scores: torch.Tensor, classes: int) -> torch.Tensor:
@@ -39,19 +34,6 @@ def steps_of(scores: torch.Tensor, classes: int) -> torch.Tensor:
     return scores.reshape(n, k, classes, w).permute(0, 3, 1, 2).reshape(n, w * k, classes)
 
 
-def same_letters(logs, told):
-    """How far the reader is from the teacher at each character, wherever both have it: the teacher's
-    column and the reader's may be one apart, and the blanks between don't count. Both are softened,
-    so that the teacher's second and third guess count more."""
-    with torch.no_grad():
-        column, line = (told[..., 0].exp() < 0.5).nonzero(as_tuple=True)
-        letter = told[column, line, 1:].argmax(-1) + 1
-        near = torch.stack([column - 1, column, column + 1]).clamp(0, len(logs) - 1)
-        mine = near.gather(0, logs[near, line, letter].argmax(0)[None])[0]
-        told = (told[column, line, 1:] / SOFTER).log_softmax(-1)
-    return SOFTER**2 * F.kl_div((logs[mine, line, 1:] / SOFTER).log_softmax(-1), told, reduction="sum", log_target=True)
-
-
 def prepare(net):
     with torch.no_grad():  # most columns are blank, so start from there
         net.convs[str(len(net.graph.nodes) - 1)].bias[::CLASSES] = BLANK_BIAS
@@ -59,10 +41,6 @@ def prepare(net):
 
 class ReaderTraining(Training):
     texts = {"model": "reader", "charset": CHARSET}
-
-    def __init__(self, a, *others):
-        super().__init__(a, *others)
-        self.teacher = load(a.teacher)[0].to(self.device, memory_format=torch.channels_last).eval() if a.teacher else None
 
     def batches(self):
         lines, a = DATA / "lines", self.a
@@ -80,20 +58,12 @@ class ReaderTraining(Training):
 
     def loss(self, batch):
         images, labels, lengths = batch
-        plain = images.to(self.device, non_blocking=True).float().div_(255)
-        x = self.vary(plain)
+        x = self.vary(images.to(self.device, non_blocking=True).float().div_(255))
         with self.precision():
             scores = self.net(x.contiguous(memory_format=torch.channels_last))
         logs = steps_of(scores.float(), CLASSES).log_softmax(-1).transpose(0, 1)
         columns = torch.full((len(images),), logs.shape[0], dtype=torch.long)
         loss = F.ctc_loss(logs, labels.to(self.device), columns, lengths, reduction="sum", zero_infinity=True)
-        if self.teacher:
-            moved = F.pad(plain, (TEACHER_MOVES, -TEACHER_MOVES))
-            with torch.no_grad(), self.precision():
-                told = self.teacher(moved.contiguous(memory_format=torch.channels_last))
-            told = steps_of(told.float(), CLASSES).log_softmax(-1).transpose(0, 1)
-            far = same_letters(logs, told) if self.a.teacher_by == "letter" else F.kl_div(logs, told, reduction="sum", log_target=True)
-            loss = loss + self.a.teacher_share * far
         return loss / lengths.sum(), len(images)
 
     def check(self):
@@ -129,9 +99,6 @@ def main():
     p.add_argument("--real", type=int, default=0, help="of the 8 shards in use at once, how many are from old books")
     p.add_argument("--modern", type=int, default=0, help="and how many are from modern PDFs")
     p.add_argument("--short", type=int, default=0, help="and how many more have only a number or a word on each line")
-    p.add_argument("--teacher", help="weights of a better reader, to learn what it sees in each column")
-    p.add_argument("--teacher-by", default="letter", choices=["letter", "column"])
-    p.add_argument("--teacher-share", type=float, default=0.5)
     p.add_argument("--check", nargs="*", default=["val-clean", "val-mixed"])
     p.add_argument("--check-lines", type=int, default=2000)
     p.set_defaults(data="train", steps=20000, rate=3e-3, every=2000)
