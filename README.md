@@ -15,8 +15,8 @@ Anthropic's [Rattle](https://github.com/anthropics/rattle) language. Code and we
 All engines read the same images on the same shared cloud machine with 4 virtual cores at 2.1 GHz. The
 speeds are for Netra on AVX2, while the others could use the CPU's AVX-512. With that, Netra
 reads 5.8 pages a second on one core and 22 on four.
-[The benchmark report](docs/BENCHMARK.md) has six more engines, the method, and where Netra loses: on
-modern print PP-OCRv6 makes a third fewer errors, at a ninth of the speed or less.
+[The benchmark report](docs/BENCHMARK.md) has five more engines, the method, and where Netra loses: on
+modern print PP-OCRv6 makes at least a third fewer errors, at a ninth of the speed or less.
 
 ## Use it
 
