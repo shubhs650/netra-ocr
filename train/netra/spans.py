@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Lets the cells of a table reach over several rows and columns, where the lines that are drawn in it
-say so. Tables without lines stay as they are.
+say so. Without lines, only titles in the head reach over several columns.
 
 `src/spans.rs` is the fast version, and gives the same cells.
 """
@@ -19,6 +19,7 @@ def stretch(grid, bands, rows, cuts, rules):
         at |= {(cell.row, cell.column + k): cell for k in range(cell.columns)}
     levels = levels_of(grid, bands, rows, rules, at)
     widen(grid, bands, rows, rules, sides, middles, at, levels)
+    group(grid, at, height)
     is_open = []  # for each row whether each column goes on from the row above
     for r in range(1, grid.rows):
         own = [not any(a < x < b for a, b in levels[r]) for x in middles]
@@ -114,3 +115,37 @@ def widen(grid, bands, rows, rules, sides, middles, at, levels):
                 for k in own:
                     take(k)
                 cell.column, cell.columns = own[0], len(own)
+
+
+def edges_of(cell) -> tuple[float, float]:
+    return min(w.x0 for w in cell.words), max(w.x1 for w in cell.words)
+
+
+def group(grid, at, height):
+    """Lets a title in a head reach over the free columns beside it, if it stands in the middle of the
+    texts below them all. The first column names the rows, so it is never one of them."""
+    for r in sorted({c.row for c in grid.cells if c.is_head}):
+        below = [[edges_of(c) for c in grid.cells if c.row > r and c.column == k and c.columns == 1] for k in range(grid.columns)]
+        usual = {k: np.median(edges, axis=0) for k, edges in enumerate(below) if edges}
+        for cell in [cell for cell in grid.cells if cell.row == r]:
+            first, last = cell.column, cell.column + cell.columns
+            low, high = first, last
+            while low > 1 and (r, low - 1) not in at and low - 1 in usual:
+                low -= 1
+            while high < grid.columns and (r, high) not in at and high in usual:
+                high += 1
+            if high - low == cell.columns or first not in usual or last - 1 not in usual:
+                continue
+            x0, x1 = edges_of(cell)
+
+            def off(a, b):
+                return abs((x0 + x1) / 2 - (usual[a][0] + usual[b - 1][1]) / 2)
+
+            best, new = min(height, off(first, last) - height), None
+            for a in range(low, first + 1):
+                for b in range(last, high + 1):
+                    if b - a > last - first and off(a, b) < best:
+                        best, new = off(a, b), (a, b)
+            if new:
+                cell.column, cell.columns = new[0], new[1] - new[0]
+                at |= {(r, c): cell for c in range(*new)}

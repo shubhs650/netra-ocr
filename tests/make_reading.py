@@ -223,6 +223,41 @@ def two_columns():
         yield f"aligned {' '.join(f'{i},{a},{b}' for i, a, b in pieces)}"
 
 
+def made_entry(kind, m, place):
+    """A line of an index, a list or a table. `place` goes up along the page, as the alphabet does."""
+    word = "".join(chr(97 + d) for d in (place // 26 % 26, place % 26, m % 26))
+    if kind == 0 and m % 4 == 0:
+        return f"{m % 300}, {m % 90}."
+    if kind == 2 or kind == 3 and m % 3 > 0:
+        word = "".join(chr(97 + m // d % 26) for d in (1, 29, 31))
+    return [f"“{word.capitalize()}, {m % 400}", f"{word} by, {m % 70}", word.capitalize(), f"{m % 50}"][
+        kind if kind < 2 else 2 + m // 5 % 2
+    ]
+
+
+def lists():
+    """Two or three columns with an index, a list with numbers, a table, or something in between."""
+    for n in range(40):
+        kind, columns, rows = n % 4, 2 + n % 3 % 2, 4 + int(mix(n, 5)) % 20
+        # In some lists, the numbers stand apart.
+        is_apart = n % 5 == 4
+        boxes, texts = [], []
+        for c in range(columns):
+            for r in range(rows):
+                m = int(mix(r * 10 + c, n))
+                if m % 13 == 0:
+                    continue
+                x0, y = c * 300.0 + m // 7 % 2 * 12, 15.0 * r
+                boxes.append(p.Box(x0, c * 300.0 + 120 + m // 11 % 100, y, 12.0))
+                texts.append(made_entry(kind, m, 3 * (c * rows + r)))
+                if is_apart:
+                    boxes.append(p.Box(c * 300.0 + 250, c * 300.0 + 270, y, 12.0))
+                    texts.append(f"{m % 200}")
+        blocks = p.order(boxes, [p.look(text) for text in texts])
+        assert sorted(i for block in blocks for row in block for i in row) == [*range(len(boxes))]
+        yield f"list {n} {show_order(blocks)}"
+
+
 def layouts():
     """Zones of columns, tables, lists and running heads, with lines missing, short or moved."""
     for n in range(150):
@@ -433,7 +468,7 @@ if __name__ == "__main__":
     MODELS.mkdir(exist_ok=True)
     write_models(MODELS)
     write_made_up_language(MODELS / "language.nlm")
-    lines = [line for part in (pages, boxes, maps, two_columns, layouts, head_rows, joints, scores) for line in part()]
+    lines = [line for part in (pages, boxes, maps, two_columns, lists, layouts, head_rows, joints, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")

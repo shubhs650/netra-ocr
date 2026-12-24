@@ -10,6 +10,7 @@ use crate::heads::{find_kinds, mark_heads, upright_boxes};
 use crate::hyphens::mark_joints;
 use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
+use crate::lists::Look;
 use crate::look::{Looker, Rule, Style, Tiles, find_rules};
 use crate::margin::without_line_numbers;
 use crate::net::{Net, Workspace};
@@ -463,7 +464,29 @@ fn read_whole(
     };
     let whole = |line: usize| Piece { line, from: 0, to: extents[line].len() };
     let tight: Vec<Box> = (0..kept.len()).map(|line| part(&whole(line))).collect();
-    let pieces = split_lines(&tight, &extents);
+    // The rule between two columns can be read as a mark. Then it's part of the space around it.
+    let is_rule = |line: usize, word: usize| {
+        let reading = &readings[kept[line]];
+        known.is_none() && text_of(reading, &reading.words[word]) == "|"
+    };
+    let mut spaced = extents.clone();
+    for (line, words) in spaced.iter_mut().enumerate() {
+        for word in 1..words.len() {
+            if is_rule(line, word) {
+                words[word] = (words[word - 1].1, words[word - 1].1);
+            }
+        }
+    }
+    let mut pieces = split_lines(&tight, &spaced);
+    for piece in &mut pieces {
+        while piece.from < piece.to && is_rule(piece.line, piece.from) {
+            piece.from += 1;
+        }
+        while piece.from < piece.to && is_rule(piece.line, piece.to - 1) {
+            piece.to -= 1;
+        }
+    }
+    pieces.retain(|piece| piece.from < piece.to);
     let tight: Vec<Box> = pieces.iter().map(part).collect();
     let is_whole = |piece: &Piece| *piece == whole(piece.line);
     let parts: Vec<Box> = pieces
@@ -490,7 +513,8 @@ fn read_whole(
         uy: attempt.frame.uy * size * turn,
     };
     let limits = [text.width as i32, text.height as i32];
-    for (number, block) in order(&tight).iter().enumerate() {
+    let looks: Vec<Look> = texts.iter().map(|text| Look::new(text)).collect();
+    for (number, block) in order(&tight, &looks).iter().enumerate() {
         for row in block {
             for (at, &k) in row.iter().enumerate() {
                 let (i, words) = (kept[pieces[k].line], pieces[k].from..pieces[k].to);

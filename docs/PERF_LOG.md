@@ -995,3 +995,57 @@ Two more ideas for these images brought nothing, so they aren't in the engine:
   instead of 12, with the same errors.
 
 With `runs/finder-mean2`, the scale by the rows with text takes the errors from 7.87 to 5.93%.
+
+## 2026-12-24: indexes and columns on old scans (machine A)
+
+The benchmark of af68f87 showed that scans with columns had become worse than in v0.1. None of our own
+measurements looked at that, so `train/read_columns.py` now does, on pages of books that we train with:
+
+- 48 pages of indexes. When a line's first letter comes before that of the line above, the text may have
+  jumped to another column. In the right order, a page still has a few such steps back.
+- 149 pairs of pages side by side in one image. The text should be the same as from each page alone.
+
+| Program and finder | Steps back in 3,140 lines | Text that differs in pairs |
+| --- | --- | --- |
+| v0.1 (2aba969) with its own finder | 870 | |
+| v0.1 with the finder of PR 68 | 804 | 1.43% |
+| b8a0e09 with the finder of PR 68 | 849 | 1.37% |
+| with the rules for lists | **211** | 1.39% |
+
+Most indexes were taken for tables and read row by row, in v0.1 as well. What the pairs still have wrong is
+mostly the running heads, which come first for both pages.
+
+On modern PDFs, nothing changes: 298 of 11,700 pairs of lines come out torn (299 before), 18 in the wrong
+order (18), and of 107 real tables in 97 documents the same 57.9% have no mistake. Old books that are read
+whole have the same errors, 0.202%.
+
+Things that didn't help enough to stay:
+
+- Cutting a line at a narrow space where three of the rows around it show two columns. It cut 9 of 390 pages
+  rightly, and 8 titles and advertisements above real columns wrongly. With stricter rules, it did almost
+  nothing. The new finder does this better.
+- Straightening columns that lean, before looking for gutters: no difference on these pages.
+- The narrowest gap between columns: 0.1, 0.2, 0.3 or 0.5 heights give 214, 211, 213 and 228 steps back.
+## 2026-12-24: pictures for Word and HTML, and whole folders
+
+Cutting a picture of 1,400 × 1,400 px in color out of its page and writing it as JPEG, one AVX2 core, best
+of several runs:
+
+| Step | Before | Now |
+| --- | ---: | ---: |
+| Cut out, on a straight page | 74 ms | 6.5 ms |
+| Cut out, on a tilted page | 83 ms | 50 ms |
+| Write | 78 ms | 27 ms |
+
+A straight page's pixels are now copied, where they went through the sampling for tilted pages before.
+That one now takes whole numbers. The writer takes 8 numbers of a block at a time with SIMD, and the
+files are the same as those of the plain version, byte for byte (`tests/jpeg.rs`).
+
+300 PDFs with 615 pages, 4 cores of the shared 2.1 GHz Xeon, proved engine, before this change:
+
+| `ocr FOLDER --output OTHER` | Time | Pages a second |
+| --- | ---: | ---: |
+| `--ocr-all`, text | 29.4 s | 21 |
+| `--ocr-all`, Word | 36.1 s | 17 |
+| Text that the PDFs have | 7.4 s | 83 |
+| All pages in one PDF, `--ocr-all`, text | 25.3 s | 24 |

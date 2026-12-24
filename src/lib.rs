@@ -28,6 +28,7 @@ pub mod jpeg;
 pub mod jpeg_writer;
 pub mod language;
 pub mod lines;
+pub mod lists;
 pub mod look;
 pub mod margin;
 pub mod markdown;

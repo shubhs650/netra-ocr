@@ -34,9 +34,9 @@ FEWEST_CHARS = 400  # on a page
 FEWEST_LINES = 8
 
 
-def read(program: str, image: str) -> list[tuple[list[int], str]]:
+def read(program: str, image: str, models: str = str(ROOT / "models")) -> list[tuple[list[int], str]]:
     """The box and the text of each line, in the order that the program gives them."""
-    command = [program, str(ROOT / "models"), image, "200", "0"]
+    command = [program, models, image, "200", "0"]
     found = subprocess.run(command, capture_output=True, text=True, check=True).stdout
     lines = []
     for line in found.splitlines():
