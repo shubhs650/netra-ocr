@@ -6,17 +6,18 @@ Anthropic's [Rattle](https://github.com/anthropics/rattle) language. Code and we
 
 | | Netra | Indra Tiny | Tesseract 5.5 |
 | --- | ---: | ---: | ---: |
-| Pages a second on one core | 4.4 | 1.1 | 0.9 |
-| Pages a second on four cores | 15.5 | 3.8 | 3.1 |
-| Memory for each worker | 61 MB | 444 MB | 116 MB |
-| Errors in modern print (OmniDocBench, edit distance) | 0.045 | 0.083 | 0.090 |
-| Errors in old print (BHL, wrong characters) | 3.5% | 5.7% | 6.4% |
+| Pages a second on one core | 4.5 | 1.2 | 1.0 |
+| Pages a second on four cores | 15.4 | 3.9 | 3.2 |
+| Memory with one worker | 64 MB | 458 MB | 118 MB |
+| Errors in modern print (OmniDocBench, edit distance) | 0.040 | 0.083 | 0.090 |
+| Errors in old print (BHL, wrong characters) | 3.7% | 5.7% | 6.4% |
 
 All engines read the same images on the same shared cloud machine with 4 virtual cores at 2.1 GHz. The
 speeds are for Netra on AVX2, while the others could use the CPU's AVX-512. With that, Netra
-reads 5.8 pages a second on one core and 22 on four.
+reads 5.6 pages a second on one core and 20 on four. Several workers share the weights, so with four,
+each takes 44 MB.
 [The benchmark report](docs/BENCHMARK.md) has five more engines, the method, and where Netra loses: on
-modern print PP-OCRv6 makes at least a third fewer errors, at a ninth of the speed or less.
+modern print PP-OCRv6 makes a quarter to a third fewer errors, at about a ninth of the speed or less.
 
 ## Use it
 
@@ -25,14 +26,15 @@ with PDFium.
 
 ```bash
 pip install "pypdfium2>=4.30"
-curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.1/netra-ocr-0.1-x86_64-linux.tar.gz
-tar -xf netra-ocr-0.1-x86_64-linux.tar.gz
-netra-ocr-0.1-x86_64-linux/ocr file.pdf
+curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.2/netra-ocr-0.2-x86_64-linux.tar.gz
+tar -xf netra-ocr-0.2-x86_64-linux.tar.gz
+cd netra-ocr-0.2-x86_64-linux
+./ocr file.pdf
 ```
 
-Newer than v0.1 is reading a whole archive. This makes a Word file for each PDF in `scans` and in the
-folders inside it, and `texts/report.csv` says how well each page was read. After a stop, the same
-command goes on where it was.
+It also reads a whole archive. This makes a Word file for each PDF in `scans` and in the folders inside
+it, and `texts/report.csv` says how well each page was read. After a stop, the same command goes on
+where it was.
 
 ```bash
 ./ocr scans --format word --output texts
@@ -65,7 +67,7 @@ Without `--ocr-all`, a page whose own text is sound isn't read from its image.
    tables with their rows and columns. Photos, charts and drawings are found by the ink that isn't text.
 
 Each core reads its own page. The networks are convolution-only, with 8-bit weights, and all models take
-2.8 MB together. The [model card](docs/MODEL_CARD.md) says what they learned from.
+2.9 MB together. The [model card](docs/MODEL_CARD.md) says what they learned from.
 [ARCHITECTURE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/ARCHITECTURE.md) and
 [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) have the details.
 
@@ -77,11 +79,11 @@ which is why it runs in a process of its own, and they say nothing about how goo
 ## Limits
 
 - Printed English only. Letters with accents are read too, but no other script and no handwriting.
-- v0.1 gives lines of text only. The newest source finds headings, lists and tables too, though not
-  always rightly, above all in tables with cells of several lines. Formulas come out as plain characters.
-- Running heads are left out by `--format body` in 80% of the benchmark's cases, and by Indra in 90%.
-- v0.1 misreads print with capitals over 0.6 inches high. The newest source reads it, but may still
-  miss a huge title on a page of small text.
+- Headings, lists and tables aren't always found rightly. In papers, 96% of the lines get the right kind,
+  but only 69% of the tables come out whole. Given a table's lines, 55% have no mistake in their cells.
+  Formulas come out as plain characters.
+- Running heads are left out by `--format body` in 81% of the benchmark's cases, and by Indra in 90%.
+- A huge title on a page of small text may be missed.
 - Linux on x86-64 only.
 - Rattle is a research preview that nobody maintains. The same source also builds with `rustc`.
 

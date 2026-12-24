@@ -106,4 +106,4 @@ these tags are often wrong.
 - A chart whose labels run in two directions can be read in the wrong one.
 - A page is read at one size, so a huge title on a page of small text may be missed. Pages that are
   all in large print are read well: below 1% errors with capitals up to 1.8 inches high, on made pages
-  in 48 fonts. v0.1 still misreads capitals over 0.6 inches.
+  in 48 fonts.
