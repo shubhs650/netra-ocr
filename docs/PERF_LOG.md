@@ -462,3 +462,32 @@ Where decoding's time went, in the program without proofs:
 Tried, and not kept, both in `src/language.rs`: comparing 16 characters at a time in the letter
 model's tree, and packing its scores next to each other. Neither changed the time. What is left of a
 doubtful line is mostly branches that the CPU can't predict.
+
+## 2026-12-24: a language model that knows technical text (machine A)
+
+Not faster, but more correct. The language model learned from books, rules and abstracts, so on
+modern pages it spoiled almost as much as it corrected. It now learns from 480 journal articles and
+20 issues of the Federal Register too, 53 M characters, and has room for 300,000 strings.
+Wrong characters, with the same weights of the reader:
+
+| Pages | Without it | Old | New |
+| --- | --- | --- | --- |
+| Books, 95 pages used for tuning (`read_scans.py --page 0`) | 0.460% | 0.361% | 0.361% |
+| Modern PDFs, 146 pages used for tuning (`read_pdfs.py --first 0`) | 0.726% | 0.743% | 0.694% |
+| Books, 95 other pages (`--page 1`) | | 0.387% | 0.368% |
+| Modern PDFs, 125 other pages (`--first 2`) | | 0.842% | 0.777% |
+
+The file grows from 0.77 to 1.15 MB, and decoding takes the same time (41 to 45 ms for 7 full pages
+with both, best of 3 runs each).
+
+Tried with the tuning pages, and not kept, since most only move errors from one kind of page to the
+other. Some were measured with an earlier mix of the texts, whose own results are within 0.006 points
+of the new model's:
+
+| Change | Books | Modern PDFs |
+| --- | --- | --- |
+| Weight 22 for 26, with a bonus to match | 0.354% | 0.690% |
+| A character costs 9 at most, not 16 | 0.367% | 0.684% |
+| A character costs 7 at most | 0.374% | 0.677% |
+| 400,000 strings | 0.356% | 0.696% |
+| Twice as much of the new text | 0.359% | 0.696% |

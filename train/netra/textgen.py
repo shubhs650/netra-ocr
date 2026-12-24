@@ -59,16 +59,17 @@ SOURCES = {"general": 24, "nature": 20, "technical": 18, "science": 18, "rules":
 class Text:
     """Lines of text for one split. Each has the characters of the set only."""
 
-    def __init__(self, split: str, rng: random.Random):
+    def __init__(self, split: str, rng: random.Random, sources: dict[str, int] = SOURCES):
         self.rng = rng
+        self.sources = sources
         self.paragraphs = {}
-        for kind in SOURCES:
+        for kind in sources:
             lines = (DATA / "text" / f"{split}-{kind}.txt").read_text().splitlines()
             self.paragraphs[kind] = lines
 
     def paragraph(self) -> str:
         """A paragraph, in one of its printed forms."""
-        kind = self.rng.choices(list(SOURCES), SOURCES.values())[0]
+        kind = self.rng.choices(list(self.sources), self.sources.values())[0]
         p = self.rng.choice(self.paragraphs[kind])
         p = to_charset(p)
         r = self.rng
