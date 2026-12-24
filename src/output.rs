@@ -2,12 +2,14 @@
 
 //! Writes what was read as plain text, JSON or hOCR.
 
-use crate::page::{Bounds, Kind, PageText};
+use crate::hyphens::body_lines;
+use crate::page::{Bounds, Kind, Line, PageText};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format {
     Text,
-    /// Text without running heads, footers and page numbers.
+    /// Text without running heads, footers and page numbers, and with words in one piece that a
+    /// line's end splits.
     BodyText,
     Json,
     Hocr,
@@ -61,8 +63,8 @@ impl Format {
     pub fn page(self, turn: usize, finished: &Finished) -> String {
         let mut out = String::new();
         match self {
-            Format::Text => text(&mut out, finished, |_| true),
-            Format::BodyText => text(&mut out, finished, |kind| kind == Kind::Body),
+            Format::Text => text(&mut out, finished, all_lines),
+            Format::BodyText => text(&mut out, finished, body_lines),
             Format::Json => {
                 out.push_str(if turn == 0 { "\n" } else { ",\n" });
                 json(&mut out, finished);
@@ -73,20 +75,25 @@ impl Format {
     }
 }
 
-/// Lines, with an empty line between blocks and a form feed after the page.
-fn text(out: &mut String, finished: &Finished, is_wanted: impl Fn(Kind) -> bool) {
+/// Lines, with an empty line between blocks and a form feed after the page. `lines` gives the
+/// block and the text of each.
+fn text(out: &mut String, finished: &Finished, lines: impl Fn(&[Line]) -> Vec<(usize, String)>) {
     if let Ok((page, _)) = &finished.result {
-        let mut block = None;
-        for line in page.lines.iter().filter(|line| is_wanted(line.kind)) {
-            if matches!(block, Some(before) if before != line.block) {
+        let mut last = None;
+        for (block, text) in lines(&page.lines) {
+            if last.is_some_and(|last| last != block) {
                 out.push('\n');
             }
-            block = Some(line.block);
-            out.push_str(&line.text);
+            last = Some(block);
+            out.push_str(&text);
             out.push('\n');
         }
     }
     out.push('\x0c');
+}
+
+fn all_lines(lines: &[Line]) -> Vec<(usize, String)> {
+    lines.iter().map(|line| (line.block, line.text.clone())).collect()
 }
 
 fn json(out: &mut String, finished: &Finished) {

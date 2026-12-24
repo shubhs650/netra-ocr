@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from .heads import BODY, Seen, find_kinds
+from .hyphens import Joint, Split, find_joints
 from .language import Language, best_text, choose, find_steps, whole_scores
 from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, Frame, Line, Page
 
@@ -826,8 +827,10 @@ class TextLine:
     place: Line
     words: list[Word] = field(default_factory=list)  # their columns are those of the whole line's crop
     kind: str = BODY
+    joint: Joint | None = None  # if the line's end splits its last word
 
 
+LEADER = 4  # dots that lead to what is right of them
 PROBES = 6  # lines that tell whether the page is turned right
 PROBE_LENGTH = 15.0  # in heights, if there is a choice
 SURE = 0.9  # upright text reads with at least this mean confidence
@@ -868,6 +871,33 @@ def word_spans(words: list[Word], box: Box, place: Line) -> list[tuple[float, fl
     step = step * (box.x1 - box.x0) / place.length
     x = (box.x0 + box.x1) / 2.0
     return [(x + (word.x0 - middle) * step, x + (word.x1 - middle) * step) for word in words]
+
+
+def leader(text: str) -> tuple[bool, bool]:
+    """Whether the text has a row of dots, as in a table of contents before a page's number, and
+    whether it ends in one. Dots alone are an empty cell of a table."""
+    dots = 0
+    has_text = has_row = False
+    for char in text:
+        if char in ".·•":
+            dots += 1
+            has_row |= has_text and dots >= LEADER
+        elif char != " ":
+            has_text, dots = True, 0
+    return has_row, has_text and dots >= LEADER
+
+
+def joined(a: TextLine, b: TextLine) -> TextLine:
+    """One line of two that stand side by side. The words' columns stay those of their own crops."""
+    one, two = a.place, b.place
+    x, y = one.cx - one.ux * one.length / 2, one.cy - one.uy * one.length / 2
+    dx = two.cx + two.ux * two.length / 2 - x
+    dy = two.cy + two.uy * two.length / 2 - y
+    length = max(math.sqrt(dx * dx + dy * dy), 1.0)
+    place = Line(x + dx / 2, y + dy / 2, dx / length, dy / length, length, one.height)
+    words = a.words + b.words
+    mean = (a.confidence * len(a.words) + b.confidence * len(b.words)) / len(words)
+    return TextLine(f"{a.text} {b.text}", mean, a.block, place, words, a.kind)
 
 
 def part_of(place: Line, words: list[Word]) -> Line:
@@ -1035,16 +1065,34 @@ class Models:
         texts = [" ".join(word.text for word in words[kept[k]][a:b]) for k, a, b in pieces]
         seen = [Seen(b.x0, b.x1, b.y, b.height, text) for b, text in zip(boxes, texts)]
         kinds = find_kinds(seen, *attempt.ends)
-        lines = []
+        lines, uprights = [], []
         for number, block in enumerate(order(boxes)):
             for row in block:
-                for piece in row:
+                for at, piece in enumerate(row):
                     k, a, b = pieces[piece]
                     some, place = words[kept[k]][a:b], places[kept[k]]
                     mean = sum(word.confidence for word in some) / len(some)
                     if b - a < len(spans[k]):
                         place = part_of(place, some)
-                    lines.append(TextLine(texts[piece], mean, number, place, some, kinds[piece]))
+                    line = TextLine(texts[piece], mean, number, place, some, kinds[piece])
+                    # An entry of a contents table is one line, from its number to the page's.
+                    label = boxes[row[at - 1]]
+                    is_label = label.x1 - label.x0 < LONGEST_LABEL * label.height
+                    is_entry = at > 0 and (
+                        leader(lines[-1].text)[1] or is_label and leader(line.text)[0]
+                    )
+                    if is_entry and lines[-1].kind == line.kind:
+                        lines[-1] = joined(lines[-1], line)
+                        uprights[-1].x1 = boxes[piece].x1
+                    else:
+                        lines.append(line)
+                        uprights.append(replace(boxes[piece]))
+        splits = [
+            Split(b.x0, b.x1, b.y, b.height, line.text, line.block, line.kind)
+            for b, line in zip(uprights, lines)
+        ]
+        for line, joint in zip(lines, find_joints(splits, self.language)):
+            line.joint = joint
         return lines
 
 

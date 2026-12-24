@@ -8,7 +8,8 @@
 
 use netra::output::Format;
 use netra::page::{GreyPage, Kind, Line, PageText, Word};
-use netra::serve::{serve, Reader, Totals};
+use netra::read::complete;
+use netra::serve::{Reader, Totals, serve};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -168,9 +169,14 @@ impl Reader for Hasher {
                 block: y / 2,
                 kind: Kind::Body,
                 words,
+                joint: None,
             });
         }
         Ok(text)
+    }
+
+    fn complete(&self, page: &mut PageText) {
+        complete(None, page);
     }
 
     fn help(&self, share: &Arc<Rows>, memory: &mut usize) {
@@ -241,11 +247,7 @@ fn main() {
         if !output.ends_with(format.end()) || !output.starts_with(format.start()) {
             fail("a damaged stream leaves the output incomplete");
         }
-        if result.is_ok() {
-            accepted += 1
-        } else {
-            refused += 1
-        }
+        if result.is_ok() { accepted += 1 } else { refused += 1 }
     }
     println!("{} damaged streams, {} refused, {} accepted", DAMAGED, refused, accepted);
     if refused == 0 || accepted == 0 {
