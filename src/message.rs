@@ -29,6 +29,8 @@ pub enum Message {
     Failed(String),
     /// Every page was sent, and `turn` is how many there were.
     End,
+    /// There won't be any more pages, and this is why.
+    Refused(String),
 }
 
 pub struct Received {
@@ -70,13 +72,14 @@ pub fn receive(input: &mut impl Read, page: &mut GreyPage) -> Result<Received, &
             read_payload(input, header.len, &mut payload)?;
             Message::Words(words(&payload, header.width, header.height)?)
         }
-        3 => {
+        3 | 6 => {
             let mut payload = Vec::new();
             read_payload(input, header.len, &mut payload)?;
             let Ok(reason) = std::str::from_utf8(&payload) else {
                 return Err("a message's text isn't UTF-8");
             };
-            Message::Failed(String::from(reason))
+            let reason = String::from(reason);
+            if header.kind == 3 { Message::Failed(reason) } else { Message::Refused(reason) }
         }
         _ => Message::End,
     };
@@ -127,7 +130,7 @@ fn parse(bytes: &[u8; HEADER]) -> Result<Header, &'static str> {
                 return Err("a page's size doesn't add up");
             }
         }
-        3 => {
+        3 | 6 => {
             if header.len > 4096 {
                 return Err("a message is too long");
             }

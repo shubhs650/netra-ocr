@@ -8,7 +8,7 @@ little-endian. A message is a header of 64 bytes and then its payload.
 | --- | --- | --- |
 | 0 | 4 bytes | `NPG1` |
 | 4 | u16 | Version, 1 |
-| 6 | u16 | Kind: 1 grey pixels, 2 words, 3 failed, 4 end, 5 a JPEG file |
+| 6 | u16 | Kind: 1 grey pixels, 2 words, 3 failed, 4 end, 5 a JPEG file, 6 refused |
 | 8 | u32 | Turn: the page's place in the output, from 0. For the end, the number of pages. |
 | 12 | u32 | Page: its place in the document, from 0 |
 | 16 | u32 | Width in pixels, 1 to 20,000 |
@@ -29,3 +29,4 @@ refused at that point, and the pages before it are still written.
 | JPEG file | The file in which a scanner put the whole page. `src/jpeg.rs` decodes its grey component and scales it to the width and height above. `page-source/scans.py` decides which pages can be sent like this. |
 | Failed | Why the page couldn't be opened, in UTF-8, at most 4,096 bytes. Sizes are 0. |
 | End | Nothing. Sizes are 0. |
+| Refused | Why there won't be any more pages, in UTF-8, at most 4,096 bytes. Nothing comes after it. Sizes are 0. |

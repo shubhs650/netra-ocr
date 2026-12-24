@@ -63,6 +63,8 @@ FUNCTIONS = {
     "FPDFBitmap_Destroy": (None, c_void_p),
     "FPDF_RenderPageBitmap": (None, c_void_p, c_void_p, *[c_int] * 6),
     "FPDFPage_GetRotation": (c_int, c_void_p),
+    "FPDFPage_SetRotation": (None, c_void_p, c_int),
+    "FPDFPage_SetRotation": (None, c_void_p, c_int),
     "FPDFPage_GetAnnotCount": (c_int, c_void_p),
     "FPDFPage_CountObjects": (c_int, c_void_p),
     "FPDFPage_GetObject": (c_void_p, c_void_p, c_int),
@@ -86,6 +88,8 @@ FUNCTIONS = {
     "FPDFText_ClosePage": (None, c_void_p),
     "FPDFText_CountChars": (c_int, c_void_p),
     "FPDFText_GetUnicode": (c_uint, c_void_p, c_int),
+    "FPDFText_GetCharAngle": (c_float, c_void_p, c_int),
+    "FPDFText_GetCharAngle": (c_float, c_void_p, c_int),
     "FPDFText_GetCharBox": (c_int, c_void_p, c_int, *[POINTER(c_double)] * 4),
 }
 

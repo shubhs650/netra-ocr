@@ -6,7 +6,7 @@
 use netra::output::Format;
 use netra::page::{GreyPage, PageText};
 use netra::read::{Models, PageWork, Share, complete, help, read_shared_page};
-use netra::serve::{Reader, serve};
+use netra::serve::{Reader, Stop, serve};
 use std::time::Instant;
 
 const USAGE: &str =
@@ -81,13 +81,15 @@ fn main() {
                     totals.pages as f64 / seconds
                 );
             }
-            if totals.failed > 0 {
+            if let Some((page, reason)) = &totals.first_failed {
                 eprintln!("netra: {} of {} pages failed", totals.failed, totals.pages);
+                eprintln!("netra: page {}: {}", page + 1, reason);
                 std::process::exit(3);
             }
         }
-        Err(message) => {
-            eprintln!("netra: {}", message);
+        Err(Stop::NobodyReads) => std::process::exit(1),
+        Err(Stop::Broken(reason)) => {
+            eprintln!("netra: {}", reason);
             std::process::exit(1);
         }
     }

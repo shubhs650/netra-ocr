@@ -76,8 +76,9 @@ xml.dom.minidom.parse("build/tests/sample.hocr")'
   python3 tests/page_source.py
   if python3 -c 'import pypdfium2_raw' 2>/dev/null; then
     python3 tests/scans.py
+    python3 tests/text_layers.py
   else
-    echo "SKIPPED the search for pages that are one image, which needs pypdfium2"
+    echo "SKIPPED tests/scans.py and tests/text_layers.py, which need pypdfium2"
   fi
 fi
 echo "all tests passed"

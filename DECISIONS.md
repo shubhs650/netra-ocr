@@ -86,5 +86,7 @@ One line of reasoning each, newest last.
 | 2026-12-24 | They stay in the text, JSON and hOCR, and only the format `body` leaves them out | Leaving out text that somebody needs is worse than keeping a page number |
 | 2026-12-24 | Dark boxes with light text are painted over before the page is cleaned, by their exact pixels | The finder missed such lines, so turning round the light and dark of a line that it found was not enough. Turning round whole tiles leaves black edges |
 | 2026-12-24 | An area only counts as a box if it ends sharply toward something lighter | Without that rule, 38 of 80 pages with made-up shadows were taken for boxes, and those had seven times as many wrong characters |
+| 2026-12-24 | The page source turns a page upright before it asks PDFium for the text | PDFium sorts lines by their place on the page, and gave those of text that reads downwards from last to first |
+| 2026-12-24 | If a PDF can't be opened, the page source sends the reason through the pipe, and only the engine writes it | Both used to write a message, and the second one was no help |
 | 2026-12-24 | Only the format `body` joins words that a line's end splits. `text`, JSON and hOCR keep the printed lines | Whoever wants the body wants to search it or read on, and the others may want to find a word where it stands |
 | 2026-12-24 | The language model decides whether a hyphen stays | It is loaded anyway, and does it wrongly in under 2% of the cases, against 8% for dropping them all. A word list would be larger and know fewer names |

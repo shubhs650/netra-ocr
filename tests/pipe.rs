@@ -9,7 +9,7 @@
 use netra::output::Format;
 use netra::page::{GreyPage, Kind, Line, PageText, Word};
 use netra::read::complete;
-use netra::serve::{Reader, Totals, serve};
+use netra::serve::{Reader, Stop, Totals, serve};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -204,7 +204,28 @@ impl Reader for Hasher {
     }
 }
 
-fn run(input: &[u8], format: Format, threads: usize) -> (Result<Totals, &'static str>, String) {
+/// An output that takes no more than a number of bytes, and then gives an error of the system.
+struct Limited {
+    left: usize,
+    error: i32,
+}
+
+impl std::io::Write for Limited {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.left == 0 {
+            return Err(std::io::Error::from_raw_os_error(self.error));
+        }
+        let count = bytes.len().min(self.left);
+        self.left -= count;
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn run(input: &[u8], format: Format, threads: usize) -> (Result<Totals, Stop>, String) {
     run_with(&Hasher { is_lazy: false }, input, format, threads)
 }
 
@@ -213,7 +234,7 @@ fn run_with(
     input: &[u8],
     format: Format,
     threads: usize,
-) -> (Result<Totals, &'static str>, String) {
+) -> (Result<Totals, Stop>, String) {
     let mut output = Vec::new();
     let mut input = input;
     let result = serve(&mut input, &mut output, format, threads, reader);
@@ -231,6 +252,12 @@ fn main() {
         }
         if totals.pages != PAGES || totals.read == 0 || totals.failed == 0 {
             fail("the totals are wrong");
+        }
+        let (Ok(again), _) = run(&good, format, 7) else { fail("a good stream is refused") };
+        if !matches!(&totals.first_failed, Some((_, reason)) if reason.contains("<broken>"))
+            || again.first_failed != totals.first_failed
+        {
+            fail("the first page that failed is wrong");
         }
         for threads in [2, 3, 4, 9] {
             for _ in 0..5 {
@@ -259,6 +286,40 @@ fn main() {
         }
     }
     println!("ok other workers help with the last page");
+
+    let mut pages = stream(&mut random, 5);
+    pages.pop();
+    pages.push(message(6, [0; 6], "it is damaged".as_bytes()));
+    let (result, output) = run(&pages.concat(), Format::Json, 2);
+    if !matches!(&result, Err(Stop::Broken(reason)) if reason == "it is damaged") {
+        fail("a refused document has no reason");
+    }
+    if output.matches("{\"page\":").count() != 5 {
+        fail("the pages before a refusal are missing");
+    }
+    println!("ok a refused document gives its reason");
+
+    // Each way for the output to end, at the start, between pages and at the last byte.
+    let whole = run(&good, Format::Text, 1).1.len();
+    for left in [0, 1, whole / 2, whole - 1] {
+        for (error, is_reader) in [(32, false), (28, true)] {
+            let mut input = &good[..];
+            let mut output = Limited { left, error };
+            let reader = Hasher { is_lazy: false };
+            let result = serve(&mut input, &mut output, Format::Text, 3, &reader);
+            let is_right = match result {
+                Err(Stop::NobodyReads) => !is_reader,
+                Err(Stop::Broken(reason)) => {
+                    is_reader && reason.starts_with("can't write the output: ")
+                }
+                Ok(_) => false,
+            };
+            if !is_right {
+                fail("an output that takes no more bytes gives the wrong error");
+            }
+        }
+    }
+    println!("ok a full disk is an error, and a closed pipe the end");
 
     let (mut refused, mut accepted) = (0, 0);
     for i in 0..DAMAGED {
