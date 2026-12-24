@@ -3,18 +3,23 @@
 //! The engine: reads pages from standard input, as `page-source` writes them, and writes their
 //! text to standard output. `ocr` starts both.
 
-use netra::output::Format;
+use netra::output::{Format, Output};
+use netra::overlay::Overlay;
 use netra::page::{GreyPage, PageText};
 use netra::read::{Models, PageWork, Share, complete, help, read_shared_page};
 use netra::serve::{Reader, Stop, serve};
 use std::time::Instant;
 
-const USAGE: &str =
-    "usage: netra [--models FOLDER] [--format text|body|json|hocr] [--cores N] [--stats]";
+const USAGE: &str = "usage: netra [--models FOLDER] [--format text|body|json|hocr] [--cores N] \
+     [--stats]\n       netra --format pdf --original FILE [--replace-text] ..";
 
 struct Options {
     models: String,
-    format: Format,
+    /// `None` for the PDF itself with its text.
+    format: Option<Format>,
+    /// The PDF that the pages come from.
+    original: Option<String>,
+    replaces_text: bool,
     cores: usize,
     has_stats: bool,
 }
@@ -62,12 +67,19 @@ fn main() {
         }
     };
     let start = Instant::now();
+    let form = match form(&options) {
+        Ok(form) => form,
+        Err(message) => {
+            eprintln!("netra: {}", message);
+            std::process::exit(1);
+        }
+    };
     let folder = &options.models;
     let models = Models::load(folder)
         .map_err(|error| format!("the models in {} don't load: {}", folder, error.0));
     let reader = PageReader { models };
     let (mut input, mut output) = (std::io::stdin().lock(), std::io::stdout());
-    let result = serve(&mut input, &mut output, options.format, options.cores, &reader);
+    let result = serve(&mut input, &mut output, &form, options.cores, &reader);
     match result {
         Ok(totals) => {
             if options.has_stats {
@@ -95,19 +107,37 @@ fn main() {
     }
 }
 
+fn form(options: &Options) -> Result<Output, String> {
+    if let Some(format) = options.format {
+        return Ok(Output::Text(format));
+    }
+    let file = options.original.as_deref().unwrap_or("");
+    let bytes = std::fs::read(file).map_err(|error| format!("can't open {}: {}", file, error))?;
+    let overlay = Overlay::new(bytes, options.replaces_text);
+    overlay
+        .map(Output::Pdf)
+        .map_err(|reason| format!("can't add text to {}: {}", file, reason))
+}
+
 fn options() -> Result<Options, String> {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let mut options =
-        Options { models: String::from("models"), format: Format::Text, cores, has_stats: false };
+    let mut options = Options {
+        models: String::from("models"),
+        format: Some(Format::Text),
+        original: None,
+        replaces_text: false,
+        cores,
+        has_stats: false,
+    };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--format" => {
                 let name = args.next().unwrap_or_default();
-                let Some(format) = Format::from_name(&name) else {
+                options.format = Format::from_name(&name);
+                if options.format.is_none() && name != "pdf" {
                     return Err(format!("unknown format '{}'", name));
-                };
-                options.format = format;
+                }
             }
             "--cores" => match args.next().unwrap_or_default().parse::<usize>() {
                 Ok(cores) if (1..=1024).contains(&cores) => options.cores = cores,
@@ -117,9 +147,17 @@ fn options() -> Result<Options, String> {
                 Some(folder) => options.models = folder,
                 None => return Err(String::from("--models needs a folder")),
             },
+            "--original" => match args.next() {
+                Some(file) => options.original = Some(file),
+                None => return Err(String::from("--original needs a file")),
+            },
+            "--replace-text" => options.replaces_text = true,
             "--stats" => options.has_stats = true,
             _ => return Err(format!("unknown option '{}'", arg)),
         }
+    }
+    if options.format.is_none() && options.original.is_none() {
+        return Err(String::from("--format pdf needs --original"));
     }
     Ok(options)
 }

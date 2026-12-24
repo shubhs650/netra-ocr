@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# usage: ocr FILE.pdf [--format text|body|json|hocr] [--cores N] [--dpi N] [--pages 1-3,7]
-#                     [--ocr-all] [--password TEXT] [--models FOLDER] [--stats]
+# usage: ocr FILE.pdf [--format text|body|json|hocr|pdf] [--output FILE] [--cores N] [--dpi N]
+#                     [--pages 1-3,7] [--ocr-all] [--password TEXT] [--models FOLDER] [--stats]
 #
-# Reads a PDF and writes its text to standard output.
+# Reads a PDF and writes its text to standard output, or to a file.
 #
 #   --format F        text: all text on the pages
 #                     body: without running heads, footers and page numbers, and with words in one
 #                     piece that a line's end splits
 #                     json, hocr: with the place of each line and word
+#                     pdf: the same PDF, in which you can now search, and select and copy text
+#   --output FILE     where to write. The file only appears once it is complete
 #   --cores N         how many cores to use, if not all
 #   --dpi N           dots per inch at which pages are drawn, 200 if not given
 #   --pages LIST      which pages, such as 1-3,7 or 5- for all from the fifth on
-#   --ocr-all         read each page's image, even if the PDF has the page's text
+#   --ocr-all         read each page's image, even if the PDF has the page's text. With --format
+#                     pdf, this also replaces invisible text that some other program has added
 #   --password TEXT   opens an encrypted PDF
 #   --models FOLDER   other models than those that come with ocr
 #   --stats           show how many pages were read, and how fast
@@ -23,12 +26,12 @@ root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 usage() { sed -n '2,3s/^# *//p' "$0" >&2; exit 2; }
 wrong() { echo "ocr: $1" >&2; exit 2; }
 
-file=""; cores=$(nproc); models="$root/models"; engine=(); source=()
+file=""; cores=$(nproc); models="$root/models"; engine=(); source=(); format=text; output=""
 list='^[0-9]+(-[0-9]*)?(,[0-9]+(-[0-9]*)?)*$'
 while [ $# -gt 0 ]; do
   option=$1
   case $option in
-    --cores | --format | --models | --dpi | --pages | --password)
+    --cores | --format | --output | --models | --dpi | --pages | --password)
       [ $# -ge 2 ] || wrong "$option needs a value"
       value=$2; shift ;;
   esac
@@ -38,9 +41,10 @@ while [ $# -gt 0 ]; do
         wrong "--cores needs a number from 1 to 1024, not '$value'"
       cores=$value ;;
     --format)
-      [[ $value =~ ^(text|body|json|hocr)$ ]] ||
-        wrong "--format needs text, body, json or hocr, not '$value'"
-      engine+=("$option" "$value") ;;
+      [[ $value =~ ^(text|body|json|hocr|pdf)$ ]] ||
+        wrong "--format needs text, body, json, hocr or pdf, not '$value'"
+      format=$value ;;
+    --output) output=$value ;;
     --models) models=$value ;;
     --dpi)
       [[ $value =~ ^[0-9]{1,5}$ ]] && ((10#$value >= 1 && 10#$value <= 10000)) ||
@@ -51,7 +55,7 @@ while [ $# -gt 0 ]; do
       source+=("$option" "$value") ;;
     --password) source+=("$option" "$value") ;;
     --stats) engine+=("$option") ;;
-    --ocr-all) source+=("$option") ;;
+    --ocr-all) source+=("$option"); replaces=yes ;;
     -h | --help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;;
     -?*) echo "ocr: unknown option '$option'" >&2; usage ;;
     *) [ -z "$file" ] || wrong "it reads one file, not both '$file' and '$option'"; file=$option ;;
@@ -59,6 +63,19 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$file" ] || usage
+engine+=(--format "$format")
+if [ "$format" = pdf ]; then
+  engine+=(--original "$file")
+  [ "${replaces:-}" != yes ] || engine+=(--replace-text)
+  [ -n "$output" ] || [ ! -t 1 ] || wrong "a PDF can't be shown here, so add --output FILE"
+fi
+if [ -n "$output" ]; then
+  # The output may be to replace the file that is being read.
+  part="$output.$$.part"
+  : 2>/dev/null >"$part" || { echo "ocr: can't write $output" >&2; exit 1; }
+  trap 'rm -f "$part"' EXIT
+  exec >"$part"
+fi
 
 is_fresh() { # a release has no sources
   [ -x "$1" ] && { [ ! -d "$root/src" ] ||
@@ -94,7 +111,9 @@ statuses=(0 0)
 "${NETRA_PYTHON:-python3}" "$root/page-source/page_source.py" "${source[@]}" --jobs "$cores" \
   -- "$file" | engine || statuses=("${PIPESTATUS[@]}")
 # If the page source fails, the engine does too. The other way round, the page source ends with 141.
-case ${statuses[0]} in
-  0 | 1 | 141) exit "${statuses[1]}" ;;
-  *) exit "${statuses[0]}" ;;
-esac
+status=${statuses[0]}
+case $status in 0 | 1 | 141) status=${statuses[1]} ;; esac
+if [ -n "$output" ] && { [ "$status" = 0 ] || [ "$status" = 3 ]; }; then
+  mv -f "$part" "$output" || status=1
+fi
+exit "$status"

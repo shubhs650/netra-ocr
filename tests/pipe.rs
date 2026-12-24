@@ -6,7 +6,7 @@
 //!
 //!     pipe [FOLDER]     also writes one sample in each format into the folder
 
-use netra::output::Format;
+use netra::output::{Format, Output};
 use netra::page::{GreyPage, Kind, Line, PageText, Word};
 use netra::read::complete;
 use netra::serve::{Reader, Stop, Totals, serve};
@@ -185,6 +185,7 @@ impl Reader for Hasher {
                 text: word,
                 confidence: 0.5,
                 bounds,
+                direction: [1.0, 0.0],
                 block: y / 2,
                 kind: Kind::Body,
                 words,
@@ -237,7 +238,7 @@ fn run_with(
 ) -> (Result<Totals, Stop>, String) {
     let mut output = Vec::new();
     let mut input = input;
-    let result = serve(&mut input, &mut output, format, threads, reader);
+    let result = serve(&mut input, &mut output, &Output::Text(format), threads, reader);
     (result, String::from_utf8(output).unwrap_or_default())
 }
 
@@ -306,7 +307,7 @@ fn main() {
             let mut input = &good[..];
             let mut output = Limited { left, error };
             let reader = Hasher { is_lazy: false };
-            let result = serve(&mut input, &mut output, Format::Text, 3, &reader);
+            let result = serve(&mut input, &mut output, &Output::Text(Format::Text), 3, &reader);
             let is_right = match result {
                 Err(Stop::NobodyReads) => !is_reader,
                 Err(Stop::Broken(reason)) => {

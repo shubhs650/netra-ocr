@@ -1,6 +1,7 @@
 # What `ocr` writes
 
 `ocr FILE.pdf` writes to standard output, page by page, as soon as a page and all before it are done.
+With `--output FILE` it writes a file, which appears once it is complete and may be the PDF itself.
 Messages go to standard error. All text is UTF-8. `ocr --help` explains the options.
 
 | `--format` | Contents |
@@ -9,6 +10,7 @@ Messages go to standard error. All text is UTF-8. `ocr --help` explains the opti
 | `body` | The same without running heads, footers and page numbers. Words that a line's end splits are in one piece |
 | `json` | The place, confidence and kind of each line, and the place and confidence of each word |
 | `hocr` | The same as [hOCR](https://kba.github.io/hocr-spec/1.2/), which many tools for scanned books read |
+| `pdf` | The same PDF, in which you can search, and select and copy the text |
 
 Lines come in reading order. [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) says how that is found.
 
@@ -39,6 +41,19 @@ Lines come in reading order. [PIPELINE.md](https://github.com/shubhs650/netra-oc
 
 Pages are `ocr_page`, blocks `ocr_par`, and words `ocrx_word` with `x_wconf` from 0 to 100. Lines are
 `ocr_line`, `ocr_header`, `ocr_footer` or `ocr_pageno`. A page that failed has the reason in a comment.
+
+## Searchable PDF
+
+`ocr scan.pdf --format pdf --output searchable.pdf` adds the text of each page, invisible and in its
+place. The file itself stays as it is, byte by byte, and the text comes after its end, so nothing
+looks different and no image loses quality. A page of text adds about 5 KB.
+
+- A page with a sound text layer stays as it is, and so does one that has invisible text from
+  another program. With `--ocr-all`, Netra reads all pages and replaces that invisible text.
+- An encrypted PDF is refused, even if it opens without a password.
+- If the list of objects in a damaged PDF is wrong, the new file gets a right one.
+
+`src/pdf.rs` reads the PDF and `src/overlay.rs` writes the text. PDFium only draws the pages.
 
 ## Exit codes
 

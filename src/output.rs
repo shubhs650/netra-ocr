@@ -1,9 +1,71 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Writes what was read as plain text, JSON or hOCR.
+//! Writes what was read as plain text, JSON or hOCR, or into the PDF that it comes from.
 
 use crate::hyphens::body_lines;
+use crate::overlay::{Layer, Overlay, Update};
 use crate::page::{Bounds, Kind, Line, PageText};
+
+/// What becomes of the pages.
+pub enum Output {
+    Text(Format),
+    /// The PDF itself, with the text of its pages.
+    Pdf(Overlay),
+}
+
+/// What a worker makes of a page. It gets its place in the output once all pages before are there.
+pub enum Part {
+    Text(String),
+    /// `None` if the page stays as it is.
+    Layer(Option<Layer>),
+}
+
+/// What the end of the output has to know about what came before.
+pub struct Progress(Update);
+
+impl Output {
+    pub fn start(&self) -> (&[u8], Progress) {
+        match self {
+            Output::Text(format) => (format.start().as_bytes(), Progress(Update::default())),
+            Output::Pdf(overlay) => (overlay.original(), Progress(overlay.start())),
+        }
+    }
+
+    /// The page that is at place `turn` in the output. It fails if it can't be written.
+    pub fn page(&self, turn: usize, finished: &mut Finished) -> Part {
+        let overlay = match self {
+            Output::Text(format) => return Part::Text(format.page(turn, finished)),
+            Output::Pdf(overlay) => overlay,
+        };
+        // A page with a sound text layer is searchable.
+        let layer = match &finished.result {
+            Ok((text, Source::Image)) => overlay.layer(finished.page, text),
+            _ => Ok(None),
+        };
+        Part::Layer(layer.unwrap_or_else(|reason| {
+            finished.result = Err(String::from(reason));
+            None
+        }))
+    }
+
+    /// Writes the next page.
+    pub fn add(&self, progress: &mut Progress, part: Part, out: &mut Vec<u8>) {
+        match (self, part) {
+            (_, Part::Text(text)) => out.extend_from_slice(text.as_bytes()),
+            (Output::Pdf(overlay), Part::Layer(Some(layer))) => {
+                overlay.add(&mut progress.0, &layer, out)
+            }
+            _ => {}
+        }
+    }
+
+    pub fn end(&self, progress: &mut Progress, out: &mut Vec<u8>) {
+        match self {
+            Output::Text(format) => out.extend_from_slice(format.end().as_bytes()),
+            Output::Pdf(overlay) => overlay.end(&mut progress.0, out),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format {
