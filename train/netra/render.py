@@ -300,7 +300,10 @@ class LineMaker:
     def make(self, level: float | None = None, jitter: float = 1.0):
         """One line as uint8 (255 is ink) and its text."""
         while True:
-            grey, box, text = self.raw(level)
+            try:
+                grey, box, text = self.raw(level)
+            except OSError:  # FreeType gives up on a few glyphs with a "raster overflow"
+                continue
             crop = self.crop(grey, box, jitter)
             # Some fonts are so narrow that there is less than a column for each letter.
             if crop.shape[1] // 4 >= fewest_columns(text) and crop.shape[1] <= 2048:

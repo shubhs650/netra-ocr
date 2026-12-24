@@ -8,7 +8,7 @@ use crate::language::{Classes, Language};
 use crate::tensor::{LANES, Plane, Tensor};
 use std::simd::cmp::SimdPartialEq;
 use std::simd::num::SimdFloat;
-use std::simd::{Select, StdFloat, f32x8, i32x8};
+use std::simd::{Select, StdFloat, f32x8, i32x8, simd_swizzle};
 
 /// The page's columns for each of the reader's.
 const COLUMN: f32 = 4.0;
@@ -43,6 +43,7 @@ pub struct Decoder {
     pub words: Vec<Span>,
     scores: Vec<f32>,
     tops: Vec<Top>,
+    peaks: Vec<Peak>,
     eights: Vec<f32x8>,
     is_inked: Vec<bool>,
     beam: Beam,
@@ -53,6 +54,17 @@ pub struct Decoder {
 pub struct Top {
     pub blank: f32,
     pub other: f32,
+}
+
+/// A step whose best class isn't the blank.
+#[derive(Clone, Copy)]
+struct Peak {
+    step: usize,
+    /// The first class with the best score. It is 0 if there is none yet.
+    class: usize,
+    best: f32,
+    /// The sum of exp(score - best), which is 1 over the best score's share.
+    sum: f32,
 }
 
 impl Top {
@@ -88,6 +100,7 @@ impl Decoder {
             + self.words.capacity() * size_of::<Span>()
             + self.scores.capacity() * size_of::<f32>()
             + self.tops.capacity() * size_of::<Top>()
+            + self.peaks.capacity() * size_of::<Peak>()
             + self.eights.capacity() * size_of::<f32x8>()
             + self.is_inked.capacity()
             + self.beam.bytes()
@@ -104,21 +117,18 @@ impl Decoder {
             return;
         }
         self.find_tops(scores, classes, steps);
+        self.find_peaks(scores, classes, steps);
         let step = COLUMN / steps as f32;
-        let mut last = 0;
-        for t in 0..self.tops.len() {
-            if self.tops[t].blank >= self.tops[t].other {
-                last = 0;
-                continue;
-            }
-            let scores = step_scores(scores, t, classes, &mut self.scores);
-            let (class, best) = largest(scores);
-            let is_repeat = class == last;
-            last = class;
+        // The last peak's step and class.
+        let mut last = (0, 0);
+        for &Peak { step: t, class, sum, .. } in &self.peaks {
+            let is_repeat = (t, class) == (last.0 + 1, last.1);
+            last = (t, class);
+            // This is a NaN, which reads as a blank.
             if class == 0 {
                 continue;
             }
-            let confidence = 1.0 / sum_of_exps(scores, best);
+            let confidence = 1.0 / sum;
             let start = t as f32 * step;
             match self.chars.last_mut() {
                 Some(char) if is_repeat => {
@@ -153,26 +163,80 @@ impl Decoder {
         // Block by block, since that is how the scores lie in memory.
         self.eights.clear();
         self.eights.resize(scores.w, f32x8::splat(f32::NEG_INFINITY));
-        for block in 0..scores.nb {
-            let from = scores.run(0, block);
-            // The blank, and lanes after the last class, don't count.
+        // The blank, and lanes after the last class, don't count.
+        let mixed = [0, classes / LANES];
+        for block in mixed {
+            let least = f32x8::splat(f32::NEG_INFINITY);
             let counts: [i32; LANES] =
                 std::array::from_fn(|lane| (1..classes).contains(&(block * LANES + lane)) as i32);
-            if counts == [1; LANES] {
-                for (best, &from) in self.eights.iter_mut().zip(from) {
-                    *best = best.simd_max(from);
-                }
-                continue;
-            }
             let counts = i32x8::from_array(counts).simd_eq(i32x8::splat(1));
-            let least = f32x8::splat(f32::NEG_INFINITY);
-            for (best, &from) in self.eights.iter_mut().zip(from) {
-                *best = best.simd_max(counts.select(from, least));
+            if block < scores.nb {
+                for (best, &from) in self.eights.iter_mut().zip(scores.run(0, block)) {
+                    *best = best.simd_max(counts.select(from, least));
+                }
             }
         }
-        for (eight, blank) in self.eights.iter().zip(scores.run(0, 0)) {
-            let other = eight.as_array().iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b));
-            self.tops.push(Top { blank: blank.as_array()[0], other });
+        let run = |block: usize| scores.run(0, block);
+        let mut block = 1;
+        while block + 4 <= mixed[1] {
+            let runs = run(block).iter().zip(run(block + 1));
+            let others = run(block + 2).iter().zip(run(block + 3));
+            for (best, ((&a, &b), (&c, &d))) in self.eights.iter_mut().zip(runs.zip(others)) {
+                *best = best.simd_max(a).simd_max(b).simd_max(c).simd_max(d);
+            }
+            block += 4;
+        }
+        for block in block..mixed[1] {
+            for (best, &from) in self.eights.iter_mut().zip(run(block)) {
+                *best = best.simd_max(from);
+            }
+        }
+        for (eight, blank) in self.eights.iter().zip(run(0)) {
+            let fours = eight.simd_max(simd_swizzle!(*eight, [4, 5, 6, 7, 0, 1, 2, 3]));
+            let twos = fours.simd_max(simd_swizzle!(fours, [2, 3, 0, 1, 6, 7, 4, 5]));
+            let two = twos.to_array();
+            self.tops.push(Top { blank: blank.as_array()[0], other: two[0].max(two[1]) });
+        }
+    }
+
+    /// The best class of each step where that isn't the blank.
+    fn find_peaks(&mut self, scores: &Tensor, classes: usize, steps: usize) {
+        self.peaks.clear();
+        for (t, top) in self.tops.iter().enumerate() {
+            if top.blank >= top.other {
+                continue;
+            }
+            let mut peak = Peak { step: t, class: 0, best: top.other, sum: 0.0 };
+            if steps > 1 {
+                let scores = step_scores(scores, t, classes, &mut self.scores);
+                let (class, best) = largest(scores);
+                (peak.class, peak.sum) = (class, sum_of_exps(scores, best));
+            }
+            self.peaks.push(peak);
+        }
+        if steps > 1 {
+            return;
+        }
+        // Block by block again. The sums add up in the same order as in `sum_of_exps`.
+        self.eights.clear();
+        self.eights.resize(self.peaks.len(), f32x8::splat(0.0));
+        let whole = classes / LANES;
+        for block in 0..whole {
+            add_block(scores.run(0, block), block, &mut self.peaks, &mut self.eights);
+        }
+        // Lanes after the last class don't count.
+        let count = classes % LANES;
+        for (peak, sum) in self.peaks.iter_mut().zip(&mut self.eights) {
+            let mut last = [f32::NEG_INFINITY; LANES];
+            if count > 0 {
+                last[..count].copy_from_slice(&scores.run(0, whole)[peak.step].as_array()[..count]);
+            }
+            let mut one = [Peak { step: 0, ..*peak }];
+            add_block(&[f32x8::from_array(last)], whole, &mut one, std::array::from_mut(sum));
+            peak.class = one[0].class;
+        }
+        for (peak, sum) in self.peaks.iter_mut().zip(&self.eights) {
+            peak.sum = sum.reduce_sum();
         }
     }
 
@@ -199,10 +263,15 @@ impl Decoder {
         let step = COLUMN / (scores.c / count) as f32;
         for (i, char) in self.chars.iter_mut().enumerate() {
             let (t, class) = (self.beam.steps[i], self.beam.text[i] as usize);
-            let scores = step_scores(scores, t, count, &mut self.scores);
             let best = self.tops[t].best();
+            let scores = step_scores(scores, t, count, &mut self.scores);
             let share = exp(f32x8::splat(scores[class] - best)).to_array()[0];
-            char.confidence = share / sum_of_exps(scores, best);
+            // The sum is there already if the blank isn't the best.
+            let sum = match self.peaks.binary_search_by_key(&t, |peak| peak.step) {
+                Ok(i) => self.peaks[i].sum,
+                Err(_) => sum_of_exps(scores, best),
+            };
+            char.confidence = share / sum;
             (char.x0, char.x1) = (t as f32 * step, (t + 1) as f32 * step);
         }
     }
@@ -254,6 +323,20 @@ impl Decoder {
     }
 }
 
+/// Adds one block of classes to the sum of each peak, and looks there for its best class.
+fn add_block(scores: &[f32x8], block: usize, peaks: &mut [Peak], sums: &mut [f32x8]) {
+    for (peak, sum) in peaks.iter_mut().zip(sums) {
+        let best = f32x8::splat(peak.best);
+        let eight = scores[peak.step];
+        *sum += exp(eight - best);
+        if let Some(lane) = eight.simd_eq(best).first_set()
+            && peak.class == 0
+        {
+            peak.class = block * LANES + lane;
+        }
+    }
+}
+
 /// The first of the largest scores, and its value.
 fn largest(scores: &[f32]) -> (usize, f32) {
     let mut best = f32x8::splat(f32::NEG_INFINITY);
@@ -301,6 +384,8 @@ fn exp(x: f32x8) -> f32x8 {
     for part in [1.0 / 7.0, 1.0 / 6.0, 1.0 / 5.0, 1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 1.0] {
         sum = f32x8::splat(1.0) + y * f32x8::splat(part) * sum;
     }
-    let power = (whole.cast::<i32>() + i32x8::splat(127)) << i32x8::splat(23);
-    sum * f32x8::from_array(power.to_array().map(|bits| f32::from_bits(bits as u32)))
+    // A float from 2^23 to 2^24 has its whole number in its lowest bits. This one's go where a
+    // float has its exponent.
+    let power = (whole + f32x8::splat(8_388_608.0 + 127.0)).to_array().map(|x| x.to_bits() << 23);
+    sum * f32x8::from_array(power.map(f32::from_bits))
 }

@@ -8,11 +8,12 @@ use crate::cut::{Cutter, LINE_HEIGHT, Place, finder_scale};
 use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
 use crate::net::{Net, Workspace};
-use crate::order::{Box, order};
+use crate::order::{Box, Extent, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
 use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
 use crate::tensor::Plane;
 use crate::weights::{Error, File};
+use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock, RwLockWriteGuard};
 use std::time::Instant;
@@ -357,11 +358,25 @@ fn read_whole(
 
     let kept: Vec<usize> = (0..fits.len()).filter(|&i| readings[i].is_text()).collect();
     let boxes: Vec<Box> = kept.iter().map(|&i| upright_box(&fits[i], is_flipped)).collect();
+    let extents: Vec<Vec<Extent>> =
+        kept.iter().zip(&boxes).map(|(&i, b)| extents(&readings[i].words, b, &places[i])).collect();
+    let pieces = split_lines(&boxes, &extents);
+    let mut parts = Vec::new();
+    for piece in &pieces {
+        let words = &extents[piece.line][piece.from..piece.to];
+        let is_whole = words.len() == extents[piece.line].len();
+        parts.push(if is_whole {
+            boxes[piece.line]
+        } else {
+            let span = (words[0].0, words[words.len() - 1].1);
+            part_of_box(&fits[kept[piece.line]], is_flipped, span)
+        });
+    }
     let limits = [text.width as i32, text.height as i32];
-    for (number, block) in order(&boxes).iter().enumerate() {
+    for (number, block) in order(&parts).iter().enumerate() {
         for &k in block.iter().flatten() {
-            let i = kept[k];
-            text.lines.push(line(&readings[i], &places[i], number, times, limits));
+            let (i, words) = (kept[pieces[k].line], pieces[k].from..pieces[k].to);
+            text.lines.push(line(&readings[i], words, &places[i], number, times, limits));
         }
     }
     watch.lap(&mut work.nanos, 8);
@@ -479,10 +494,37 @@ fn upright_box(fit: &Fit, is_flipped: bool) -> Box {
     }
 }
 
-fn line(reading: &Reading, place: &Place, block: usize, times: usize, limits: [i32; 2]) -> Line {
+/// The part of the line's box from one place in it to another.
+fn part_of_box(fit: &Fit, is_flipped: bool, (x0, x1): Extent) -> Box {
+    if is_flipped {
+        Box { x0, x1, y: -fit.at((-x1 + -x0) / 2.0), height: fit.height }
+    } else {
+        Box { x0, x1, y: fit.at((x0 + x1) / 2.0), height: fit.height }
+    }
+}
+
+/// Where the words start and end in the line's box.
+fn extents(words: &[Span], line: &Box, place: &Place) -> Vec<Extent> {
+    let step = place.height * crate::cut::LINE_ROOM / LINE_HEIGHT as f64;
+    let middle = place.length / step / 2.0 + crate::cut::END_ROOM as f64;
+    let step = step * (line.x1 - line.x0) / place.length;
+    let x = (line.x0 + line.x1) / 2.0;
+    let at = |column: f32| x + (column as f64 - middle) * step;
+    words.iter().map(|word| (at(word.x0), at(word.x1))).collect()
+}
+
+/// Some of the words that a line has.
+fn line(
+    reading: &Reading,
+    words: Range<usize>,
+    place: &Place,
+    block: usize,
+    times: usize,
+    limits: [i32; 2],
+) -> Line {
     let mut line = Line { block, ..Line::default() };
     let mut sum = 0.0;
-    for span in &reading.words {
+    for span in &reading.words[words] {
         let text: String = reading.chars[span.from..span.to].iter().map(|char| char.char).collect();
         let bounds = bounds(place, span, times, limits);
         if line.words.is_empty() {
