@@ -1,6 +1,6 @@
 # Models
 
-What the two models are, what they learn from, and how well they do.
+What the three networks are, what they learn from, and how well they do.
 [PIPELINE.md](PIPELINE.md) says what goes in and comes out of each, and
 [DATA_LICENSES.md](../DATA_LICENSES.md) lists every font and text.
 
@@ -12,7 +12,7 @@ pip install -r train/requirements.txt
 train/run_all.sh full      # with a GPU; or `small` for 4 CPU cores and a night
 ```
 
-The one command downloads the fonts and texts, makes the data, trains both models, measures them,
+The one command downloads the fonts and texts, makes the data, trains all three, measures them,
 and puts them into `models/`. After a stop, the same command goes on where it was. Everything else
 that it makes is in `../netra-data`, or where `NETRA_DATA` points.
 
@@ -28,7 +28,7 @@ that it makes is in `../netra-data`, or where `NETRA_DATA` points.
 
 ## Made data
 
-Both models start from pages and lines that `train/netra` prints:
+All of them start from pages and lines that `train/netra` prints:
 
 - **Text** (`textgen.py`): 62% comes from books, regulations and science abstracts. The rest is made
   up: quantities, tolerances, tag numbers, part lists, dates, references, formulas, and characters
@@ -86,28 +86,40 @@ percent of the characters, with one form for all quotes, dashes and raised digit
 its English model gets the same pixels and the same scoring, at 200 and at 300 dpi, and its better
 result counts. The commands are at the top of `train/evaluate.py`.
 
-| Unseen fonts and texts | Reader alone | With the language model | Tesseract |
+| Unseen fonts and texts | Reader alone | With all steps | Tesseract |
 | --- | --- | --- | --- |
-| 2,000 clean lines, 8 to 12 points at 200 dpi | 1.55 | **1.29** | 4.37 |
-| 2,000 damaged lines | 4.65 | **3.98** | 9.41 |
-| 2,000 clean lines, 5.5 to 7.5 points | 1.89 | **1.50** | 5.11 |
-| 2,000 clean lines in display fonts | 4.15 | **2.95** | 6.42 |
-| 40 clean pages | | **1.43** | 1.90 |
-| 40 damaged pages | | **3.04** | 7.78 |
+| 2,000 clean lines, 8 to 12 points at 200 dpi | 1.55 | **1.09** | 4.37 |
+| 2,000 damaged lines | 4.65 | **3.55** | 9.41 |
+| 2,000 clean lines, 5.5 to 7.5 points | 1.89 | **1.29** | 5.11 |
+| 2,000 clean lines in display fonts | 4.15 | **2.53** | 6.42 |
+| 40 clean pages | | 1.37 | **1.25** |
+| 40 damaged pages | | **4.38** | 9.17 |
 
-The gate for clean print is under 1%, and 1.29% misses it. Of its 83 font families, half have less
-than 0.55% errors. One, the decorative Sankofa Display, holds 24% of all errors, and three more with
-odd letter shapes (Yuji Mai, Yuji Boku, Wire One) another 23%.
+The gate for clean print is under 1%, and 1.09% misses it. Of its 83 font families, half have less
+than 0.45% errors. One, the decorative Sankofa Display, holds 29% of all errors, and three more with
+odd letter shapes (Yuji Mai, Yuji Boku, Wire One) another 27%. Most of the rest are in strings of
+random characters, where a language model can't help.
+
+On the clean pages Tesseract is a little better, because of one page in an odd outline font with a gap
+in every letter. It holds nearly all of our errors, at 26%, where Tesseract has 15%. On the other 39
+pages we have 0.30% and Tesseract 0.65%. One of the damaged pages is so thin that neither can read
+it. On the other 39, we have 1.13% and Tesseract 6.27%.
+
+"All steps" are the careful reader and the language model. Without the careful reader, the four sets
+of lines have 1.29, 3.98, 1.50 and 2.95% errors.
 
 | Real print that training never sees | First weights | These |
 | --- | --- | --- |
-| 95 pages of old English books (`train/read_scans.py --page 1`) | 0.38 | **0.23** |
-| 125 pages of modern PDFs (`train/read_pdfs.py --first 2`) | 0.76 | **0.61** |
-| 4,000 lines of the test PDFs of 2026, reader alone | 2.60 | **1.60** |
-| 4,000 lines of old English books, reader alone | 0.65 | **0.27** |
-| 1,381 lines of old books in five other languages, reader alone | 2.70 | **1.28** |
+| 94 pages of old English books (`train/read_scans.py --page 1`) | 0.38 | **0.20** |
+| 125 pages of modern PDFs (`train/read_pdfs.py --first 2`) | 0.76 | **0.56** |
 
-8 bits cost nothing on the clean lines and 0.05 points on the damaged ones, where 0.1 is allowed.
+| 1,400 to 2,000 real lines of tests, each reader alone | Reader | Careful reader |
+| --- | --- | --- |
+| Test PDFs of 2026 | 1.55 | 1.39 |
+| Old English books | 0.27 | 0.24 |
+| Old books in five other languages | 1.27 | 1.09 |
+
+8 bits cost 0.01 points on the clean lines and 0.05 on the damaged ones, where 0.1 is allowed.
 
 **The finder** covers the middle half of each line. On real modern pages, what it finds and the truth
 share 89.7% of the area that either has, where the first weights had 87.7%, and on made pages 87.9%
@@ -116,3 +128,8 @@ and 86.2%. It finds 97% of the lines of modern pages. Most of the rest are piece
 **The reader** is the design `tall` of `train/netra/models.py`, which keeps the height of the letters for
 longer than `base`. Both cost the same. More steps no longer help it: from step 28,000 to 34,000 its
 errors on made and real lines stayed the same. So fewer errors need a larger reader, or other data.
+
+**The careful reader** is the design `large`, with twice the reader's multiply-adds. It learned from
+the same lines for 30,000 steps, and its errors stayed the same from step 26,000. It reads only lines
+with a character below 0.9 in confidence: 31% of the clean made lines and 9% of those from old books.
+The two readers make different mistakes, so choosing between their texts beats either one.

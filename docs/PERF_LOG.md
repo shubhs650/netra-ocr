@@ -763,3 +763,24 @@ pages got worse than better, also if only columns of running text could do so.
 
 Ordering takes 0.40 ms a page, where it took 0.38. The errors in the characters stay the same: 0.610%
 (before 0.611%) on 125 modern pages, and 0.228% on 95 pages of old books.
+
+## 2026-12-24: the final readers (machine A)
+
+Not faster, but more accurate: the first reader is now the `tall` design, and lines with a doubtful
+character are read again by the larger `careful.ntr`. `build/netra-proved` and `-wide` with
+`--cores N --stats` and all pages drawn as images at 200 dpi, best of 5, in pages/s:
+
+| Pages | CPU, cores | First weights | New finder and reader | With the careful reader |
+| --- | --- | --- | --- | --- |
+| "Attention Is All You Need", 15 pages | AVX2, 1 | 13.2 | 12.8 | 10.6 |
+| | AVX2, 4 | 47.3 | 45.6 | 38.5 |
+| | AVX-512 VNNI, 1 | 19.4 | 18.7 | 15.7 |
+| | AVX-512 VNNI, 4 | 66.2 | 64.5 | 54.1 |
+| A PLOS article (`pone.0165630`), 33 pages | AVX2, 1 | 10.1 | 9.9 | 7.5 |
+| | AVX2, 4 | 38.8 | 37.9 | 29.2 |
+| | AVX-512 VNNI, 1 | 15.3 | 14.7 | 11.4 |
+| | AVX-512 VNNI, 4 | 58.2 | 54.4 | 42.5 |
+
+So the careful reader costs 15 to 25% of the speed. For that, the four sets of made lines have 11 to
+16% fewer errors, and real pages 8 to 13% fewer. Reading every line twice would gain only another
+2%.

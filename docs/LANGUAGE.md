@@ -30,7 +30,7 @@ largest sum of:
 
 - the score of the best path that gives the text, in the first reader's scores,
 - the same in the careful reader's scores,
-- 819 for each character, minus 38 times the language model's cost of the text.
+- 1638 for each character, minus 32 times the language model's cost of the text.
 
 If two texts have the same sum, the careful reader's text wins, and then the one without the
 language model. Mixing both readers' scores step by step is worse than either reader, because the two

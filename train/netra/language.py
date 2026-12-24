@@ -176,8 +176,8 @@ def find_steps(scores: np.ndarray, text: Text) -> list[int]:
 # ---------------------------------------------------------------------------------------------
 # Choosing between texts that two readers and the language model gave
 
-CHOICE_WEIGHT = 38  # for each sixteenth of the language model's cost
-CHOICE_BONUS = 819  # for each character, since each one also costs something
+CHOICE_WEIGHT = 32  # for each sixteenth of the language model's cost
+CHOICE_BONUS = 1638  # for each character, since each one also costs something
 
 
 def likelihood(scores: np.ndarray, text: list[int]) -> int:
