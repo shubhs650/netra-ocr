@@ -81,16 +81,17 @@ half of them with scan damage.
 | Whole paragraphs, likewise | 73%, 75% | 84%, 88% |
 | Whole list items, likewise | 62%, 87% | 76%, 80% |
 | Tables | 67 | 164 |
-| Pairs of cells beside or below each other | F 0.943 | F 0.977 |
-| Tables without any mistake in their rows, columns and wide cells | 49% | 85% |
+| Pairs of cells beside or below each other | F 0.946 | F 0.983 |
+| Tables without any mistake in their rows, columns and wide cells | 55% | 88% |
 
 In tagged PDFs from governments and arXiv, 68 to 78% of the lines have the kind that the tags say, but
 these tags are often wrong.
 
 ## Known limits
 
-- In tables without lines, a cell over several rows comes out as several cells. Half of the tables in papers
-  have a mistake somewhere in their rows, columns or wide cells.
+- In tables without lines, a cell over several rows comes out as several cells. Of the tables in papers,
+  45% have a mistake somewhere in their rows, columns or wide cells. The most common one is that two
+  rows of numbers become one where the text beside them has two lines.
 - Lines with only a number, a letter or a short word have more errors than whole lines: about 6% of
   their characters on our test PDFs, for each reader alone.
 - The long s (ſ) of print before 1800 isn't among the characters that the readers know.
