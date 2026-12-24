@@ -148,9 +148,11 @@ lines of small print set close together would run into each other.
    every line with the larger model.
 3. If a character's confidence is below 0.7 for a reader, its scores are read again with the help of
    the [language model](LANGUAGE.md).
-4. After two readers there are up to four texts for the line, and [both readers and the language
-   model choose](LANGUAGE.md#choosing-between-two-readers-texts) together.
-5. A line whose mean confidence was below 0.6 before the language model's help is left out. Most of these are
+4. If the two disagree, and the careful reader's mean confidence is below 0.95, it reads the line a
+   third time, stretched by an eighth (`widen`). It is as good at that, but makes other mistakes.
+5. Then there are up to six texts for the line, and [all readings and the language model
+   choose](LANGUAGE.md#choosing-between-several-readings) together.
+6. A line whose mean confidence was below 0.6 before the language model's help is left out. Most of these are
    specks, pictures, or print that shines through from the other side.
 
 ## Reading order
