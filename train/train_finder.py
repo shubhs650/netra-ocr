@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Trains the line finder on the pages that make_pages.py made.
+
+    python train/train_finder.py --run NAME --steps 8000
+
+A run that was stopped goes on from its last checkpoint with the same command. It uses a GPU if
+there is one.
+"""
+
+import argparse
+import random
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.nn import functional as F
+
+sys.path.insert(0, str(Path(__file__).parent))
+from netra import models  # noqa: E402
+from netra.paths import DATA  # noqa: E402
+from netra.training import Training, ahead  # noqa: E402
+
+
+def load(path):
+    with np.load(path) as f:
+        return f["image"], f["core"], f["size"].astype(np.float32), f["counts"]
+
+
+def crops(folder: Path, seed: int, batch: int, height: int, width: int):
+    """Endless batches of random parts of pages. Each page gives a few of them."""
+    rng = random.Random(seed)
+    pool = []
+    while True:
+        paths = sorted(folder.glob("*.npz"))
+        rng.shuffle(paths)
+        for path in paths:
+            page = load(path)
+            h, w = page[0].shape
+            for _ in range(max(1, round(h * w / (height * width)))):
+                y = 16 * rng.randint(0, max(0, h - height) // 16)
+                x = 16 * rng.randint(0, max(0, w - width) // 16)
+                pool.append([cut(a, y, x, height, width) for a in page])
+            if len(pool) >= 12 * batch:
+                rng.shuffle(pool)
+                while len(pool) > 6 * batch:
+                    some, pool = pool[:batch], pool[batch:]
+                    yield tuple(torch.from_numpy(np.stack(a)) for a in zip(*some))
+
+
+def cut(a, y, x, height, width):
+    s = 1 if a.dtype == np.uint8 and a.ndim == 2 and a.shape[0] > 700 else 4
+    y, x, height, width = y // s, x // s, height // s, width // s
+    out = np.zeros((*a.shape[:-2], height, width), a.dtype)
+    part = a[..., y : y + height, x : x + width]
+    out[..., : part.shape[-2], : part.shape[-1]] = part
+    return np.ascontiguousarray(out)
+
+
+def losses(maps, core, size, counts):
+    """The score's loss, the overlap's, and the height's."""
+    truth = core.float() / 255
+    counts = counts.float()[:, None]
+    # Bare cells close to text keep lines apart, so they weigh more than those of empty paper.
+    near = F.max_pool2d(truth.amax(1, keepdim=True), (5, 5), 1, 2)
+    weight = counts * (0.25 + 1.5 * near)
+    score = F.binary_cross_entropy_with_logits(maps[:, :2], truth, reduction="none")
+    score = (score * weight).sum() / weight.sum() / 2
+    p = maps[:, :2].sigmoid() * counts
+    overlap = 1 - 2 * (p * truth * counts).sum() / ((p * p).sum() + (truth * truth * counts).sum() + 1)
+    inside = (truth.amax(1) > 0.5).float() * counts[:, 0]
+    off = (maps[:, 2] - size).abs()
+    height = (off * inside).sum() / (inside.sum() + 1)
+    return score, overlap, height
+
+
+class FinderTraining(Training):
+    def batches(self):
+        a = self.a
+        return ahead(crops(DATA / "pages" / a.data, self.step + 1, a.batch, a.height, a.width))
+
+    def loss(self, batch):
+        image, core, size, counts = (t.to(self.device, non_blocking=True) for t in batch)
+        x = image[:, None].float().div_(255)
+        if random.random() < 0.3:  # faint and strong print
+            x = x ** float(np.exp(random.uniform(-0.4, 0.4)))
+        with self.precision():
+            maps = self.net(x.contiguous(memory_format=torch.channels_last))
+        score, overlap, height = losses(maps.float(), core, size, counts)
+        return score + 0.5 * overlap + 0.5 * height, len(image)
+
+    @torch.no_grad()
+    def check(self):
+        """On whole pages with unseen fonts: how well the core's cells and the heights fit."""
+        both = either = inside = off = 0.0
+        for path in sorted((DATA / "pages" / self.a.check).glob("*.npz"))[: self.a.check_pages]:
+            image, core, size, counts = load(path)
+            x = torch.from_numpy(image)[None, None].to(self.device).float() / 255
+            maps = self.net(x)[0].float().cpu().numpy()
+            truth, found = core > 127, maps[:2] > 0
+            truth, found = truth & (counts > 0), found & (counts > 0)
+            both, either = both + (truth & found).sum(), either + (truth | found).sum()
+            cells = truth.any(0)
+            inside, off = inside + cells.sum(), off + np.abs(maps[2] - size)[cells].sum()
+        return {"core_iou": 100 * both / either, "height_off_percent": 100 * (2 ** (off / inside) - 1)}
+
+    texts = {"model": "finder"}
+
+
+def main():
+    p = Training.arguments(models.FINDERS)
+    p.add_argument("--batch", type=int, default=6)
+    p.add_argument("--height", type=int, default=640)
+    p.add_argument("--width", type=int, default=512)
+    p.add_argument("--check", default="val")
+    p.add_argument("--check-pages", type=int, default=60)
+    p.set_defaults(data="train", steps=8000, rate=4e-3, every=1000)
+    a = p.parse_args()
+    FinderTraining(a, models.FINDERS[a.arch]()).run()
+
+
+if __name__ == "__main__":
+    main()

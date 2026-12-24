@@ -1,4 +1,8 @@
 # Install with: pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
+#               (or, for a GPU: pip install torch==2.16.0)
 # and then:     pip install -r train/requirements.txt
 numpy
 pillow
+opencv-python-headless
+numba
+fonttools
