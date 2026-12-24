@@ -29,6 +29,7 @@ SHARDS = 8  # that lines are taken from at once
 # Both readers put a character into one column, but not into the same one. With the image moved by so
 # many pixels for the careful reader, 92% of the characters are in the same column of both.
 TEACHER_MOVES = 3
+SOFTER = 2.0
 
 
 def steps_of(scores: torch.Tensor, classes: int) -> torch.Tensor:
@@ -36,6 +37,19 @@ def steps_of(scores: torch.Tensor, classes: int) -> torch.Tensor:
     n, c, _, w = scores.shape
     k = c // classes
     return scores.reshape(n, k, classes, w).permute(0, 3, 1, 2).reshape(n, w * k, classes)
+
+
+def same_letters(logs, told):
+    """How far the reader is from the teacher at each character, wherever both have it: the teacher's
+    column and the reader's may be one apart, and the blanks between don't count. Both are softened,
+    so that the teacher's second and third guess count more."""
+    with torch.no_grad():
+        column, line = (told[..., 0].exp() < 0.5).nonzero(as_tuple=True)
+        letter = told[column, line, 1:].argmax(-1) + 1
+        near = torch.stack([column - 1, column, column + 1]).clamp(0, len(logs) - 1)
+        mine = near.gather(0, logs[near, line, letter].argmax(0)[None])[0]
+        told = (told[column, line, 1:] / SOFTER).log_softmax(-1)
+    return SOFTER**2 * F.kl_div((logs[mine, line, 1:] / SOFTER).log_softmax(-1), told, reduction="sum", log_target=True)
 
 
 def prepare(net):
@@ -54,7 +68,7 @@ class ReaderTraining(Training):
         lines, a = DATA / "lines", self.a
         counts = {lines / a.data: SHARDS - a.real - a.modern, lines / "real": a.real, lines / "pdf": a.modern,
                   lines / "short": (a.short + 1) // 2, lines / "pdf-short": a.short // 2}
-        return ahead(iter(Lines(counts, self.step + 1, self.a.columns)))
+        return ahead(iter(Lines(counts, self.step + a.seed, self.a.columns)))
 
     def vary(self, x: torch.Tensor) -> torch.Tensor:
         """Small changes that cost little, as each line is seen more than once."""
@@ -78,7 +92,8 @@ class ReaderTraining(Training):
             with torch.no_grad(), self.precision():
                 told = self.teacher(moved.contiguous(memory_format=torch.channels_last))
             told = steps_of(told.float(), CLASSES).log_softmax(-1).transpose(0, 1)
-            loss = loss + self.a.teacher_share * F.kl_div(logs, told, reduction="sum", log_target=True)
+            far = same_letters(logs, told) if self.a.teacher_by == "letter" else F.kl_div(logs, told, reduction="sum", log_target=True)
+            loss = loss + self.a.teacher_share * far
         return loss / lengths.sum(), len(images)
 
     def check(self):
@@ -115,6 +130,7 @@ def main():
     p.add_argument("--modern", type=int, default=0, help="and how many are from modern PDFs")
     p.add_argument("--short", type=int, default=0, help="and how many more have only a number or a word on each line")
     p.add_argument("--teacher", help="weights of a better reader, to learn what it sees in each column")
+    p.add_argument("--teacher-by", default="letter", choices=["letter", "column"])
     p.add_argument("--teacher-share", type=float, default=0.5)
     p.add_argument("--check", nargs="*", default=["val-clean", "val-mixed"])
     p.add_argument("--check-lines", type=int, default=2000)
