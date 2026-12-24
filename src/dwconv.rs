@@ -97,6 +97,9 @@ impl Depthwise {
             (1, 5, 1) => block.run::<1, 5, 1, 12>(act, out),
             (1, 5, 2) => block.run::<1, 5, 2, 19>(act, out),
             (1, 7, 1) => block.run::<1, 7, 1, 14>(act, out),
+            (1, 11, 1) => block.run::<1, 11, 1, 18>(act, out),
+            // As three windows side by side, since a loop of 15 taps isn't unrolled.
+            (1, 15, 1) => block.run::<3, 5, 1, 12>(act, out),
             _ => block.one_by_one(act, out),
         }
     }
@@ -127,7 +130,7 @@ impl Block<'_> {
         }
     }
 
-    /// Makes 8 pixels at a time.
+    /// Makes 8 pixels at a time. `KW` is the window's width, or a part of it.
     #[inline(never)]
     fn eight<const KH: usize, const KW: usize, const STEP: usize, const REACH: usize>(
         &self,
@@ -137,8 +140,9 @@ impl Block<'_> {
         let n = out.len();
         let weights: &[[V; KW]; KH] = self.weights.as_chunks().0.try_into().unwrap();
         let mut rows: [&[V]; KH] = [&[]; KH];
-        for (to, row) in rows.iter_mut().zip(self.rows) {
-            *to = &row[self.start..];
+        for (i, row) in rows.iter_mut().enumerate() {
+            let tap = i * KW;
+            *row = &self.rows[tap / self.kw][self.start + tap % self.kw..];
         }
         let mut first = 0;
         while first < n {

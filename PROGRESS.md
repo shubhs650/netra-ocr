@@ -29,7 +29,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | --- | --- | --- |
 | M0 | From clone to a passing test with one command | Yes: `tools/test.sh` |
 | M0 | Reproduce 39 to 41 G multiply-adds/s for the f32 kernel on one core | 46.6 |
-| M1 | Every layer within 1e-4 of PyTorch | Yes: 25 fixtures, worst error 5.7e-7 |
+| M1 | Every layer within 1e-4 of PyTorch | Yes: 30 fixtures, worst error 5.7e-7 |
 | M1 | Both compilers agree | Yes: identical bits on all fixtures |
 | M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
 | M3 | Bit-stable output | Yes: 482 results are the same bits from Python and both compilers, and 400 odd pages give the same text from both compilers and in repeated runs |
@@ -63,7 +63,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - **Speed:** reading lines takes two thirds of a page's time with AVX2, almost all of it in the int8
   kernel. With AVX-512 VNNI it takes half, and there `quantize` and `store` in `src/quant.rs` cost
   almost half as much as the kernel. No faster way in plain Rattle turned up, so the next step is an
-  `asm fn` for each. Decoding takes 6 ms of the page's 50, and nobody has tuned it yet.
+  `asm fn` for each.
 
 ## Known problems
 

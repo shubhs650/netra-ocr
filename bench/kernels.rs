@@ -40,6 +40,8 @@ fn main() {
     measure("depthwise 3x3, 128 channels, 24x100", threads, || depthwise(3, 3, 128, 24, 100));
     measure("depthwise 5x5, 64 channels, 24x100", threads, || depthwise(5, 5, 64, 24, 100));
     measure("depthwise 1x7, 192 channels, 1x256", threads, || depthwise(1, 7, 192, 1, 256));
+    measure("depthwise 1x11, 256 channels, 1x140", threads, || depthwise(1, 11, 256, 1, 140));
+    measure("depthwise 1x15, 256 channels, 1x140", threads, || depthwise(1, 15, 256, 1, 140));
 }
 
 /// A kernel with its data, and the multiply-adds of one call.

@@ -140,6 +140,10 @@ Things in Rattle that differ from `rustc` and have cost us time:
   vector of floats are free as `from_array(x.to_array().map(|x| x.to_bits()))`.
 - A loop with constant bounds is unrolled up to some size. In `stem.rs`, 9 taps of 10 pixels are, and
   9 of 12 were not. So the kernels for the usual windows take the window as `const` parameters.
+  A window of 1x15 counts as three of 1x5 side by side, since a loop of 15 taps isn't unrolled.
+- A condition that is rarely true costs more in Rattle than with `rustc` if its code is long and
+  stands in the hot loop. Keep such loops short, and in functions of their own, like `add_block` in
+  `ctc.rs`.
 - 16 vector registers have to hold the sums, the weights, the input, and also the zero of a ReLU.
   With one too many, a sum goes through memory, which can cost a third of the speed. Count the uses
   of `rsp` in the output of `objdump`.
