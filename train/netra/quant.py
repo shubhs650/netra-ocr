@@ -11,7 +11,8 @@ of products are exact, and an output is `sum * scale + bias`. Everything between
 stays in floats, and so do depthwise layers and the first one, which cost little.
 """
 
-import numpy as np
+from contextlib import contextmanager
+
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -69,31 +70,38 @@ def candidates(net) -> list[int]:
     return found
 
 
-@torch.no_grad()
-def ranges(net, images, share: float = 1.0) -> dict[int, torch.Tensor]:
-    """For each of these layers and each of its input channels, the largest input over all images.
-    With a `share` below 1, that share of an image's pixels lies below what counts as its largest."""
+@contextmanager
+def watch(net, share: float = 1.0):
+    """Gives, once the network has run on some images, the largest input to each of these layers and
+    each of its channels. With a `share` below 1, that share of an image's pixels lies below what
+    counts as its largest."""
     limits = {}
 
-    def watch(i):
+    def hook_of(i):
         def hook(_, inputs):
-            x = inputs[0].transpose(0, 1).flatten(1)
-            most = x.amax(1) if share == 1.0 else torch.quantile(x, share, dim=1)
+            x = inputs[0].detach().transpose(0, 1).flatten(1)
+            most = x.topk(1 + int((1 - share) * x.shape[1]), dim=1).values[:, -1]
             limits[i] = torch.maximum(limits[i], most) if i in limits else most
 
         return hook
 
-    hooks = [net.convs[str(i)].register_forward_pre_hook(watch(i)) for i in candidates(net)]
-    for image in images:
-        net(torch.as_tensor(np.asarray(image))[None, None])
+    hooks = [net.convs[str(i)].register_forward_pre_hook(hook_of(i)) for i in candidates(net)]
+    yield limits
     for hook in hooks:
         hook.remove()
-    # A channel that was never seen to be active still needs a range.
-    return {i: x.clamp(min=float(x.max()) / 64 + 1e-6) for i, x in limits.items()}
+
+
+def ranges(net, images) -> dict[int, torch.Tensor]:
+    with watch(net) as limits, torch.no_grad():
+        for image in images:
+            net(torch.as_tensor(image)[None, None])
+    return limits
 
 
 def quantize(net, limits: dict[int, torch.Tensor]) -> None:
     """Replaces the layers that `limits` names. The network has to have its norms folded in, as
     `pipeline.load` gives it."""
     for i, x in limits.items():
+        # A channel that was never seen to be active still needs a range.
+        x = x.clamp(min=float(x.max()) / 64 + 1e-6)
         net.convs[str(i)] = QuantConv.from_floats(net.convs[str(i)], x)
