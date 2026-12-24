@@ -44,14 +44,15 @@ where it was.
 | --- | --- |
 | `--format body` | Plain text without running heads, footers and page numbers, and with words in one piece that a line's end splits |
 | `--format json` or `--format hocr` | Gives each word with its place and confidence |
-| `--output new.docx` | A Word document with headings, paragraphs, lists, tables and pictures. `new.html` gives the same as a web page, and `new.md` all but the pictures |
-| `--output new.xlsx` | An Excel file with all tables, each on a sheet of its own, and with numbers that Excel can add up |
-| `--output new.pdf` | Makes the PDF searchable: the same file with invisible text in its place |
+| `--format word --output new.docx` | A Word document with headings, paragraphs, lists, tables and pictures. `html` gives the same as a web page, and `markdown` all but the pictures |
+| `--format excel --output new.xlsx` | An Excel file with all tables, each on a sheet of its own, and with numbers that Excel can add up |
+| `--format pdf --output new.pdf` | Makes the PDF searchable: the same file with invisible text in its place |
 | `--report pages.csv` | Also writes a table with the quality of each page |
 | `--cores 4` | Uses this many cores. Without it, all of them |
 | `--pages 1-3,7` or `--pages 5-` | Reads only these pages |
 | `--ocr-all` | Reads the image of every page, even if the PDF has the page's text |
 
+Newer than v0.2 are Excel files, and that the output file's name alone tells the format.
 `./ocr --help` lists the rest, and [OUTPUT.md](docs/OUTPUT.md) describes the formats and exit codes.
 Without `--ocr-all`, a page whose own text is sound isn't read from its image.
 
