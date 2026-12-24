@@ -3,10 +3,12 @@
 //! Decodes the JPEG files in the fixtures. At their own size they have to look as libjpeg decodes
 //! them, and at others as a plain way to scale that. Then it damages them in many ways. The decoder
 //! may refuse those or make what it can of them, but may never panic, since that ends the engine.
+//! Images that the engine writes itself have to look the same when they are read again.
 //!
 //!     jpeg FOLDER
 
 use netra::jpeg::Decoder;
+use netra::jpeg_writer::{Picture, write};
 
 const NAMES: [&str; 10] = [
     "grey",
@@ -23,6 +25,9 @@ const NAMES: [&str; 10] = [
 /// The decoder rounds once, and libjpeg and the plain way round on the way too.
 const NEAR: i32 = 2;
 const DAMAGED: usize = 2000;
+/// At a quality, the mean square of the difference to the image that was written. libjpeg's files
+/// of six such images have up to 0.34 and 19.5.
+const WRITTEN: [(i32, f64); 2] = [(95, 0.6), (60, 20.0)];
 
 struct Random(u64);
 
@@ -91,10 +96,52 @@ fn main() {
     }
     println!("{} images look as they should at all sizes", NAMES.len());
     println!("{} damaged images, {} refused, {} decoded", refused + decoded, refused, decoded);
+    hash = check_written(&mut decoder, &mut random, hash);
     println!("hash {:08x}", hash);
     if refused == 0 || decoded == 0 {
         fail("the damage", "is not varied enough");
     }
+}
+
+/// Writes images of many sizes, with colors and without, and reads them again.
+fn check_written(decoder: &mut Decoder, random: &mut Random, mut hash: u32) -> u32 {
+    let mut out = Vec::new();
+    let sizes = [(1, 1), (8, 8), (9, 7), (16, 17), (33, 5), (100, 75), (200, 131)];
+    for (width, height) in sizes {
+        for (quality, most) in WRITTEN {
+            // Slopes in both directions, and a dark box with sharp edges.
+            let (a, b) = (random.below(200), random.below(200));
+            let pixel = |i: usize| {
+                let (x, y) = (i % width, i / width);
+                let is_dark = (20..60).contains(&x) && (30..50).contains(&y);
+                if is_dark { 10 } else { (30 + (x * a + y * b) / 200 % 200) as u8 }
+            };
+            let grey: Vec<u8> = (0..width * height).map(pixel).collect();
+            let size = width.div_ceil(2) * height.div_ceil(2);
+            let plane = |shift: usize| (0..size).map(|i| (i / 40 + shift) as u8).collect();
+            for colors in [None, Some([plane(60), plane(140)])] {
+                let picture = Picture { width, height, grey: grey.clone(), colors };
+                let Some(file) = write(&picture, quality) else {
+                    fail("an image", "isn't written")
+                };
+                if decoder.decode(&file, (width, height), &mut out).is_err() {
+                    fail("a written image", "is refused");
+                }
+                let square = |(&a, &b): (&u8, &u8)| (a as f64 - b as f64) * (a as f64 - b as f64);
+                let apart = out.iter().zip(&grey).map(square).sum::<f64>() / grey.len() as f64;
+                if apart > most {
+                    let size = format!("{} by {} at quality {}", width, height, quality);
+                    fail("a written image", &format!("of {} is {:.2} apart", size, apart));
+                }
+                hash = hash_of(&file, hash);
+            }
+        }
+    }
+    if write(&Picture { width: 9, height: 9, ..Picture::default() }, 85).is_some() {
+        fail("an image without pixels", "is written");
+    }
+    println!("{} written images look the same", 4 * sizes.len());
+    hash
 }
 
 fn damage(bytes: &mut Vec<u8>, round: usize, random: &mut Random) {

@@ -53,6 +53,16 @@ struct Header {
     stride: usize,
     dpi: usize,
     len: usize,
+    /// Whether the page in color comes after the payload.
+    has_colors: bool,
+}
+
+impl Header {
+    /// Bytes of the page in color, which is half as wide and high and has three for each pixel.
+    fn colors(&self) -> usize {
+        let size = 3 * self.width.div_ceil(2) * self.height.div_ceil(2);
+        if self.has_colors { size } else { 0 }
+    }
 }
 
 /// Reads one message. A grey page's pixels go into `page`, whose memory is reused.
@@ -101,6 +111,9 @@ pub fn receive(input: &mut impl Read, page: &mut GreyPage) -> Result<Received, &
         }
         _ => Message::End,
     };
+    if matches!(message, Message::Grey | Message::Jpeg | Message::Both(_)) {
+        read_payload(input, header.colors(), &mut page.colors)?;
+    }
     Ok(Received { turn: header.turn, page: header.page, dpi: header.dpi, message })
 }
 
@@ -108,7 +121,7 @@ fn parse(bytes: &[u8; HEADER]) -> Result<Header, &'static str> {
     if bytes[..4] != *b"NPG1" || bytes[4..6] != [1, 0] {
         return Err("the input isn't a stream of pages");
     }
-    if bytes[40..].iter().any(|&b| b != 0) {
+    if bytes[40] > 1 || bytes[41..].iter().any(|&b| b != 0) {
         return Err("a message has reserved fields set");
     }
     let kind = u16::from_le_bytes([bytes[6], bytes[7]]) as usize;
@@ -125,13 +138,20 @@ fn parse(bytes: &[u8; HEADER]) -> Result<Header, &'static str> {
         stride: word(bytes, 24) as usize,
         dpi: word(bytes, 28) as usize,
         len: len as usize,
+        has_colors: bytes[40] == 1,
     };
+    if header.has_colors && !matches!(header.kind, 1 | 5 | 7) {
+        return Err("a message without pixels has colors");
+    }
     if header.turn > MAX_PAGES || header.page > MAX_PAGES {
         return Err("a page number is too large");
     }
     let has_size = (1..=MAX_SIDE).contains(&header.width)
         && (1..=MAX_SIDE).contains(&header.height)
         && (1..=10_000).contains(&header.dpi);
+    if has_size && header.colors() > MAX_BYTES {
+        return Err("a message is too long");
+    }
     match header.kind {
         1 => {
             // With these limits, the product can't overflow.

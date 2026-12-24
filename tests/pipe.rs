@@ -50,6 +50,14 @@ fn message(kind: u16, fields: [usize; 6], payload: &[u8]) -> Vec<u8> {
     bytes
 }
 
+/// Adds the page in color to a message with pixels, at half the page's size.
+fn with_colors(mut message: Vec<u8>, width: usize, height: usize, random: &mut Random) -> Vec<u8> {
+    message[40] = 1;
+    let size = 3 * width.div_ceil(2) * height.div_ceil(2);
+    message.extend((0..size).map(|_| random.below(256) as u8));
+    message
+}
+
 /// A JPEG file with nothing but codes for "the same as before", so all of its page is grey.
 fn grey_jpeg(width: usize, height: usize) -> Vec<u8> {
     let mut file = vec![0xFF, 0xD8, 0xFF, 0xDB, 0, 67, 0];
@@ -84,7 +92,8 @@ fn stream(random: &mut Random, pages: usize) -> Vec<Vec<u8>> {
     let mut messages = Vec::new();
     for turn in 0..pages {
         let (page, width, height) = (turn * 2, 20 + random.below(90), 10 + random.below(70));
-        messages.push(match random.below(10) {
+        let kind = random.below(10);
+        let message = match kind {
             0 => message(3, [turn, page, 0, 0, 0, 0], "it's <broken> -- \"badly\"".as_bytes()),
             1 | 2 => message(2, [turn, page, width, height, 0, 200], &some_words()),
             4 => {
@@ -101,6 +110,12 @@ fn stream(random: &mut Random, pages: usize) -> Vec<Vec<u8>> {
                     (0..stride * height).map(|_| random.below(256) as u8).collect();
                 message(1, [turn, page, width, height, stride, 200], &pixels)
             }
+        };
+        let has_colors = kind > 2 && random.below(2) == 0;
+        messages.push(if has_colors {
+            with_colors(message, width, height, random)
+        } else {
+            message
         });
     }
     for i in 0..messages.len() {
@@ -164,7 +179,8 @@ impl Reader for Hasher {
         call: &impl Fn(&Arc<Rows>),
     ) -> Result<PageText, String> {
         *memory += 1;
-        let numbered = |y: usize| [&[y as u8], page.row(y)].concat();
+        let colors = |y: usize| if y == 0 { &page.colors[..] } else { &[] };
+        let numbered = |y: usize| [&[y as u8], page.row(y), colors(y)].concat();
         let share = Arc::new(Rows {
             rows: (0..page.height.min(4)).map(numbered).collect(),
             times: if page.width % 3 == 0 { 2000 } else { 1 },

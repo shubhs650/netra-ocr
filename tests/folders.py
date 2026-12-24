@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+COUNT = 200  # files of which a stop has to leave some, on a busy machine too
 sys.path.insert(0, str(Path(__file__).parent))
 from made_pdf import MadePdf  # noqa: E402
 
@@ -102,7 +103,7 @@ def main():
         # Ctrl-C leaves only whole files, twice or not, and the same command does the others.
         many, out = Path(folder) / "many", Path(folder) / "out"
         many.mkdir()
-        for i in range(60):
+        for i in range(COUNT):
             (many / f"{i}.pdf").write_bytes(pdf(f"File number {i}"))
         for count in (1, 2):
             before = len(times(out))
@@ -114,13 +115,13 @@ def main():
                 time.sleep(0.02)
             said = run.communicate()[1]
             first = times(out)
-            assert run.returncode == 130 and len(first) < 60, (run.returncode, len(first), said)
+            assert run.returncode == 130 and len(first) < COUNT, (run.returncode, len(first), said)
             assert "finishing" in said and "failed" not in said, said
             assert count == 2 or not list(out.rglob("*.part")), said
         ocr(many, "--output", out)
         assert not list(out.rglob("*.part"))
-        assert len(rows(out)) == 60 and first.items() <= times(out).items()
-        for i in range(60):
+        assert len(rows(out)) == COUNT and first.items() <= times(out).items()
+        for i in range(COUNT):
             assert (out / f"{i}.txt").read_text() == f"File number {i}\n\f"
     print("folders are read whole, and on from a stop")
 

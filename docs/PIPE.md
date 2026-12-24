@@ -16,7 +16,12 @@ little-endian. A message is a header of 64 bytes and then its payload.
 | 24 | u32 | Row length in bytes: the width and up to 4,096 more. 0 if there are no pixels. |
 | 28 | u32 | Dots per inch, 1 to 10,000. Less than asked for if a scan has less. |
 | 32 | u64 | Payload length in bytes, at most 128 MiB |
-| 40 | 24 bytes | Zeros |
+| 40 | u8 | 1 if the page in color comes after the payload, and else 0. Only for kinds 1, 5 and 7 |
+| 41 | 23 bytes | Zeros |
+
+The page in color is half as wide and half as high, rounded up, and has a byte each for blue, green and red
+of every pixel. `--with-colors` asks for it, for the pictures in Word and HTML files. The payload length
+doesn't count it.
 
 Messages may come in any order, since several processes render pages, but each turn comes once and
 the end comes last. The engine then knows that no page is missing. A stream that breaks a rule is

@@ -4,12 +4,14 @@
 //!
 //!     documents FOLDER     also puts the files there, for other programs to open
 
+use netra::cut::Frame;
 use netra::document::{Block, Cell, Document, Grid, Part, Role, blocks};
 use netra::hyphens::mark_joints;
+use netra::jpeg::Decoder;
 use netra::look::Style;
 use netra::margin::without_line_numbers;
 use netra::order::Box;
-use netra::page::{Kind, Line, PageText, Word};
+use netra::page::{GreyPage, Kind, Line, PageText, Word};
 use netra::{html, markdown, word};
 
 /// A line of a page at 200 dpi. Words in capitals after a "!" are bold, and those after "/" italic.
@@ -43,11 +45,29 @@ fn page(number: usize, parts: Vec<(Role, Vec<Line>, Option<Grid>)>) -> Vec<Block
     for (role, lines, grid) in parts {
         let first = page.lines.len();
         page.lines.extend(lines);
-        found.push(Part { role, lines: (first..page.lines.len()).collect(), grid });
+        let area = (role == Role::Picture).then_some([100.0, 720.0, 300.0, 820.0]);
+        found.push(Part { role, lines: (first..page.lines.len()).collect(), grid, area });
     }
     let boxes: Vec<Box> = page.lines.iter().map(|line| line.place).collect();
     mark_joints(&mut page.lines, &boxes, None);
-    blocks(number, &page, 200, &found)
+    page.view = Frame { ox: 0.0, oy: 0.0, ux: 1.0, uy: 0.0 };
+    blocks(number, &page, 200, &found, Some(&image()))
+}
+
+/// A page's image that gets lighter from left to right, with a red left half.
+fn image() -> GreyPage {
+    let (width, height) = (1654, 2339);
+    let (w, h) = (width / 2, (height + 1) / 2);
+    let color = |i: usize| if i % w < w / 2 { [40, 40, 220] } else { [128; 3] };
+    GreyPage {
+        width,
+        height,
+        stride: width,
+        dpi: 200,
+        pixels: (0..width * height).map(|i| (i % width / 8) as u8).collect(),
+        colors: (0..w * h).flat_map(color).collect(),
+        ..GreyPage::default()
+    }
 }
 
 fn cell(row: usize, column: usize, columns: usize, line: usize, words: (usize, usize)) -> Cell {
@@ -131,6 +151,7 @@ fn document() -> Document {
             (Role::Caption, vec![line("Figure 2. A valve", 100, 680, 28)], None),
             (Role::Text, vec![line("(as shown) new, holds.", 100, 690, 30)], None),
             (Role::Note, vec![line("# Not a heading", 100, 700, 24)], None),
+            (Role::Picture, vec![line("Inlet <A>", 120, 740, 24)], None),
         ],
     ));
     document.finish();
@@ -176,6 +197,8 @@ The valve, which is (as shown) new, holds.
 Figure 2. A valve
 
 \# Not a heading
+
+Inlet \<A>
 ";
 
 /// The page with a number before each of the lines. Every fourth number is a line of its own.
@@ -240,7 +263,19 @@ fn main() {
     assert!(page.contains("<h2 data-page=\"1\">1. Purpose &amp; Scope</h2>"), "a heading in HTML");
     assert!(page.matches("<ul>").count() == page.matches("</ul>").count(), "lists in HTML");
     assert!(page.matches("<li").count() == page.matches("</li>").count(), "items in HTML");
+    let start = "<img width=\"96\" alt=\"Inlet &lt;A&gt;\" src=\"data:image/jpeg;base64,/9j/";
+    assert!(page.contains(start), "a picture in HTML");
+    let picture = document.blocks.iter().find_map(|block| block.picture.as_ref());
+    let picture = &picture.expect("a picture").file;
+    let mut decoded = Vec::new();
+    Decoder::new().decode(picture, (200, 100), &mut decoded).expect("a JPEG file");
+    for (i, &value) in decoded.iter().enumerate() {
+        let x = 100 + i % 200;
+        assert!(value.abs_diff((x / 8) as u8) <= 4, "the picture is another part of the page");
+    }
     let file = word::write(&document).expect("a Word file");
+    let in_word = file.windows(picture.len()).any(|part| part == &picture[..]);
+    assert!(in_word, "the picture isn't in the Word file");
     if let Some(folder) = std::env::args().nth(1) {
         std::fs::write(format!("{}/sample.md", folder), &text).expect("the Markdown file");
         std::fs::write(format!("{}/sample.html", folder), &page).expect("the HTML file");

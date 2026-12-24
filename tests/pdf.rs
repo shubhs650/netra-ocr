@@ -138,7 +138,7 @@ fn add_text(bytes: &[u8], replaces: bool) -> Result<(Vec<u8>, usize), &'static s
         let height = if page == 0 { 556 } else { 834 };
         let result = Ok((text(556, height), Source::Image));
         let mut finished = Finished { page, dpi: 200, result };
-        let part = output.page(page, &mut finished);
+        let part = output.page(page, &mut finished, None);
         failed += finished.result.is_err() as usize;
         output.add(&mut progress, part, &mut out);
     }

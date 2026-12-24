@@ -452,7 +452,7 @@ fn put_codes(out: &mut BitWriter, lengths: &[u8], distances: &[u8], is_last: boo
 }
 
 /// How long the code of each symbol is, by Huffman's method, and at most `most`.
-fn code_lengths(counts: &[u32], most: usize) -> Vec<u8> {
+pub fn code_lengths(counts: &[u32], most: usize) -> Vec<u8> {
     let mut lengths = vec![0u8; counts.len()];
     let mut leaves: Vec<(u32, usize)> =
         counts.iter().enumerate().filter(|(_, count)| **count > 0).map(|(i, &c)| (c, i)).collect();

@@ -3,7 +3,9 @@
 //! A document as its parts: headings, paragraphs, lists, tables and so on, with the text of each.
 //! `markdown.rs`, `html.rs` and `word.rs` write it.
 
-use crate::page::{Kind, Line, PageText, Word};
+use crate::jpeg_writer;
+use crate::page::{GreyPage, Kind, Line, PageText, Word};
+use crate::pictures::cut;
 
 /// What a part of a page is.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -23,6 +25,8 @@ pub enum Role {
     Formula,
     /// Single words, as inside a figure.
     Loose,
+    /// A photo, a chart or a drawing. No trees say so, but `pictures.rs`.
+    Picture,
 }
 
 pub const ROLES: [Role; 9] = [
@@ -49,6 +53,7 @@ impl Role {
             Role::Contents => "contents",
             Role::Formula => "formula",
             Role::Loose => "loose",
+            Role::Picture => "picture",
         }
     }
 }
@@ -60,6 +65,8 @@ pub struct Part {
     pub lines: Vec<usize>,
     /// The cells of a table, if they were found.
     pub grid: Option<Grid>,
+    /// The left, top, right and bottom of a picture, in the units of `Line::place`.
+    pub area: Option<[f64; 4]>,
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -122,7 +129,17 @@ pub struct Block {
     /// All text but the marker.
     pub runs: Vec<Run>,
     pub table: Option<Table>,
+    pub picture: Option<Image>,
     look: Look,
+}
+
+/// A picture as a JPEG file.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Image {
+    pub file: Vec<u8>,
+    /// In points.
+    pub width: f32,
+    pub height: f32,
 }
 
 /// What a heading's level goes by.
@@ -168,8 +185,9 @@ impl Document {
     /// Adds what stands on the next page. A paragraph may go on from the page before, or after a
     /// table or a caption that stands in its middle.
     pub fn add(&mut self, blocks: Vec<Block>) {
-        let is_beside =
-            |role: Role| matches!(role, Role::Caption | Role::Note | Role::Table | Role::Loose);
+        let is_beside = |role: Role| {
+            matches!(role, Role::Caption | Role::Note | Role::Table | Role::Loose | Role::Picture)
+        };
         // The last block that is part of the running text.
         let mut last = self.blocks.iter().rposition(|block| !is_beside(block.role));
         for block in blocks {
@@ -239,13 +257,28 @@ fn push(runs: &mut Vec<Run>, run: Run) {
     }
 }
 
-/// The text of the parts of a page.
-pub fn blocks(number: usize, page: &PageText, dpi: usize, parts: &[Part]) -> Vec<Block> {
+/// The text of the parts of a page, and its pictures if its image is there.
+pub fn blocks(
+    number: usize,
+    page: &PageText,
+    dpi: usize,
+    parts: &[Part],
+    image: Option<&GreyPage>,
+) -> Vec<Block> {
     let usual = usual_weight(page.lines.iter());
     let points = 72.0 / dpi.max(1) as f32;
     // Boxes in pixels of the image, against those of the upright page.
     let mut blocks = Vec::new();
     for part in parts {
+        if let Some(area) = part.area {
+            let mut block =
+                Block { page: number, end: number, role: part.role, ..Block::default() };
+            let pieces = part.lines.iter().map(|&i| (i, 0, page.lines[i].words.len()));
+            block.runs = runs(page, pieces, 0, usual);
+            block.picture = image.and_then(|image| self::image(image, page, area, points));
+            blocks.push(block);
+            continue;
+        }
         let Some(&first) = part.lines.first() else { continue };
         let line = &page.lines[first];
         let mut block = Block { page: number, end: number, role: part.role, ..Block::default() };
@@ -283,6 +316,15 @@ pub fn blocks(number: usize, page: &PageText, dpi: usize, parts: &[Part]) -> Vec
     }
     set_depths(&mut blocks);
     blocks
+}
+
+/// How well a picture is kept, from 1 to 100.
+const QUALITY: i32 = 85;
+
+fn image(from: &GreyPage, page: &PageText, area: [f64; 4], points: f32) -> Option<Image> {
+    let picture = cut(from, page, area)?;
+    let (width, height) = (picture.width as f32 * points, picture.height as f32 * points);
+    Some(Image { file: jpeg_writer::write(&picture, QUALITY)?, width, height })
 }
 
 fn merge(runs: Vec<Run>, change: impl Fn(&mut Run)) -> Vec<Run> {

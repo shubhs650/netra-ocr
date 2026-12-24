@@ -278,7 +278,7 @@ fn split_title(page: &PageText, table: &mut Part) -> Option<Part> {
     let is_own = |line: &usize| own.contains(line);
     let (lines, rest) = table.lines.iter().partition(|line| is_own(line));
     table.lines = rest;
-    Some(Part { role: Role::Caption, lines, grid: None })
+    Some(Part { role: Role::Caption, lines, ..Part::default() })
 }
 
 /// The value in the middle if each counts several times: the lower one of two.
@@ -328,7 +328,7 @@ fn number_kind(word: &str) -> usize {
 }
 
 /// Whether a line starts like a caption.
-fn is_caption(word: &str) -> bool {
+pub fn is_caption(word: &str) -> bool {
     let lower = word.to_lowercase();
     let end = lower.find(|c: char| !c.is_ascii_lowercase()).unwrap_or(lower.len());
     CAPTIONS.contains(&&lower[..end])
