@@ -86,7 +86,8 @@ fn damaged_languages(folder: &str, random: &mut Random) {
         let mut state = language.start();
         for _ in 0..100 {
             let (symbol, _) = classes.symbols[1 + random.below(5)];
-            state = language.after(&state, symbol).1;
+            language.cost(&state, symbol);
+            state = language.after(&state, symbol);
         }
     }
     println!("{} damaged language models, {} of them loaded", COPIES, loaded);

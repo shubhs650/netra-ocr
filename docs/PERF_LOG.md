@@ -244,3 +244,25 @@ What didn't help:
   2^22, so it was left out.
 - AVX-512 for `f32`, tried with `rustc`: 97 ms a page against 137. An unproved Rattle build can't use
   it, so this isn't in the code.
+
+## 2026-12-24: decoding with the language model, and cutting out lines (machine A)
+
+Before is commit edee667. Both used the weights of commit b4ed9c4 on made pages of 200 dpi, on one
+thread. These are the best of 5 rounds of 6 runs each, with the two programs in turns. `read lines` is
+the same code in both, so its differences show what the other tenants of the machine cost.
+
+| Page | Lines | Cut | Read lines | Decode |
+| --- | --- | --- | --- | --- |
+| level | 140 | 6.5 → 4.7 ms | 124 → 132 ms | 9.3 → 7.2 ms |
+| 1.6° off level, light and noisy | 56 | 14.7 → 12.3 ms | 141 → 141 ms | 51.3 → 19.6 ms |
+| level, noisy | 168 | 6.5 → 5.0 ms | 83 → 81 ms | 20.9 → 12.3 ms |
+| 0.4° off level, noisy | 69 | 8.0 → 5.8 ms | 124 → 116 ms | 41.7 → 20.0 ms |
+
+- The reader is sure of the blank at about half of all steps. The first pass over the scores finds
+  those, a block at a time, and nothing else looks at them again.
+- A character's place used to come from a second search for the best path through the scores. Now it
+  is the character's best step between when its text and the next one first came up.
+- The language model isn't used on lines that will be left out anyway.
+- Eight pixels of a line come from 16 neighbors on each of three rows of the page, with byte shuffles
+  instead of 32 single loads. Rattle turns a cast from 32 to 8 bits into single moves, and one from 32
+  to 16 and then to 8 bits into packing, which took a quarter off the time for lines that aren't level.

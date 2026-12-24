@@ -6,9 +6,9 @@
 
 use crate::clean::{Image, Ink, LEVELS, histogram};
 use crate::tensor::Plane;
-use std::simd::cmp::{SimdOrd, SimdPartialOrd};
+use std::simd::cmp::{SimdOrd, SimdPartialEq, SimdPartialOrd};
 use std::simd::num::{SimdInt, SimdUint};
-use std::simd::{Select, f32x8, i32x8, u8x8, u8x16, u16x8, u32x8};
+use std::simd::{Select, f32x8, i32x8, i32x16, u8x8, u8x16, u16x8, u16x16, u32x8};
 
 /// Rows of the reader's input.
 pub const LINE_HEIGHT: usize = 32;
@@ -77,9 +77,22 @@ pub struct Cutter {
     /// Where each column's first pixel is, in 65,536ths of a pixel.
     xs: Vec<i32>,
     ys: Vec<i32>,
+    steps: Vec<Step>,
+    eights: Vec<Eight>,
     /// Two rows of the page, already sampled across, and which rows they are.
     across: [Vec<u16>; 2],
     held: [i64; 2],
+}
+
+/// How to sample eight pixels across one row of the page, of which all are among 16 neighbors.
+#[derive(Clone, Copy)]
+struct Step {
+    /// The first of the 16, or `usize::MAX` if the pixels aren't all in the row.
+    from: usize,
+    /// Which of them are left of the eight pixels, and which are right of them.
+    pairs: u8x16,
+    /// What each of those counts, in 256ths.
+    shares: u16x16,
 }
 
 fn fixed(x: f64) -> i64 {
@@ -90,6 +103,8 @@ impl Cutter {
     pub fn bytes(&self) -> usize {
         self.crop.data.capacity()
             + (self.xs.capacity() + self.ys.capacity()) * size_of::<i32>()
+            + self.steps.capacity() * size_of::<Step>()
+            + self.eights.capacity() * size_of::<Eight>()
             + (self.across[0].capacity() + self.across[1].capacity()) * size_of::<u16>()
     }
 
@@ -209,9 +224,13 @@ impl Cutter {
             self.sample_level(from, y0, fx, h, w);
             return;
         }
+        let starts = self.xs.chunks_exact(8).zip(self.ys.chunks_exact(8));
+        self.eights.clear();
+        self.eights.extend(starts.map(|(xs, ys)| find_eight(xs, ys)));
         for r in 0..h {
-            let (dx, dy) = (-(r as i64 * fy) as i32, (r as i64 * fx) as i32);
-            sample_row(from, &self.xs, &self.ys, dx, dy, &mut self.crop.data[r * w..(r + 1) * w]);
+            let by = (-(r as i64 * fy) as i32, (r as i64 * fx) as i32);
+            let out = &mut self.crop.data[r * w..(r + 1) * w];
+            sample_row(from, (&self.xs, &self.ys), &self.eights, by, out);
         }
     }
 
@@ -221,6 +240,11 @@ impl Cutter {
         self.held = [i64::MIN; 2];
         self.across[0].resize(w, 0);
         self.across[1].resize(w, 0);
+        let is_plain = fx == 65536 && self.xs.first() == Some(&0);
+        self.steps.clear();
+        if !is_plain {
+            self.steps.extend(self.xs.chunks_exact(8).map(|xs| find_step(xs, from.w)));
+        }
         for r in 0..h {
             let y = y0 + r as i64 * fx;
             let (iy, part) = (y >> 16, ((y >> 8) & 255) as u32);
@@ -236,8 +260,17 @@ impl Cutter {
                 self.held[k] = wanted;
                 if wanted < 0 || wanted >= from.h as i64 {
                     self.across[k].fill(0);
+                } else if is_plain {
+                    // The finder's image, when the page is upright.
+                    let row = from.row(wanted as usize);
+                    let n = row.len().min(w);
+                    for (to, &v) in self.across[k][..n].iter_mut().zip(&row[..n]) {
+                        *to = v as u16 * 256;
+                    }
+                    self.across[k][n..].fill(0);
                 } else {
-                    sample_across(from.row(wanted as usize), &self.xs, fx, &mut self.across[k]);
+                    let row = from.row(wanted as usize);
+                    sample_across(row, &self.xs, &self.steps, &mut self.across[k]);
                 }
             }
             let out = &mut self.crop.data[r * w..(r + 1) * w];
@@ -277,39 +310,62 @@ fn inked_part(image: &Image, least: u8) -> [usize; 4] {
     [(left.max(1) - 1) * TILE, (top.max(1) - 1) * TILE, end(right, cols), end(bottom, rows)]
 }
 
-/// One row of the page at the given positions, times 256.
-fn sample_across(row: &[u8], xs: &[i32], fx: i64, out: &mut [u16]) {
-    let w = row.len() as i32;
-    if fx == 65536 && xs[0] == 0 {
-        // The finder's image, when the page is upright.
-        let n = row.len().min(out.len());
-        for (o, &v) in out[..n].iter_mut().zip(&row[..n]) {
-            *o = v as u16 * 256;
-        }
-        out[n..].fill(0);
-        return;
+fn find_step(xs: &[i32], w: usize) -> Step {
+    let xs = i32x8::from_slice(xs);
+    let ix = xs >> i32x8::splat(16);
+    let (first, last) = (ix.reduce_min(), ix.reduce_max());
+    // Near the right edge, the 16 start further left.
+    let from = first.min(w as i32 - 16);
+    if from < 0 || last + 1 >= w as i32 || last + 1 - from >= 16 {
+        return Step { from: usize::MAX, pairs: u8x16::splat(0), shares: u16x16::splat(0) };
     }
-    for (o, &x) in out.iter_mut().zip(xs) {
-        let (ix, part) = (x >> 16, ((x >> 8) & 255) as u32);
-        let (a, b) = if ix >= 0 && ix + 1 < w {
-            let pair = &row[ix as usize..ix as usize + 2];
-            (pair[0] as u32, pair[1] as u32)
-        } else {
-            let at = |i: i32| if i >= 0 && i < w { row[i as usize] as u32 } else { 0 };
-            (at(ix), at(ix + 1))
-        };
-        *o = (a * (256 - part) + b * part) as u16;
+    let (ix, xs) = (ix.to_array(), xs.to_array());
+    let (mut pairs, mut shares) = ([0; 16], [0; 16]);
+    for k in 0..8 {
+        let part = ((xs[k] >> 8) & 255) as u16;
+        (pairs[k], pairs[k + 8]) = ((ix[k] - from) as u8, (ix[k] - from) as u8 + 1);
+        (shares[k], shares[k + 8]) = (256 - part, part);
+    }
+    Step {
+        from: from as usize,
+        pairs: u8x16::from_array(pairs),
+        shares: u16x16::from_array(shares),
     }
 }
 
+/// One row of the page at the given positions, times 256.
+fn sample_across(row: &[u8], xs: &[i32], steps: &[Step], out: &mut [u16]) {
+    let slow = |xs: &[i32], out: &mut [u16]| {
+        for (o, &x) in out.iter_mut().zip(xs) {
+            let (ix, part) = (x >> 16, ((x >> 8) & 255) as u32);
+            let at = |i: i32| if i >= 0 { row.get(i as usize).map_or(0, |&v| v as u32) } else { 0 };
+            *o = (at(ix) * (256 - part) + at(ix + 1) * part) as u16;
+        }
+    };
+    let done = steps.len() * 8;
+    for ((step, xs), out) in steps.iter().zip(xs.chunks_exact(8)).zip(out.chunks_exact_mut(8)) {
+        if step.from == usize::MAX {
+            slow(xs, out);
+            continue;
+        }
+        let near = u8x16::from_slice(&row[step.from..step.from + 16]);
+        sum_pairs(near.swizzle_dyn(step.pairs), step.shares).copy_to_slice(out);
+    }
+    slow(&xs[done..], &mut out[done..]);
+}
+
+/// Adds the first eight pixels, by their shares, to the other eight.
+#[inline(always)]
+fn sum_pairs(pixels: u8x16, shares: u16x16) -> u16x8 {
+    let parts = (pixels.cast::<u16>() * shares).to_array();
+    u16x8::from_slice(&parts[..8]) + u16x8::from_slice(&parts[8..])
+}
+
 fn blend(top: &[u16], bottom: &[u16], part: u32, out: &mut [u8]) {
-    let (p, q) = (u32x8::splat(256 - part), u32x8::splat(part));
     let mut x = 0;
     while x + 8 <= out.len() {
-        let a = u16x8::from_slice(&top[x..x + 8]).cast::<u32>();
-        let b = u16x8::from_slice(&bottom[x..x + 8]).cast::<u32>();
-        let mix = (a * p + b * q + u32x8::splat(32768)) >> u32x8::splat(16);
-        mix.cast::<u8>().copy_to_slice(&mut out[x..x + 8]);
+        let (a, b) = (u16x8::from_slice(&top[x..x + 8]), u16x8::from_slice(&bottom[x..x + 8]));
+        mix(a, b, u32x8::splat(part)).copy_to_slice(&mut out[x..x + 8]);
         x += 8;
     }
     while x < out.len() {
@@ -319,27 +375,103 @@ fn blend(top: &[u16], bottom: &[u16], part: u32, out: &mut [u8]) {
     }
 }
 
+/// Where eight neighbors in a row start, in 65,536ths of a pixel. The second half has the pixels
+/// to the right of those in the first.
+#[derive(Clone, Copy)]
+struct Eight {
+    xs: i32x16,
+    ys: i32x16,
+}
+
+fn find_eight(xs: &[i32], ys: &[i32]) -> Eight {
+    let (mut x, mut y) = ([0; 16], [0; 16]);
+    for k in 0..8 {
+        (x[k], x[k + 8]) = (xs[k], xs[k].wrapping_add(65536));
+        (y[k], y[k + 8]) = (ys[k], ys[k]);
+    }
+    Eight { xs: i32x16::from_array(x), ys: i32x16::from_array(y) }
+}
+
 /// One row of an image that is at an angle to the page.
-fn sample_row(from: &Image, xs: &[i32], ys: &[i32], dx: i32, dy: i32, out: &mut [u8]) {
+fn sample_row(
+    from: &Image,
+    (xs, ys): (&[i32], &[i32]),
+    eights: &[Eight],
+    (dx, dy): (i32, i32),
+    out: &mut [u8],
+) {
     let (w, h) = (from.w as i32, from.h as i32);
-    let inside = |x: i32, y: i32| {
+    let done = eights.len() * 8;
+    let starts = xs.chunks_exact(8).zip(ys.chunks_exact(8));
+    for ((both, (xs, ys)), out) in eights.iter().zip(starts).zip(out.chunks_exact_mut(8)) {
+        let (x0, x7) = (xs[0].wrapping_add(dx) >> 16, xs[7].wrapping_add(dx) >> 16);
+        let (y0, y7) = (ys[0].wrapping_add(dy) >> 16, ys[7].wrapping_add(dy) >> 16);
         // One pixel more than needed, since a bent row's ends aren't its extremes.
-        let (x, y) = (x.wrapping_add(dx) >> 16, y.wrapping_add(dy) >> 16);
-        x >= 1 && x + 2 < w && y >= 1 && y + 2 < h
-    };
-    let n = out.len();
-    let mut u = 0;
-    while u < n {
-        if u + 8 <= n && inside(xs[u], ys[u]) && inside(xs[u + 7], ys[u + 7]) {
-            let x = i32x8::from_slice(&xs[u..u + 8]) + i32x8::splat(dx);
-            let y = i32x8::from_slice(&ys[u..u + 8]) + i32x8::splat(dy);
-            eight(from, x, y).copy_to_slice(&mut out[u..u + 8]);
-            u += 8;
+        let inside = |x: i32, y: i32| x >= 1 && x + 2 < w && y >= 1 && y + 2 < h;
+        if inside(x0, y0) && inside(x7, y7) {
+            let at = (x0.min(x7) - 1, y0.min(y7));
+            let pixels = if (x0 - x7).abs() <= 12 { near(from, both, (dx, dy), at) } else { None };
+            let pixels = match pixels {
+                Some(pixels) => pixels,
+                None => {
+                    let x = i32x8::from_slice(xs) + i32x8::splat(dx);
+                    eight(from, x, i32x8::from_slice(ys) + i32x8::splat(dy))
+                }
+            };
+            pixels.copy_to_slice(out);
             continue;
         }
-        out[u] = one(from, xs[u].wrapping_add(dx), ys[u].wrapping_add(dy));
-        u += 1;
+        for ((o, x), y) in out.iter_mut().zip(xs).zip(ys) {
+            *o = one(from, x.wrapping_add(dx), y.wrapping_add(dy));
+        }
     }
+    for ((o, x), y) in out[done..].iter_mut().zip(&xs[done..]).zip(&ys[done..]) {
+        *o = one(from, x.wrapping_add(dx), y.wrapping_add(dy));
+    }
+}
+
+/// Eight pixels, if they lie in 16 columns from `left` on, and in row `top` and the next one.
+#[inline(always)]
+fn near(from: &Image, both: &Eight, (dx, dy): (i32, i32), (left, top): (i32, i32)) -> Option<u8x8> {
+    let start = top as usize * from.w + left as usize;
+    let rows = from.data.get(start..start + 2 * from.w + 16)?;
+    let row = |k: usize| u8x16::from_slice(&rows[k * from.w..k * from.w + 16]);
+    let (sixteen, eighth, byte) = (i32x16::splat(16), i32x16::splat(8), i32x16::splat(255));
+    let (x, y) = (both.xs + i32x16::splat(dx), both.ys + i32x16::splat(dy));
+    let down = (y >> sixteen) - i32x16::splat(top);
+    if (down & i32x16::splat(!1)).simd_ne(i32x16::splat(0)).any() {
+        return None;
+    }
+    // Past 15, an index gives 0. So each pixel comes from the one or the other row.
+    let down = down.cast::<u16>().cast::<u8>();
+    let across = ((x >> sixteen) - i32x16::splat(left)).cast::<u16>().cast::<u8>();
+    let upper = across | (u8x16::splat(0) - down);
+    let lower = across | (down - u8x16::splat(1));
+    let middle = row(1);
+    let tops = row(0).swizzle_dyn(upper) | middle.swizzle_dyn(lower);
+    let bottoms = middle.swizzle_dyn(upper) | row(2).swizzle_dyn(lower);
+    let part = ((x >> eighth) & byte).cast::<u16>();
+    let (flip, one) = halves();
+    let shares = (part ^ flip) + one;
+    let (a, b) = (sum_pairs(tops, shares), sum_pairs(bottoms, shares));
+    let part = ((y >> eighth) & byte).cast::<u32>().to_array();
+    let part = u32x8::from_slice(&part[..8]);
+    Some(mix(a, b, part))
+}
+
+/// What turns a share of the right pixels into one of the left ones, for the first half.
+#[inline(always)]
+fn halves() -> (u16x16, u16x16) {
+    const FLIP: [u16; 16] = [255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0];
+    const ONE: [u16; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    (u16x16::from_array(FLIP), u16x16::from_array(ONE))
+}
+
+/// Pixels between two rows whose values are times 256, `part` 256ths below the upper one.
+#[inline(always)]
+fn mix(top: u16x8, bottom: u16x8, part: u32x8) -> u8x8 {
+    let sum = top.cast::<u32>() * (u32x8::splat(256) - part) + bottom.cast::<u32>() * part;
+    ((sum + u32x8::splat(32768)) >> u32x8::splat(16)).cast::<u16>().cast::<u8>()
 }
 
 #[inline(always)]
@@ -349,23 +481,22 @@ fn eight(from: &Image, x: i32x8, y: i32x8) -> u8x8 {
     let ix = (x >> sixteen).simd_max(zero).simd_min(i32x8::splat(from.w as i32 - 2));
     let iy = (y >> sixteen).simd_max(zero).simd_min(i32x8::splat(from.h as i32 - 2));
     let at = (iy * i32x8::splat(from.w as i32) + ix).to_array();
-    let mut corners = [[0i32; 8]; 4];
+    // Each pixel's four neighbors, a byte each.
+    let mut corners = [0; 8];
     for k in 0..8 {
         let at = at[k] as usize;
         let top = &from.data[at..at + 2];
         let bottom = &from.data[at + from.w..at + from.w + 2];
-        corners[0][k] = top[0] as i32;
-        corners[1][k] = top[1] as i32;
-        corners[2][k] = bottom[0] as i32;
-        corners[3][k] = bottom[1] as i32;
+        corners[k] = u32::from_le_bytes([top[0], top[1], bottom[0], bottom[1]]);
     }
+    let corners = u32x8::from_array(corners);
+    let corner = |k: u32| ((corners >> u32x8::splat(8 * k)) & u32x8::splat(255)).cast::<i32>();
     let (eighth, byte) = (i32x8::splat(8), i32x8::splat(255));
     let (px, py) = ((x >> eighth) & byte, (y >> eighth) & byte);
     let (qx, qy) = (i32x8::splat(256) - px, i32x8::splat(256) - py);
-    let corner = |k: usize| i32x8::from_array(corners[k]);
     let top = corner(0) * qx + corner(1) * px;
     let bottom = corner(2) * qx + corner(3) * px;
-    ((top * qy + bottom * py + i32x8::splat(32768)) >> sixteen).cast::<u8>()
+    ((top * qy + bottom * py + i32x8::splat(32768)) >> sixteen).cast::<u16>().cast::<u8>()
 }
 
 fn one(from: &Image, x: i32, y: i32) -> u8 {

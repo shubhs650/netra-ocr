@@ -8,7 +8,7 @@ use crate::language::{Classes, Language};
 use crate::tensor::{LANES, Plane, Tensor};
 use std::simd::cmp::SimdPartialEq;
 use std::simd::num::SimdFloat;
-use std::simd::{StdFloat, f32x8, i32x8};
+use std::simd::{Select, StdFloat, f32x8, i32x8};
 
 /// The page's columns for each of the reader's.
 const COLUMN: f32 = 4.0;
@@ -42,8 +42,44 @@ pub struct Decoder {
     pub chars: Vec<Char>,
     pub words: Vec<Span>,
     scores: Vec<f32>,
+    tops: Vec<Top>,
+    eights: Vec<f32x8>,
     is_inked: Vec<bool>,
     beam: Beam,
+}
+
+/// The scores of a step's blank and of its best other class.
+#[derive(Clone, Copy)]
+pub struct Top {
+    pub blank: f32,
+    pub other: f32,
+}
+
+impl Top {
+    pub fn best(self) -> f32 {
+        self.blank.max(self.other)
+    }
+}
+
+/// Gathers the scores of all classes at one step. Each column holds one or more steps.
+pub fn step_scores<'a>(
+    scores: &Tensor,
+    step: usize,
+    classes: usize,
+    memory: &'a mut Vec<f32>,
+) -> &'a [f32] {
+    let (steps, room) = (scores.c / classes, scores.nb * LANES);
+    if memory.len() != room {
+        memory.resize(room, 0.0);
+    }
+    // Pixel `x` of each block, which are `stride` apart.
+    let column = scores.margin + step / steps;
+    let blocks = scores.row(0).chunks(scores.stride);
+    for (block, to) in blocks.zip(memory.chunks_exact_mut(LANES)) {
+        block[column].copy_to_slice(to);
+    }
+    let from = step % steps * classes;
+    &memory[from..from + classes]
 }
 
 impl Decoder {
@@ -51,6 +87,8 @@ impl Decoder {
         self.chars.capacity() * size_of::<Char>()
             + self.words.capacity() * size_of::<Span>()
             + self.scores.capacity() * size_of::<f32>()
+            + self.tops.capacity() * size_of::<Top>()
+            + self.eights.capacity() * size_of::<f32x8>()
             + self.is_inked.capacity()
             + self.beam.bytes()
     }
@@ -61,39 +99,75 @@ impl Decoder {
         self.chars.clear();
         let classes = charset.len() + 1;
         let steps = scores.c / classes;
+        self.tops.clear();
         if scores.h == 0 || steps == 0 {
             return;
         }
+        self.find_tops(scores, classes, steps);
         let step = COLUMN / steps as f32;
-        self.scores.resize(scores.nb * LANES, 0.0);
         let mut last = 0;
-        for x in 0..scores.w {
-            for (block, to) in self.scores.chunks_exact_mut(LANES).enumerate() {
-                scores.run(0, block)[x].copy_to_slice(to);
+        for t in 0..self.tops.len() {
+            if self.tops[t].blank >= self.tops[t].other {
+                last = 0;
+                continue;
             }
-            for k in 0..steps {
-                let scores = &self.scores[k * classes..(k + 1) * classes];
-                let (class, best) = largest(scores);
-                let is_repeat = class == last;
-                last = class;
-                if class == 0 {
-                    continue;
-                }
-                let confidence = 1.0 / sum_of_exps(scores, best);
-                let start = (x * steps + k) as f32 * step;
-                match self.chars.last_mut() {
-                    Some(char) if is_repeat => {
-                        char.confidence = char.confidence.max(confidence);
-                        char.x1 = start + step;
-                    }
-                    _ => self.chars.push(Char {
-                        char: charset[class - 1],
-                        confidence,
-                        x0: start,
-                        x1: start + step,
-                    }),
-                }
+            let scores = step_scores(scores, t, classes, &mut self.scores);
+            let (class, best) = largest(scores);
+            let is_repeat = class == last;
+            last = class;
+            if class == 0 {
+                continue;
             }
+            let confidence = 1.0 / sum_of_exps(scores, best);
+            let start = t as f32 * step;
+            match self.chars.last_mut() {
+                Some(char) if is_repeat => {
+                    char.confidence = char.confidence.max(confidence);
+                    char.x1 = start + step;
+                }
+                _ => self.chars.push(Char {
+                    char: charset[class - 1],
+                    confidence,
+                    x0: start,
+                    x1: start + step,
+                }),
+            }
+        }
+    }
+
+    /// The scores of each step's blank and of its best other class.
+    fn find_tops(&mut self, scores: &Tensor, classes: usize, steps: usize) {
+        if steps > 1 {
+            for t in 0..scores.w * steps {
+                let scores = step_scores(scores, t, classes, &mut self.scores);
+                let (_, other) = largest(&scores[1..]);
+                self.tops.push(Top { blank: scores[0], other });
+            }
+            return;
+        }
+        // Block by block, since that is how the scores lie in memory.
+        self.eights.clear();
+        self.eights.resize(scores.w, f32x8::splat(f32::NEG_INFINITY));
+        for block in 0..scores.nb {
+            let from = scores.run(0, block);
+            // The blank, and lanes after the last class, don't count.
+            let counts: [i32; LANES] =
+                std::array::from_fn(|lane| (1..classes).contains(&(block * LANES + lane)) as i32);
+            if counts == [1; LANES] {
+                for (best, &from) in self.eights.iter_mut().zip(from) {
+                    *best = best.simd_max(from);
+                }
+                continue;
+            }
+            let counts = i32x8::from_array(counts).simd_eq(i32x8::splat(1));
+            let least = f32x8::splat(f32::NEG_INFINITY);
+            for (best, &from) in self.eights.iter_mut().zip(from) {
+                *best = best.simd_max(counts.select(from, least));
+            }
+        }
+        for (eight, blank) in self.eights.iter().zip(scores.run(0, 0)) {
+            let other = eight.as_array().iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b));
+            self.tops.push(Top { blank: blank.as_array()[0], other });
         }
     }
 
@@ -108,30 +182,23 @@ impl Decoder {
         if self.chars.iter().all(|char| char.confidence >= DOUBTFUL) {
             return;
         }
-        self.beam.read(scores, classes, language);
+        self.beam.read(scores, &self.tops, classes, language);
         let text = self.beam.text.iter().map(|&class| charset[class as usize - 1]);
         if text.clone().eq(self.chars.iter().map(|char| char.char)) {
             return;
         }
         self.chars.clear();
         self.chars.extend(text.map(|char| Char { char, confidence: 0.0, x0: 0.0, x1: 0.0 }));
-        self.beam.align();
         let count = charset.len() + 1;
-        let steps = scores.c / count;
-        let step = COLUMN / steps as f32;
+        self.beam.find_steps(scores, &self.tops, count);
+        let step = COLUMN / (scores.c / count) as f32;
         for (i, char) in self.chars.iter_mut().enumerate() {
-            let (from, to) = self.beam.steps[i];
-            let class = self.beam.text[i] as usize;
-            (char.x0, char.x1) = (from as f32 * step, (to + 1) as f32 * step);
-            for t in from as usize..to as usize + 1 {
-                for (block, to) in self.scores.chunks_exact_mut(LANES).enumerate() {
-                    scores.run(0, block)[t / steps].copy_to_slice(to);
-                }
-                let scores = &self.scores[t % steps * count..(t % steps + 1) * count];
-                let (_, best) = largest(scores);
-                let share = exp(f32x8::splat(scores[class] - best)).to_array()[0];
-                char.confidence = char.confidence.max(share / sum_of_exps(scores, best));
-            }
+            let (t, class) = (self.beam.steps[i], self.beam.text[i] as usize);
+            let scores = step_scores(scores, t, count, &mut self.scores);
+            let best = self.tops[t].best();
+            let share = exp(f32x8::splat(scores[class] - best)).to_array()[0];
+            char.confidence = share / sum_of_exps(scores, best);
+            (char.x0, char.x1) = (t as f32 * step, (t + 1) as f32 * step);
         }
     }
 

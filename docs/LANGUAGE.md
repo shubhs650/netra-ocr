@@ -13,9 +13,10 @@ only about doubtful lines, where the reader gave a character less than 0.7 confi
    its last character. Each text goes on with every likely character.
 3. A new character adds 1.4 and takes off 0.41 times the language model's cost, which is minus the
    logarithm of the character's probability. Without the 1.4, short texts would win.
-4. Texts more than 6 below the best one are dropped.
-5. The best text at the end wins. If it isn't what the reader alone says, the characters get their
-   places and confidences from the best path through the scores that reads this text.
+4. Texts more than 5 below the best one are dropped.
+5. The best text at the end wins. If it isn't what the reader alone says, each character gets its
+   place and confidence from its best step, between when the text first had it and when the text
+   first had the next one.
 
 A text's score is that of its best path, not the sum over all its paths. So there are no
 logarithms to add up, and every step is integer arithmetic.

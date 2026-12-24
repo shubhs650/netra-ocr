@@ -28,7 +28,7 @@ One line of reasoning each, newest last.
 | 2026-12-24 | A worker without a page reads lines of another worker's page | A single page takes about half the time on 4 cores, and pages still come first, so throughput doesn't suffer |
 | 2026-12-24 | A page's ink and lines stay in one place behind a read-write lock, which workers share | Helping needs no copy, no `unsafe` and no new memory for each page |
 | 2026-12-24 | A language model of character strings helps with doubtful lines; it is a table of 0.8 MB, not a network | On 4,070 made lines with the first weights, using it on every line took errors from 2.38% to 1.44%. Half the table gave 1.54% at a setting where the full one gave 1.50% |
-| 2026-12-24 | It keeps up to 16 texts, and drops those 6 below the best | As accurate as without the limit of 6, with 3.6 texts kept on average; 8 texts gave 1.49% and 32 gave 1.43% |
+| 2026-12-24 | It keeps up to 16 texts, and drops those 5 below the best | As accurate as with a limit of 7, with 3.0 texts kept on average and not 4.2; 8 texts gave 1.49% and 32 gave 1.43% |
 | 2026-12-24 | Lines with a mean confidence below 0.6 are left out | On 150 made pages, leaving them out cost fewer errors than keeping them, for every length of text |
 | 2026-12-24 | Pages turn over below a mean confidence of 0.9 | On 100 made pages in four turns each, upside-down text never read with more than 0.86, and one page of 400 was turned wrong |
 | 2026-12-24 | The int8 kernel is a crate of its own in `int8/`, which `src/` uses only in a proved build | `rustc` can't build contracts, and an unproved build would run the slow reference |

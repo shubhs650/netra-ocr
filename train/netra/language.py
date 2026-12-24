@@ -92,7 +92,7 @@ STEP = 1024  # scores are in 1/1024
 LEAST = -64 * STEP
 MARGIN = 5 * STEP  # classes this far below the step's best don't count
 KEPT = 16  # texts that are kept at each step, at most
-FAR = 6 * STEP  # texts this far below the best one are not kept
+FAR = 5 * STEP  # texts this far below the best one are not kept
 WEIGHT = 26  # for each sixteenth of the language model's cost
 BONUS = 1434  # for each character, since each one also costs something
 IMPOSSIBLE = -(1 << 30)
@@ -110,16 +110,20 @@ class Text:
 
     before: "Text | None"
     class_: int
+    born: int  # the step that first had this text
     state: list[int]
 
+    def classes(self) -> list[int]:
+        return [] if self.before is None else self.before.classes() + [self.class_]
 
-def best_text(scores: np.ndarray, charset: str, language: Language) -> list[int]:
-    """The classes of the likeliest text. `scores` come from `whole_scores`."""
+
+def best_text(scores: np.ndarray, charset: str, language: Language) -> Text:
+    """The likeliest text. `scores` come from `whole_scores`."""
     symbols = [(0, 0)] + [language.symbol(c) for c in charset]
     space = charset.find(" ") + 1
     # Each kept text, and its best scores with a blank at the end and with its last character.
-    kept = [(Text(None, 0, language.start()), 0, IMPOSSIBLE)]
-    for step in scores:
+    kept = [(Text(None, 0, 0, language.start()), 0, IMPOSSIBLE)]
+    for t, step in enumerate(scores):
         likely = [int(c) for c in np.flatnonzero(step >= -MARGIN) if c != 0]
         blank = int(step[0])
         texts = [text for text, _, _ in kept]
@@ -150,42 +154,20 @@ def best_text(scores: np.ndarray, charset: str, language: Language) -> list[int]
                         chars[i] = max(chars[i], score)
                         break
                 else:
-                    texts.append(Text(text, class_, state))
+                    texts.append(Text(text, class_, t, state))
                     blanks.append(IMPOSSIBLE)
                     chars.append(score)
         best = [max(pair) for pair in zip(blanks, chars)]
         ranks = sorted(range(len(texts)), key=lambda i: (-best[i], i))[:KEPT]
         kept = [(texts[i], blanks[i], chars[i]) for i in ranks if best[i] >= best[ranks[0]] - FAR]
-    classes = []
-    text = kept[0][0]
+    return kept[0][0]
+
+
+def find_steps(scores: np.ndarray, text: Text) -> list[int]:
+    """The step of each character: its best one, from when the text first had it until the text
+    first had the next one."""
+    steps, end = [], len(scores)
     while text.before is not None:
-        classes.append(text.class_)
-        text = text.before
-    return classes[::-1]
-
-
-def align(scores: np.ndarray, classes: list[int]) -> list[tuple[int, int]]:
-    """The first and the last step of each character, on the best path that reads this text."""
-    # Places 0, 2, .. are the blanks before, between and after the characters 1, 3, ..
-    n = 2 * len(classes) + 1
-    at = [0 if i % 2 == 0 else classes[i // 2] for i in range(n)]
-    best = [0] + [IMPOSSIBLE] * (n - 1)
-    came = []
-    for step in scores:
-        new, back = [IMPOSSIBLE] * n, [0] * n
-        for i in range(n):
-            # Stay, take one place more, or skip a blank between two different characters.
-            for jump in range(3):
-                if jump > i or (jump == 2 and (i % 2 == 0 or at[i] == at[i - 2])):
-                    continue
-                if best[i - jump] > IMPOSSIBLE and best[i - jump] + int(step[at[i]]) > new[i]:
-                    new[i], back[i] = best[i - jump] + int(step[at[i]]), jump
-        came.append(back)
-        best = new
-    i = n - 1 if n == 1 or best[n - 1] >= best[n - 2] else n - 2
-    steps = [(0, 0)] * len(classes)
-    for t in range(len(scores) - 1, -1, -1):
-        if i % 2 == 1:
-            steps[i // 2] = (t, max(t, steps[i // 2][1]))
-        i -= came[t][i]
-    return steps
+        steps.append(text.born + int(scores[text.born : end, text.class_].argmax()))
+        text, end = text.before, text.born
+    return steps[::-1]
