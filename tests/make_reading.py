@@ -210,6 +210,12 @@ def two_columns():
     blocks = p.order([*left, *right])
     assert [i for block in blocks for row in block for i in row] == [*range(32)]
     yield f"letters {show_order(blocks)}"
+    # Two whose lines stand at different heights, all of them.
+    left = [p.Box(0.0, 380.0, 30.0 * r, 12.0) for r in range(16)]
+    right = [p.Box(400.0, 780.0, 30.0 * r + 15, 12.0) for r in range(16)]
+    blocks = p.order([*left, *right])
+    assert [i for block in blocks for row in block for i in row] == [*range(32)]
+    yield f"turns {show_order(blocks)}"
     # Lines that run across, with only such lines around some of them.
     halves = [[(0.0, 180.0), (186.0, 380.0)], [(400.0, 590.0), (596.0, 780.0)]]
     boxes, words = [], []
@@ -222,11 +228,17 @@ def two_columns():
     yield f"across {' '.join(f'{i},{a},{b}' for i, a, b in pieces)}"
     # All lines run across. Then the text to the right starts at another place in each.
     for moved in (0.0, 9.0):
-        words = [[(0.0, 180.0), (186.0, 380.0), (400.0 + moved * (r % 3), 780.0)] for r in range(9)]
+        left = [(64.0 * k, 64.0 * k + 60) for k in range(6)]
+        words = [[*left, (400.0 + moved * (r % 3), 780.0)] for r in range(9)]
         boxes = [p.Box(0.0, 780.0, 15.0 * r, 12.0) for r in range(9)]
         pieces = p.split_lines(boxes, words)
         assert len(pieces) == (9 if moved else 18), pieces
         yield f"aligned {' '.join(f'{i},{a},{b}' for i, a, b in pieces)}"
+    # On a typewriter, all spaces are wide.
+    words = [[(80.0 * k, 80.0 * k + 70.0) for k in range(10)] for _ in range(9)]
+    pieces = p.split_lines([p.Box(0.0, 790.0, 15.0 * r, 12.0) for r in range(9)], words)
+    assert len(pieces) == 9, pieces
+    yield f"typed {' '.join(f'{i},{a},{b}' for i, a, b in pieces)}"
 
 
 def made_entry(kind, m, place):

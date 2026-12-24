@@ -3,7 +3,7 @@
 
     python train/read_columns.py PROGRAM [PROGRAM...] [--models models] [--pairs 150]
 
-A PROGRAM is a build of bench/page.rs. There are four kinds of pages, of which the first three are from
+A PROGRAM is a build of bench/page.rs. There are five kinds of pages, of which the first three are from
 books that we train with:
 
 - Pages of indexes, which data_sources/index_pages.tsv lists. Their entries go up in the alphabet, so
@@ -14,6 +14,8 @@ books that we train with:
 - The same with more space between the lines, as in typed letters, and still more after some of them.
 - Made lists in two columns. Their entries end in Roman numerals, or in stars and question marks. The
   text should be that of the one column and then of the other.
+- Two made letters from typewriters in one image, each with its own space between lines. The text
+  should be that of the one letter and then of the other, as the same program reads them alone.
 """
 
 import argparse
@@ -43,6 +45,7 @@ HEIGHT = 24  # of a line, in pixels
 MARGIN = 60
 FEWEST_LINES = 24  # on a page of a pair
 LISTS = 120
+LETTERS = 120
 NAMES = "Falco Buteo Aquila Strix Turdus Sylvia Parus Corvus Pica Sturnus Alauda Regulus Columba Otis Larus".split()
 KINDS = "vulgaris minor major alba nigra viridis rufa communis arborea maritima montana cristata flava".split()
 WORDS = "of the northern islands with notes on its nest and eggs by an old observer near river mouth".split()
@@ -118,6 +121,54 @@ def spread(image: np.ndarray, lines, rng: random.Random):
     return np.vstack([*parts, image[start:]]), moved
 
 
+def made_letter(rng: random.Random, height: int, width: int, font, size: int) -> np.ndarray:
+    """A page from a typewriter, with a date and an address on some, paragraphs, and an uneven right edge."""
+    image = Image.new("L", (width, height), 235)
+    draw = ImageDraw.Draw(image)
+    step = size * rng.choice((1.2, 1.7, 2.2, 2.6))
+    x, y = rng.randint(60, 220), rng.randint(70, 260)
+    one = draw.textlength("m", font)
+    if rng.random() < 0.6:
+        draw.text((width - x - 14 * one, y), f"May 14, 19{rng.randint(10, 60)}", 40, font)
+        y += int(2 * step)
+    if rng.random() < 0.6:
+        for line in ("Mr. John Harris", "12 Main Street", "Boston, Mass.", "", "Dear Sir:"):
+            draw.text((x, y), line, 40, font)
+            y += int(1.2 * size)
+        y += int(0.6 * step)
+    last = rng.choice((height - 100, rng.randint(height // 2, height - 100)))
+    longest = int((width - x - rng.randint(40, 160)) / one)
+    line = ""
+    while y <= last:
+        word = rng.choice(WORDS + KINDS)
+        ends = len(line) > 5 and rng.random() < 0.012
+        if ends or len(line) + 1 + len(word) > longest:
+            draw.text((x, y), line, rng.randint(30, 60), font)
+            y += int(step * (rng.choice((1, 1.5, 2)) if ends else 1))
+            line = f"     {word}" if ends else word
+        else:
+            line = f"{line} {word}".lstrip() if line.strip() else word
+    return np.array(image)
+
+
+def judge_letters(job) -> list[tuple[int, int]]:
+    seed, programs, models = job
+    rng = random.Random(seed)
+    size = rng.randint(22, 28)
+    font = ImageFont.truetype(str(FONTS / Fonts("train").pick(rng, {"Monospace": 1}).file), size)
+    height, width = rng.randint(1300, 1800), rng.randint(1000, 1300)
+    a, b = (made_letter(rng, height, width, font, size) for _ in range(2))
+    empty = np.full_like(a, 235)
+    pages = [np.hstack(pair) for pair in ((a, b), (a, empty), (empty, b))]
+    return [judge_pages(program, models, pages) for program in programs]
+
+
+def judge_pages(program: str, models: str, pages: list[np.ndarray]) -> tuple[int, int]:
+    """How far the text of the first page is from that of the others, and how long that is."""
+    both, *alone = (" ".join(text for _, text in lines_of(program, models, page)) for page in pages)
+    return distance(" ".join(alone), both), sum(map(len, alone))
+
+
 def judge_pair(job) -> list[tuple[int, int]] | None:
     paths, gap, is_spread, programs, models = job
     images = [cv2.imread(str(path), cv2.IMREAD_GRAYSCALE) for path in paths]
@@ -131,11 +182,7 @@ def judge_pair(job) -> list[tuple[int, int]] | None:
         if None in parts:
             return None
     pages = side_by_side([text_part(*part) for part in parts], gap)
-    results = []
-    for program in programs:
-        both, *alone = (" ".join(text for _, text in lines_of(program, models, page)) for page in pages)
-        results.append((distance(" ".join(alone), both), sum(map(len, alone))))
-    return results
+    return [judge_pages(program, models, pages) for program in programs]
 
 
 def made_list(n: int, fonts: Fonts) -> tuple[np.ndarray, str]:
@@ -230,19 +277,21 @@ def main() -> None:
         indexes = list(pool.map(judge_index, [(path, args.programs, args.models) for path in paths(rows)]))
         judged = list(zip(pairs, pool.map(judge_pair, pairs)))
         judged_lists = list(pool.map(judge_list, lists))
+        letters = list(pool.map(judge_letters, [(n, args.programs, args.models) for n in range(LETTERS)]))
     kinds = []
     for is_spread, name in ((False, "pairs"), (True, "pairs of spread pages")):
         some = [(job[1], result) for job, result in judged if result and job[2] == is_spread]
         kinds.append((some[: args.pairs], f"{name}, by the gap"))
     ends = [("numerals", "marks")[n % 2] for n in range(LISTS)]
     kinds.append((list(zip(ends, judged_lists)), "made lists, by the ends of the entries"))
+    kinds.append(([("all", result) for result in letters], "pairs of made letters"))
     for k, program in enumerate(args.programs):
-        back, letters = map(sum, zip(*(result[k] for result in indexes)))
-        print(f"{program}: {back} steps back in {letters} lines on {len(indexes)} index pages")
+        back, count = map(sum, zip(*(result[k] for result in indexes)))
+        print(f"{program}: {back} steps back in {count} lines on {len(indexes)} index pages")
         for some, name in kinds:
             sums = defaultdict(lambda: [0, 0])
             for group, result in some:
-                for key in (group, "all"):
+                for key in {group, "all"}:
                     sums[key][0] += result[k][0]
                     sums[key][1] += result[k][1]
             shares = [f"{key}: {100 * a / b:.2f}%" for key, (a, b) in sorted(sums.items(), key=lambda s: str(s[0]))]

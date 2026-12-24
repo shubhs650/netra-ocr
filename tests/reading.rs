@@ -388,6 +388,13 @@ fn two_columns(out: &mut String) {
     let boxes = [spaced(0.0, 380.0), spaced(400.0, 780.0)].concat();
     show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
 
+    out.push_str("turns ");
+    let every_other = |x0: f64, x1: f64, y: f64| {
+        (0..16).map(move |r| Box { x0, x1, y: y + 30.0 * r as f64, height: 12.0 })
+    };
+    let boxes: Vec<Box> = every_other(0.0, 380.0, 0.0).chain(every_other(400.0, 780.0, 15.0)).collect();
+    show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
+
     let halves = [vec![(0.0, 180.0), (186.0, 380.0)], vec![(400.0, 590.0), (596.0, 780.0)]];
     let (mut boxes, mut words) = (Vec::new(), Vec::new());
     for r in 0..12 {
@@ -402,12 +409,17 @@ fn two_columns(out: &mut String) {
     show_pieces(out, &boxes, &words);
 
     for moved in [0.0, 9.0] {
-        let words_of =
-            |r: usize| vec![(0.0, 180.0), (186.0, 380.0), (400.0 + moved * (r % 3) as f64, 780.0)];
+        let words_of = |r: usize| -> Vec<Extent> {
+            let left = (0..6).map(|k| (64.0 * k as f64, 64.0 * k as f64 + 60.0));
+            left.chain([(400.0 + moved * (r % 3) as f64, 780.0)]).collect()
+        };
         let words: Vec<Vec<Extent>> = (0..9).map(words_of).collect();
         out.push_str("aligned");
         show_pieces(out, &column(0.0, 780.0, 0..9), &words);
     }
+    let line: Vec<Extent> = (0..10).map(|k| (80.0 * k as f64, 80.0 * k as f64 + 70.0)).collect();
+    out.push_str("typed");
+    show_pieces(out, &column(0.0, 790.0, 0..9), &vec![line; 9]);
 }
 
 /// A line of an index, a list or a table. `place` goes up along the page, as the alphabet does.
