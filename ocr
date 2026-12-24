@@ -72,7 +72,7 @@ if [ "$format" = pdf ]; then
   [ "${replaces:-}" != yes ] || engine+=(--replace-text)
 fi
 # What a heading or a table is shows in the page's picture, also if its text is known.
-case $format in markdown | md | html | word | docx | json) source+=(--with-pixels) ;; esac
+case $format in markdown | md | html | word | docx | json | look) source+=(--with-pixels) ;; esac
 case $format in pdf | word | docx)
   [ -n "$output" ] || [ ! -t 1 ] || wrong "$format can't be shown here, so add --output FILE" ;;
 esac

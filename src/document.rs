@@ -136,10 +136,11 @@ struct Look {
     indent: f32,
 }
 
-/// Strokes are bold if they are this much thicker than those of most words on the page.
-const BOLD: f32 = 1.28;
-/// Words lean to the right in italics.
-const ITALIC: f32 = 0.0;
+/// Words beside each other are bold if their strokes are each this much thicker than those of most
+/// words on the page, and all together by the second number.
+const BOLD: (f32, f32) = (1.15, 1.3);
+/// The same for how much words lean to the right in italics.
+const ITALIC: (f32, f32) = (-0.02, 0.025);
 /// Letters in a word that has a style of its own. Shorter ones go with the word before them.
 const CLEAR: usize = 3;
 
@@ -314,18 +315,21 @@ fn runs(
     usual: f32,
 ) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
-    let mut style = (false, false);
     // The line whose first word is the other half of the last one.
     let mut other_half = None;
     for (i, from, to) in pieces {
         let line = &page.lines[i];
-        for (at, word) in line.words[from..to].iter().enumerate() {
+        let words = &line.words[from..to];
+        let weight = |word: &Word| word.style.weight / usual.max(1e-3);
+        let is_bold = styled(words, BOLD, weight, char::is_alphanumeric);
+        // Digits such as 1 and 7 lean a little always.
+        let is_italic = styled(words, ITALIC, |word| word.style.slant, char::is_alphabetic);
+        for (at, word) in words.iter().enumerate() {
             if skipped > 0 {
                 skipped -= 1;
                 continue;
             }
             let is_joined = at == 0 && from == 0 && other_half.take() == Some(i);
-            style = style_of(word, usual, style, runs.is_empty());
             let mut text = word.text.clone();
             if from + at + 1 == line.words.len()
                 && let Some(joint) = line.joint
@@ -340,7 +344,7 @@ fn runs(
             {
                 last.text.push(' ');
             }
-            push(&mut runs, Run { text, is_bold: style.0, is_italic: style.1 });
+            push(&mut runs, Run { text, is_bold: is_bold[at], is_italic: is_italic[at] });
         }
         // A word whose other half stands elsewhere keeps its hyphen.
     }
@@ -353,14 +357,37 @@ fn runs(
     runs
 }
 
-fn style_of(word: &Word, usual: f32, last: (bool, bool), is_first: bool) -> (bool, bool) {
-    let letters = word.text.chars().filter(|c| c.is_alphanumeric()).count();
-    if letters < CLEAR && !is_first {
-        return last;
+/// Which words have a style, by a number for each word and what it has to be more than. Only some
+/// characters tell.
+fn styled(
+    words: &[Word],
+    (each, all): (f32, f32),
+    number: impl Fn(&Word) -> f32,
+    tells: impl Fn(char) -> bool,
+) -> Vec<bool> {
+    let mut found = vec![false; words.len()];
+    let mut from = 0;
+    while from < words.len() {
+        let (mut sum, mut count, mut to) = (0.0, 0, from);
+        while to < words.len() {
+            let own = words[to].text.chars().filter(|&c| tells(c)).count();
+            // A short word goes with those before it.
+            if own >= CLEAR || count == 0 {
+                let number = number(&words[to]);
+                if own == 0 || number <= each {
+                    break;
+                }
+                sum += number * own as f32;
+                count += own;
+            }
+            to += 1;
+        }
+        if sum > all * count as f32 {
+            found[from..to].fill(true);
+        }
+        from = to + 1;
     }
-    let style = word.style;
-    let has_letters = word.text.chars().any(|c| c.is_alphabetic());
-    (usual > 0.0 && style.weight > BOLD * usual, has_letters && style.slant > ITALIC)
+    found
 }
 
 /// Whether an item's first word is a bullet or a number, and no part of its text.

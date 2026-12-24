@@ -25,7 +25,12 @@ has the design and its reasons.
 | `choose.rs` | Which of several texts for a doubtful line two readers and the language model find likeliest |
 | `language.rs`, `beam.rs` | The [language model](LANGUAGE.md), and reading a doubtful line with it |
 | `queue.rs`, `crew.rs`, `serve.rs` | A bounded queue, what the workers do next, and the workers |
+| `look.rs` | How bold and slanted words are, ruled lines, and how dark each spot of a page is |
+| `structure.rs`, `tables.rs`, `forest.rs` | What each line is, a table's rows and cells, and the decision trees that say so |
+| `document.rs` | Headings, paragraphs, lists and tables with their text, joined over the ends of pages |
 | `output.rs` | Plain text, JSON and hOCR |
+| `markdown.rs`, `html.rs`, `word.rs`, `zip.rs` | Whole documents |
+| `pdf.rs`, `overlay.rs`, `deflate.rs` | Searchable PDFs: reads the file, and writes the text into it |
 | `crc.rs`, `shape.rs` | Checksum, and how a window slides over an image |
 
 ## Running a model

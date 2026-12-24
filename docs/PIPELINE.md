@@ -214,3 +214,24 @@ may stay in the body.
 Nobody had to label pages for this. In a PDF, what repeats in the same place on the next pages is a
 head or a foot. On a scan, it is what the proofread book doesn't have.
 
+## Headings, paragraphs, lists and tables
+
+`src/structure.rs` says what each line is, and which lines belong together. It uses decision trees,
+which add up integers, so any build gives the same result. They take well under a millisecond a page.
+
+| Step | What it does |
+| --- | --- |
+| Look | Measures each word's stroke width and slant in the image of its line, and finds ruled lines and the darkness of 8 px tiles on the page |
+| Describe | 67 numbers for each line, such as its size and weight against the rest of the page, the room around it, its indent, bullets, numbers and digits, the columns that it shares with its neighbors, and dark tiles above and below, where pictures are |
+| Kinds | The first trees score nine kinds for each line. The second trees see these scores for the line and its neighbors, too |
+| Units | Another group of trees says for each two lines that follow each other whether they are in one paragraph, item, heading or table. A unit is of the kind that has the highest sum of scores |
+| Tables | Trees say for each gap between two words whether a column ends in it, and the fewest cuts that part all of these gaps are the columns. Others say whether a line of text starts a new row, and how many rows at the top are heads |
+| Document | Joins paragraphs that go on after a page's end, and gives headings their levels by their numbers and sizes |
+
+`train/train_structure.py` trains the trees on PDFs that say themselves what their parts are: papers
+from PubMed Central, which come with their text in XML, and tagged PDFs. `train/netra/structure.py`
+and `train/netra/tables.py` are the plain versions of the two steps, and `tests/structure.rs`
+compares them with the engine's.
+
+If a PDF has its own text, the page source sends that and the page's picture. The engine finds the
+lines in the picture as always, but doesn't read them. It puts the PDF's words in their places.
