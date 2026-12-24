@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Makes pages: to train the finder with, or as images to look at and to test with.
+
+    python train/make_pages.py --name train --pages 6000 --workers 4        for train_finder.py
+    python train/make_pages.py --name test --split test --images --pages 50   PNG and JSON files
+"""
+
+import argparse
+import json
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from netra.paths import DATA  # noqa: E402
+
+_maker = {}
+
+
+def one(job):
+    import cv2
+
+    from netra.fastpage import FastPage
+    from netra.pagegen import PageMaker
+    from netra.targets import targets
+
+    cv2.setNumThreads(1)
+    out, name, split, i, level, skew, images = job
+    if split not in _maker:
+        _maker[split] = PageMaker(split, 0)
+    maker = _maker[split]
+    maker.rng.seed(f"{name} {i}")
+    page = maker.make(level, skew)
+    if images:
+        cv2.imwrite(str(out / f"{i:05d}.png"), page.grey)
+        lines = [{"text": t, **asdict(line)} for t, line in zip(page.texts, page.lines)]
+        (out / f"{i:05d}.json").write_text(json.dumps({"dpi": 200, "lines": lines}, ensure_ascii=False))
+        return i
+    image, frame = FastPage(page.grey).finder_input()
+    core, size, counts = targets(image.shape, frame, page.lines, page.ignore)
+    part = out / f"{i:05d}.part"
+    with open(part, "wb") as f:
+        np.savez_compressed(f, image=np.round(image * 255).astype(np.uint8), core=core,
+                            size=size.astype(np.float16), counts=counts)
+    part.rename(out / f"{i:05d}.npz")
+    return i
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--name", required=True)
+    p.add_argument("--split", default="train")
+    p.add_argument("--pages", type=int, default=100)
+    p.add_argument("--first", type=int, default=0)
+    p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--level", type=float, default=None, help="damage, from 0 to 1; mixed if left out")
+    p.add_argument("--skew", type=float, default=None, help="degrees; mixed if left out")
+    p.add_argument("--images", action="store_true")
+    a = p.parse_args()
+    out = DATA / ("page-images" if a.images else "pages") / a.name
+    out.mkdir(parents=True, exist_ok=True)
+    suffix = ".json" if a.images else ".npz"
+    jobs = [(out, a.name, a.split, i, a.level, a.skew, a.images) for i in range(a.first, a.first + a.pages)
+            if not (out / f"{i:05d}{suffix}").exists()]
+    start = time.time()
+    with ProcessPoolExecutor(a.workers) as pool:
+        for n, _ in enumerate(pool.map(one, jobs, chunksize=4), 1):
+            if n % 100 == 0 or n == len(jobs):
+                print(f"{n} of {len(jobs)} pages, {n / (time.time() - start):.1f} a second", flush=True)
+
+
+if __name__ == "__main__":
+    main()
