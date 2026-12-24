@@ -10,7 +10,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | M2. Data and models | Data done; first weights in `models/`, training goes on |
 | M3. Reading a page | Done with the first weights |
 | M4. PDF to text at full speed | Done |
-| M5. Public benchmark | Not started |
+| M5. Public benchmark | Done with the first weights: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | M6. Int8 and proofs | Done with the first weights |
 | M7. Win and release | Not started |
 
@@ -40,6 +40,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up |
 | M4 | 85% scaling | Yes: no loss measurable on 4 virtual cores. Not measured on more. |
+| M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. Netra is 4.6 times as fast as Indra Tiny with AVX2, and misses both accuracy targets: 0.075 on OmniDocBench (0.058) and 6.4% on BHL (6.2%) |
 | M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 309 to 367. |
 | M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
 | M6 | Accuracy loss under 0.1 points | Yes: -0.02 points on 48 clean made pages and 0.02 on 48 damaged ones, without training for 8 bits |
@@ -57,6 +58,9 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
   PyTorch and `train/read_scans.py` and `train/read_pdfs.py` for real pages, and check `SURE`, `LEAST_CERTAIN`, `DOUBTFUL` and the language model's weight again.
   `bench/run.sh page MODELS IMAGE.pgm` shows a page's text or the time of each step.
 - **M4:** measure scaling on a machine with more cores, and speed on scans from a scanner.
+- **M5:** with new weights or a faster engine, run `tools/prove.sh engine`, and then
+  `benchmark/run.py` for `netra` and `netra-avx2` with `--again`. Nothing under `~/netra-bench` may
+  reach training. Scaling needs a machine with more cores.
 - **New weights:** train in `f32`, then run `train/quantize.py` to put 8-bit ones in `models/`. It
   takes half a minute. `train/run_all.sh` does this at its end. Compare both kinds with
   `train/read_pages.py`, because the loss was measured with the first two sets of weights only.

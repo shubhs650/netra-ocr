@@ -3,9 +3,10 @@
 A CPU-only OCR engine for printed English in PDFs, written from first principles in Anthropic's
 [Rattle](https://github.com/anthropics/rattle) language. Code and weights are to be Apache 2.0.
 
-**Status: early.** It reads a full page from its image in 106 ms on one core of a 2.1 GHz
-Xeon. The first weights still make many mistakes: on the 12 text pages of a digital paper, 95% of the words
-in the PDF's own text also came out of the image. No public benchmark has been run yet.
+**Status: early.** Its speed is there, and its accuracy isn't yet. On 40 pages of a public benchmark it
+takes 138 ms a page on one core with AVX2, against 621 ms for the next fastest engine. On modern print
+it makes fewer errors than Tesseract and more than the best small models, and on old print about as
+many as Tesseract. [docs/BENCHMARK.md](docs/BENCHMARK.md) compares it with seven other engines.
 [PROGRESS.md](PROGRESS.md) says what is done and what comes next.
 
 ## Try it
@@ -38,9 +39,10 @@ bench/run.sh kernels 4
 | `programs/` | The engine's command line |
 | `page-source/` | Opens PDFs with PDFium, in its own process |
 | `tests/` | Test programs, and fixtures that hold PyTorch's results |
-| `bench/` | Benchmarks |
+| `bench/` | Speed tests of our own code |
+| `benchmark/` | The comparison with other OCR engines on public pages |
 | `train/` | Python for model descriptions, training and export |
 | `tools/` | Compiler setup, build scripts and the test runner |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md), [engine code](docs/ENGINE.md), [weights format](docs/WEIGHTS_FORMAT.md), [page pipe](docs/PIPE.md), [speed log](docs/PERF_LOG.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md), [benchmark](docs/BENCHMARK.md), [engine code](docs/ENGINE.md), [weights format](docs/WEIGHTS_FORMAT.md), [page pipe](docs/PIPE.md), [speed log](docs/PERF_LOG.md) |
 | `DECISIONS.md` | Technical choices, with one line of reasoning each |
 | `DATA_LICENSES.md` | Every font, text and image source |

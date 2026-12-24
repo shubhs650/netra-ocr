@@ -6,6 +6,11 @@
 # same source with rustc, and the two programs' outputs have to be identical.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Benchmark pages and what rivals read in them must never reach training: see benchmark/README.md.
+if grep -rIi "netra[-_]bench" train; then
+  echo "FAILED: train/ uses the benchmark's folder"
+  exit 1
+fi
 tools/setup.sh
 mkdir -p build/tests
 tests=(parity malformed pipe reading odd_pages)
