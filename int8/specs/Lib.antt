@@ -1,0 +1,63 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the kernel computes, as a plain sum of products in the mathematical integers.
+
+pub mod Kernel
+pub from Kernel use body as in_avx2
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use magnitude, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from native.List use get_or, length
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Input `i` of row `r`.
+abbrev pub input : (x : List ℕ) (stride r i : ℕ) → ℕ
+input x stride r i = get_or x (stride * (i / 8) + 8 * r + i % 8) 0
+
+-- What output `o` takes of input `i`.
+abbrev pub weight : (w : List ℤ) (o i : ℕ) → ℤ
+weight w o i = get_or w (64 * (i / 4) + 4 * o + i % 4) (pos 0)
+
+-- The products of the first `k` inputs of row `r` with the weights of output `o`, added up.
+unfoldable pub dot : (x : List ℕ) (w : List ℤ) (stride r o k : ℕ) → ℤ
+dot x w stride r o zero = pos 0
+dot x w stride r o (suc i) = dot x w stride r o i +ℤ pos (input x stride r i) *ℤ weight w o i
+
+-- Each input of a row has 16 weights, one for each output.
+abbrev pub AddsProducts :
+    (old : List ℤ) (x : List ℕ) (stride : ℕ) (w : List ℤ) (new : List ℤ) → Type 0
+AddsProducts old x stride w new =
+    (slot : ℕ)
+    → slot < 96
+    → get_or new slot (pos 0)
+      ≡ get_or old slot (pos 0) +ℤ dot x w stride (slot / 16) (slot % 16) (length w / 16)
+
+-- ## What it asks for
+
+abbrev pub IsWithin : (limit : ℕ) → ℤ → Type 0
+IsWithin limit a = magnitude a ≤ limit
+
+abbrev pub AreWithin : (limit : ℕ) → List ℤ → Type 0
+AreWithin limit all = (i : ℕ) → i < length all → IsWithin limit (get_or all i (pos 0))
+
+-- For 32,768 inputs a row, whose products add up to less than 2 ^ 29.
+abbrev pub MOST_WEIGHTS : ℕ
+MOST_WEIGHTS = 524288
+
+-- Every block that has weights has 48 inputs, eight for each row.
+abbrev pub IsInReach : (stride weights inputs : ℕ) → Type 0
+IsInReach stride weights inputs =
+    (block : ℕ) → 128 * block < weights → stride * block + 48 ≤ inputs
+
+-- ## Weights that were checked once
+
+pub record Panel : Type 0 where
+  pub weights : List ℤ
+  pub start : List ℤ
+
+-- Every row starts from the biases.
+abbrev pub IsMadeOf : (weights biases : List ℤ) → Panel → Type 0
+IsMadeOf weights biases panel =
+    (panel.weights ≡ weights)
+    × ((slot : ℕ) → slot < 96 → get_or panel.start slot (pos 0) ≡ get_or biases (slot % 16) (pos 0))

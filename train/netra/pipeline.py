@@ -831,6 +831,7 @@ def load(path: str):
 
     from .format import ACTS, NONE, OPS, Node
     from .graph import Graph, Net
+    from .quant import QuantConv
 
     with open(path, "rb") as f:
         raw = f.read()
@@ -839,8 +840,9 @@ def load(path: str):
     tensors = []
     for i in range(n_tensors):
         at = 64 * (1 + n_nodes + i)
-        _, _, rank, *rest = struct.unpack_from("<24sII4IQQ", raw, at)
-        values = np.frombuffer(raw, "<f4", rest[5] // 4, rest[4])
+        _, form, rank, *rest = struct.unpack_from("<24sII4IQQ", raw, at)
+        form = np.dtype("i1" if form else "<f4")
+        values = np.frombuffer(raw, form, rest[5] // form.itemsize, rest[4])
         tensors.append(torch.from_numpy(values.reshape(rest[:rank]).copy()))
     graph = Graph()
     weights = {}
@@ -849,12 +851,15 @@ def load(path: str):
         in1 = None if v[3] == NONE else v[3]
         graph._push(Node(ops[v[0]], v[2], v[4], acts[v[1]], in1, v[5:7], v[7:9], v[9:13]))
         if v[13] != NONE:
-            weights[i] = (tensors[v[13]], tensors[v[14]])
+            weights[i] = (tensors[v[13]], tensors[v[14]], tensors[v[15]])
     net = Net(graph, batch_norm=False).eval()
     with torch.no_grad():
-        for i, (weight, bias) in weights.items():
+        for i, (weight, bias, scales) in weights.items():
             is_depthwise = graph.nodes[i].op == "depthwise"
             weight = weight[:, None] if is_depthwise else weight.permute(0, 3, 1, 2)
+            if weight.dtype == torch.int8:
+                net.convs[str(i)] = QuantConv.of(weight, bias, scales, graph.nodes[i].stride)
+                continue
             net.convs[str(i)].weight.copy_(weight)
             net.convs[str(i)].bias.copy_(bias)
     texts, at = {}, 64 * (1 + n_nodes + n_tensors)

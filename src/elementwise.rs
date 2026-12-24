@@ -9,10 +9,9 @@ use std::ops::Range;
 pub fn add(a: &Tensor, b: &Tensor, act: Act, rows: Range<usize>, out: &mut Tensor) {
     for y in rows {
         for block in 0..out.nb {
-            let (a, b) = (a.run(y, block), b.run(y, block));
-            for ((o, &a), &b) in out.run_mut(y, block).iter_mut().zip(a).zip(b) {
-                *o = act.apply(a + b);
-            }
+            let to = out.run_mut(y, block);
+            let (a, b) = (&a.run(y, block)[..to.len()], &b.run(y, block)[..to.len()]);
+            act.fill(to, |x| a[x] + b[x]);
         }
     }
 }

@@ -3,9 +3,9 @@
 A CPU-only OCR engine for printed English in PDFs, written from first principles in Anthropic's
 [Rattle](https://github.com/anthropics/rattle) language. Code and weights are to be Apache 2.0.
 
-**Status: early.** It reads pages from their image, at about 140 ms a page on one core of a 2.1 GHz
-Xeon. The first weights still make many mistakes: on a digital paper of 15 pages, 91% of the words in
-the PDF's own text also came out of the image. No public benchmark has been run yet.
+**Status: early.** It reads a full page from its image in 106 ms on one core of a 2.1 GHz
+Xeon. The first weights still make many mistakes: on the 12 text pages of a digital paper, 95% of the words
+in the PDF's own text also came out of the image. No public benchmark has been run yet.
 [PROGRESS.md](PROGRESS.md) says what is done and what comes next.
 
 ## Try it
@@ -34,6 +34,7 @@ bench/run.sh kernels 4
 | Path | Contents |
 | --- | --- |
 | `src/` | The engine, in Rattle's Rust dialect. It also builds with `rustc`, as a check. |
+| `int8/` | The int8 matrix kernel in machine code, with a proof that it is correct |
 | `programs/` | The engine's command line |
 | `page-source/` | Opens PDFs with PDFium, in its own process |
 | `tests/` | Test programs, and fixtures that hold PyTorch's results |

@@ -11,13 +11,14 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | M3. Reading a page | Done with the first weights |
 | M4. PDF to text at full speed | Done |
 | M5. Public benchmark | Not started |
-| M6. Int8 and proofs | Not started |
+| M6. Int8 and proofs | Done with the first weights |
 | M7. Win and release | Not started |
 
 ## Start a session
 
 ```bash
 tools/test.sh      # installs the compiler if needed, then builds and runs all tests
+tools/prove.sh     # only for proofs: installs Bazel too, proves the int8 kernel and tests it
 ```
 
 For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` says.
@@ -37,6 +38,11 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up |
 | M4 | 85% scaling | Yes: no loss measurable on 4 virtual cores. Not measured on more. |
+| M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core |
+| M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
+| M6 | Accuracy loss under 0.1 points | Yes: -0.02 points on 48 clean made pages and 0.02 on 48 damaged ones, without training for 8 bits |
+| M6 | 250 ms a page on one core | Yes: 106 ms for a page of 42 full lines |
+| M6 | Page-message reader and weights loader can't go out of bounds | Yes as part of the whole engine: `tools/prove.sh engine` proves it memory safe. Damaged input can still end in a panic, as far as the proof goes. |
 
 [docs/PERF_LOG.md](docs/PERF_LOG.md) has the machine and the commands. The damaged PDFs are
 `tests/damaged_pdfs.py FILE.pdf 1000 MODELS`, which `tools/test.sh` doesn't run.
@@ -49,12 +55,19 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
   PyTorch, and check `SURE`, `LEAST_CERTAIN`, `DOUBTFUL` and the language model's weight again.
   `bench/run.sh page MODELS IMAGE.pgm` shows a page's text or the time of each step.
 - **M4:** measure scaling on a machine with more cores, and speed on scans from a scanner.
-- **Speed:** reading lines is two thirds of a page's time, and close to the kernels' rate. More speed
-  there has to come from int8 (M6) or a smaller reader. The finder's first layer still runs at a
-  third of the kernels' rate (2.6 ms a page).
+- **New weights:** train in `f32`, then run `train/quantize.py` to put 8-bit ones in `models/`. It
+  takes half a minute. `train/run_all.sh` does this at its end. Compare both kinds with
+  `train/read_pages.py`, because the loss was measured with the first two sets of weights only.
+- **Speed:** reading lines still takes 60% of a page's time. The int8 layers there reach 76 G/s
+  against the kernel's 100, and depthwise layers, additions and the first layer take a sixth of a
+  line's time. An AVX-512 kernel needs a proof of its own.
 
 ## Known problems
 
-- No proof covers any code yet. That is M6's work.
+- A page with text in two directions is read in one of them. If they are about equal, a tiny change
+  decides which, as on pages 14 and 15 of the paper in `docs/PERF_LOG.md`.
+- `tools/rattle-build.sh`, and so `ocr`, makes a program that no proof covers, and that takes
+  126 ms for a page against 106. `tools/prove.sh engine` makes a proved one from the same source, and
+  `ocr` takes that one if it is there and up to date.
 - The compiler says that `Depthwise::run` "is simplified only in part". Its inner loops are in
   other functions, so this costs little.

@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The int8 matrix kernel: machine code in AVX2 that is proved to equal the plain integer formula.
+//!
+//! `specs/Lib.antt` has the formula and `specs/Kernel.antt` the code. An unproved build runs the
+//! reference below in its place, which is about fifty times slower.
+
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_or };
+
+use std::marker::Model;
+
+/// Rows that the kernel takes at once.
+pub const ROWS: usize = 6;
+/// Outputs that the kernel gives for each row.
+pub const OUTPUTS: usize = 16;
+
+/// The weights and biases of 16 outputs, checked once, so that `multiply` can't overflow.
+#[derive(Drop)]
+pub struct Panel {
+    weights: Vec<i8>,
+    /// The biases, once for each row.
+    start: [i32; 96],
+    ghost whole: { length weights % 128 ≡ 0 },
+    ghost short: { length weights ≤ specs.MOST_WEIGHTS },
+    ghost small_weights: { specs.AreWithin 64 weights },
+    ghost small_start: { specs.AreWithin (2 ^ 30) start },
+}
+
+impl Model for Panel {
+    ghost Value = { specs.Panel };
+    ghost Panel = { λ weights start. record { weights = weights; start = start } };
+}
+
+impl Panel {
+    /// Takes the weights in the order that `add_products` describes.
+    ///
+    /// It gives `None` unless there are 16 for each input, a multiple of 8 inputs and at most 32,768,
+    /// no weight beyond 64 either way, and no bias beyond 2^30.
+    #[total]
+    pub fn new(weights: Vec<i8>, biases: &[i32; 16]) -> Option<Panel>
+        ensures made { (p : specs.Panel) → result ≡ Some p → specs.IsMadeOf weights biases.now p }
+    {
+        if weights.len() % 128 != 0 || weights.len() > 524288 {
+            return None;
+        }
+        let mut i = 0;
+        'weigh: while i < weights.len() {
+            let weight = weights[i];
+            if weight < -64 || weight > 64 {
+                return None;
+            }
+            i += 1;
+        }
+        let mut start = [0; 96];
+        let mut slot = 0;
+        'fill: while slot < 96 {
+            let bias = biases[slot % 16];
+            if bias < -1073741824 || bias > 1073741824 {
+                return None;
+            }
+            start[slot] = bias;
+            slot += 1;
+        }
+        Some(Panel { weights, start })
+    }
+
+    /// The sums of 6 rows and 16 outputs, each from its bias. It panics if `x` is too short.
+    pub fn multiply(&self, x: &[u8], stride: usize, sums: &mut [i32; 96])
+        ensures { specs.AddsProducts self.now.start x.now stride self.now.weights sums.new }
+    {
+        assert!(is_in_reach(stride, self.weights.len(), x.len()));
+        *sums = self.start;
+        add_products(sums, x, stride, &self.weights);
+    }
+}
+
+/// Whether the inputs hold every block that has weights.
+#[total]
+fn is_in_reach(stride: usize, weights: usize, inputs: usize) -> bool
+    requires { weights % 128 ≡ 0 }
+    ensures { result ≡ true → specs.IsInReach stride weights inputs }
+{
+    if weights == 0 {
+        return true;
+    }
+    match stride.checked_mul(weights / 128 - 1) {
+        Some(last) => inputs >= 48 && last <= inputs - 48,
+        None => false,
+    }
+}
+
+/// Adds the products of 6 rows of inputs and 16 columns of weights to `sums`.
+///
+/// Input `8 * b + i` of row `r` is at `stride * b + 8 * r + i`, for `i` below 8, so a row's inputs
+/// lie in blocks of 8. That is how the engine's tensors hold their channels, with pixels as rows.
+/// Weight `i` of output `o` is at `64 * (i / 4) + 4 * o + i % 4`, and the sum of row `r` and output
+/// `o` at `16 * r + o`.
+#[total]
+pub asm fn add_products(sums: &mut [i32; 96], x: &[u8], stride: usize, w: &[i8])
+    requires whole { length w.now % 128 ≡ 0 }
+    requires short { length w.now ≤ specs.MOST_WEIGHTS }
+    requires in_reach { specs.IsInReach stride (length w.now) (length x.now) }
+    requires small_weights { specs.AreWithin 64 w.now }
+    requires small_sums { specs.AreWithin (2 ^ 30) sums.old }
+    ensures { specs.AddsProducts sums.old x.now stride w.now sums.new }
+    for "x86-64-v3" { specs.in_avx2 }
+{
+    let mut slot = 0;
+    while slot < 96 {
+        sums[slot] = add_dot(sums[slot], x, stride, w, slot / 16, slot % 16);
+        slot += 1;
+    }
+}
+
+/// One row's inputs times one output's weights, by the formula.
+#[total]
+fn add_dot(start: i32, x: &[u8], stride: usize, w: &[i8], row: usize, output: usize) -> i32
+    requires whole { length w.now % 128 ≡ 0 }
+    requires short { length w.now ≤ specs.MOST_WEIGHTS }
+    requires in_reach { specs.IsInReach stride (length w.now) (length x.now) }
+    requires small_weights { specs.AreWithin 64 w.now }
+    requires small_start { specs.IsWithin (2 ^ 30) start }
+    requires inside { row < 6 × output < 16 }
+    ensures { result ≡ start +ℤ specs.dot x.now w.now stride row output (length w.now / 16) }
+{
+    let count = w.len() / 16;
+    let mut sum = start;
+    let mut i = 0;
+    while i < count {
+        let input = x[stride * (i / 8) + 8 * row + i % 8] as i32;
+        let weight = w[64 * (i / 4) + 4 * output + i % 4] as i32;
+        sum += input * weight;
+        i += 1;
+    }
+    sum
+}

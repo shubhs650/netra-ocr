@@ -5,6 +5,7 @@
 
 use crate::act::Act;
 use crate::net::{op, window};
+use crate::shape::Window;
 use crate::tensor::Plane;
 use crate::weights::{Error, File, Node};
 
@@ -56,6 +57,7 @@ fn apply(file: &File, node: &Node, values: &[Image]) -> Result<Image, Error> {
         return Err(Error("net: unknown activation"));
     };
     let out = match node.op {
+        op::CONV if !file.bytes(node.weight as usize).is_empty() => quantized(file, node, &w, a)?,
         op::CONV | op::DEPTHWISE | op::MEAN_POOL | op::MAX_POOL => {
             let Some((h, width)) = w.output(a.h, a.w) else {
                 return Err(Error("net: the image is smaller than a layer's window"));
@@ -170,6 +172,35 @@ fn apply(file: &File, node: &Node, values: &[Image]) -> Result<Image, Error> {
     let mut out = out;
     for value in out.data.iter_mut() {
         *value = act.apply_one(*value);
+    }
+    Ok(out)
+}
+
+/// A conv layer with 8-bit weights. `quant.rs` has the formulas.
+fn quantized(file: &File, node: &Node, w: &Window, a: &Image) -> Result<Image, Error> {
+    let Some((h, width)) = w.output(a.h, a.w) else {
+        return Err(Error("net: the image is smaller than a layer's window"));
+    };
+    let weights = file.bytes(node.weight as usize);
+    let (steps, scales) = file.values(node.scales as usize).split_at(a.c);
+    let bias = file.values(node.bias as usize);
+    let mut out = Image::new(h, width, node.cout as usize);
+    for y in 0..h {
+        for x in 0..width {
+            for c in 0..out.c {
+                let mut sum = 0i32;
+                for tap in 0..w.kh * w.kw {
+                    let from_y = (y * w.sh + tap / w.kw) as isize - w.top as isize;
+                    let from_x = (x * w.sw + tap % w.kw) as isize - w.left as isize;
+                    for i in 0..a.c {
+                        let x = a.padded(from_y, from_x, i) as f64 * steps[i] as f64;
+                        let number = x.round_ties_even() as u8;
+                        sum += number as i32 * weights[(c * w.kh * w.kw + tap) * a.c + i] as i32;
+                    }
+                }
+                out.set(y, x, c, (sum as f32).mul_add(scales[c], bias[c]));
+            }
+        }
     }
     Ok(out)
 }

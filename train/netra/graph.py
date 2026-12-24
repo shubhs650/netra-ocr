@@ -16,6 +16,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .format import ModelFile, Node
+from .quant import QuantConv
 
 
 def _pair(x):
@@ -110,6 +111,14 @@ class Net(nn.Module):
             if has_norm:
                 self.norms[str(i)] = nn.BatchNorm2d(node.cout)
 
+    @staticmethod
+    def _conv(node, conv, x):
+        if node.op == "depthwise" and x.device.type == "cpu" and torch.is_autocast_enabled("cpu"):
+            # PyTorch's 16-bit depthwise layers take up to 5 times as long to train on a CPU.
+            with torch.autocast("cpu", enabled=False):
+                return conv(x.float())
+        return conv(x)
+
     def forward(self, image: torch.Tensor) -> torch.Tensor:
         values = {0: image}
         for i, node in enumerate(self.graph.nodes):
@@ -118,7 +127,7 @@ class Net(nn.Module):
                 top, bottom, left, right = node.pad
                 if any(node.pad):
                     x = F.pad(x, (left, right, top, bottom))
-                x = self.convs[str(i)](x)
+                x = self._conv(node, self.convs[str(i)], x)
                 if str(i) in self.norms:
                     x = self.norms[str(i)](x)
             elif node.op == "add":
@@ -154,6 +163,12 @@ class Net(nn.Module):
             if str(i) not in self.convs:
                 continue
             conv = self.convs[str(i)]
+            if isinstance(conv, QuantConv):
+                file.tensors[f"{i}.weight"] = conv.weight.permute(0, 2, 3, 1).cpu().numpy().astype("i1")
+                file.tensors[f"{i}.bias"] = conv.bias.cpu().numpy()
+                file.tensors[f"{i}.scales"] = torch.cat([conv.steps, conv.scales]).cpu().numpy()
+                file.weights[i] = (f"{i}.weight", f"{i}.bias", f"{i}.scales")
+                continue
             weight = conv.weight.double()
             if str(i) in self.norms:
                 norm = self.norms[str(i)]

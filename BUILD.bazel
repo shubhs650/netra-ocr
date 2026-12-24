@@ -1,0 +1,39 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+
+rattle_library(
+    name = "netra",
+    const_eval = True,
+    # Only here does `src/` use the crate `int8`. Its machine code doesn't run without a proof.
+    crate_features = ["int8"],
+    deps = [
+        "//int8",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_binary(
+    name = "engine",
+    srcs = ["programs/netra.rs"],
+    o3 = True,
+    root = "programs/netra.rs",
+    deps = [
+        ":netra",
+        "@rattle//library/std",
+    ],
+)
+
+# Two of the benchmarks with the proved kernel, for `tools/prove.sh bench`.
+[
+    rattle_binary(
+        name = "bench_" + name,
+        const_eval = True,
+        srcs = ["bench/%s.rs" % name],
+        o3 = True,
+        root = "bench/%s.rs" % name,
+        deps = [
+            ":netra",
+            "@rattle//library/std",
+        ],
+    )
+    for name in ("network", "page")
+]
