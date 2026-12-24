@@ -23,6 +23,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_pdfs import LIST, PDFS  # noqa: E402
 from make_pages import save  # noqa: E402
+from netra.blocks import save as save_blocks  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 
 LEAST_LINES = 4
@@ -81,7 +82,7 @@ def document(job):
     from netra.pdftext import Page
     from netra.pipeline import Models
 
-    out, name, each, clean, folder = job
+    out, name, each, clean, folder, blocks = job
     if not _state:
         cv2.setNumThreads(1)
         torch.set_num_threads(1)
@@ -116,7 +117,11 @@ def document(job):
         ignore += images
         ignore += unknown(_state["models"], page, lines, [line.box for line in lines] + others + [(a, c, b, d) for a, b, c, d in images])
         made_page = scanned(255 - page.grey, printed, ignore, rng, 0.0 if clean or rng.random() < 0.3 else None, 0.0 if clean else None)
-        save(out / f"{name}-{number}.npz", made_page, rng)
+        path = out / f"{name}-{number}.npz"
+        if blocks:
+            save_blocks(path, made_page, rng, blocks)
+        else:
+            save(path, made_page, rng)
         made += 1
     return made
 
@@ -125,16 +130,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--name", required=True)
     p.add_argument("--split", default="train")
+    p.add_argument("--source", help="only documents from there, such as zenodo")
     p.add_argument("--each", type=int, default=4, help="pages of a document")
     p.add_argument("--models", default="models", help="the folder of a finder and a reader")
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--clean", action="store_true")
+    p.add_argument("--blocks", type=int, default=0, help="so many small parts of each page alone, in DATA/blocks")
     a = p.parse_args()
-    out = DATA / "pages" / a.name
+    out = DATA / ("blocks" if a.blocks else "pages") / a.name
     out.mkdir(parents=True, exist_ok=True)
     with open(LIST) as f:
-        names = [r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split]
-    jobs = [(out, n, a.each, a.clean, a.models) for n in names
+        names = [r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split and a.source in (None, r["source"])]
+    jobs = [(out, n, a.each, a.clean, a.models, a.blocks) for n in names
             if (PDFS / f"{n}.pdf").exists() and not any(out.glob(f"{n}-*.npz"))]
     start, pages = time.time(), 0
     with ProcessPoolExecutor(a.workers) as pool:
