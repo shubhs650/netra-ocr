@@ -67,6 +67,7 @@ NAMES = [
     "leader", "title", "head", "rows of cells", "first of block", "last of block", "block lines", "confidence", "end up", "small down",
     "pitch", "first bold", "number down", "number up", "same left", "columns", "picture", "picture size", "picture above", "picture below",
     "run line", "run lines", "run bullet", "run number", "run caption", "run indent",
+    "frame rules", "frame above", "frame below", "frame wide",
 ]  # fmt: skip
 
 
@@ -203,6 +204,24 @@ def rule_distances(sheet: Sheet, i: int):
     return above, below, min(beside, 9)
 
 
+def frames(sheet: Sheet) -> list[tuple[float, float, list[float]]]:
+    """Level rules that start and end at the same places, as those of a table do: their ends, and the
+    heights at which they stand."""
+    near = 0.7 * sheet.height
+    out: list[tuple[float, float, list[float]]] = []
+    for is_level, (start, end, at) in sorted(sheet.rules, key=lambda rule: rule[1][2]):
+        if not is_level or end - start < 5 * sheet.height:
+            continue
+        for a, b, places in out:
+            if abs(a - start) < near and abs(b - end) < near:
+                if at - places[-1] > 0.5 * near:
+                    places.append(at)
+                break
+        else:
+            out.append((start, end, [at]))
+    return out
+
+
 def features(sheet: Sheet) -> np.ndarray:
     n = len(sheet.lines)
     out = np.zeros((n, len(NAMES)))
@@ -227,6 +246,7 @@ def features(sheet: Sheet) -> np.ndarray:
         if up >= 0 and y[i] - y[up] < 1.3 * pitch and 0.8 < h[i] / h[up] < 1.25:
             starts[i] = starts[up]
     page = max((right - left) * (bottom - top), 1.0)
+    all_frames = frames(sheet)
     for i in range(n):
         f = {}
         text, words, line = sheet.texts[i], sheet.words[i], sheet.lines[i]
@@ -306,6 +326,12 @@ def features(sheet: Sheet) -> np.ndarray:
         f["run number"] = kinds[first]
         f["run caption"] = is_caption(sheet.words[first][0])
         f["run indent"] = np.clip((x0[i] - x0[first]) / height, -40, 40)
+        # The frame with the most rules around the line.
+        f["frame rules"], f["frame above"], f["frame below"], f["frame wide"] = 0, FAR, FAR, 0
+        for a, b, places in all_frames:
+            if a < (x0[i] + x1[i]) / 2 < b and places[0] < y[i] < places[-1] and len(places) > f["frame rules"]:
+                f["frame rules"], f["frame wide"] = len(places), (b - a) / max(right - left, 1e-3)
+                f["frame above"], f["frame below"] = (y[i] - places[0]) / pitch, (places[-1] - y[i]) / pitch
         out[i] = [f[name] for name in NAMES]
     return out
 
@@ -331,6 +357,7 @@ def with_neighbors(own: np.ndarray, links: np.ndarray, more: np.ndarray | None =
 PAIR_SHARED = [NAMES.index(n) for n in (
     "height", "weight", "bold words", "slant", "wide", "indent", "slack", "characters", "bullet", "number", "caption", "end", "small start",
     "capital start", "in row", "title", "run line", "last of block", "first of block", "leader", "off center", "gap up", "gap down",
+    "frame rules", "frame above", "frame below",
 )]  # fmt: skip
 
 
