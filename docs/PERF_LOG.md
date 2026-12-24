@@ -59,3 +59,15 @@ has its own page. "Layers" is the order from before this change.
 On one thread, `bench/run.sh network` gives 26.9 ms a page against 35.5 before, and 10.5 MB of
 images against 50.4. Strips of 4, 8 and 16 rows gave 35.1, 34.2 and 34.6 pages/s, which is within
 the noise. The line reader is small enough for the cache, and keeps the old order.
+
+## 2026-12-24: page source (machine A)
+
+`page-source/page_source.py attn.pdf --ocr-all`, a digital paper of 15 US Letter pages, rendered at
+200 dpi to a file. Single runs, with about 0.2 s of start-up in each:
+
+| Processes | Time |
+| --- | --- |
+| 1 | 0.55 s |
+| 4 | 0.25 s |
+
+So a digital page takes about 23 ms to render, against a budget of 45. Scans are not measured yet.

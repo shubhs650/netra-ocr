@@ -12,6 +12,10 @@ has the design and its reasons.
 | `conv.rs`, `stem.rs`, `dwconv.rs` | Convolutions: mixing, on the grey input, and one filter per channel |
 | `elementwise.rs`, `resample.rs`, `act.rs` | The other layers, and activations |
 | `reference.rs` | A plain, slow version of every layer, kept as the check on the fast ones |
+| `message.rs` | Reads and checks the [pages](PIPE.md) that the page source sends |
+| `page.rs` | A page's image, and the lines and words read from it |
+| `queue.rs`, `serve.rs` | A bounded queue, and the workers that each take whole pages |
+| `output.rs` | Plain text, JSON and hOCR |
 | `crc.rs`, `shape.rs` | Checksum, and how a window slides over an image |
 
 ## Running a model

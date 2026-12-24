@@ -15,3 +15,7 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Fixtures with PyTorch's results are in the repository (under 1 MB) | Tests need neither Python nor PyTorch |
 | 2026-12-24 | Weights are checked with CRC-32 | Python has it built in; it guards against damage, not against an attacker |
 | 2026-12-24 | Large images run in strips of 8 first-layer rows, not layer by layer | The draft line finder went from 35 to 27 ms and from 50 to 10.5 MB, and scales better over cores; strips of 4 or 16 rows were as fast |
+| 2026-12-24 | The page source is Python with `pypdfium2`, not C++ | PDFium does nearly all its work either way, and there is nothing to compile; starting up costs about 0.2 s |
+| 2026-12-24 | Child processes open the PDF and render, and the parent watches them | A crash or a hang in PDFium costs one page, not the document |
+| 2026-12-24 | A text layer is not used if images cover half of the page | It is then most likely another engine's OCR of a scan |
+| 2026-12-24 | Workers put pages in order themselves, under a lock | Needs no extra thread, and the output can't depend on how many there are |

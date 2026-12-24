@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Sends streams of pages through the workers. The output has to be the same for any number of
+//! threads, and no damaged stream may cause a panic or leave the output incomplete.
+//!
+//!     pipe [FOLDER]     also writes one sample in each format into the folder
+
+use netra::output::Format;
+use netra::page::{GreyPage, Line, PageText, Word};
+use netra::serve::{Totals, serve};
+
+const PAGES: usize = 40;
+const DAMAGED: usize = 3000;
+const FORMATS: [(Format, &str); 3] =
+    [(Format::Text, "text"), (Format::Json, "json"), (Format::Hocr, "hocr")];
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % end as u64) as usize
+    }
+}
+
+/// A message's fields after the kind: turn, page, width, height, stride and dpi.
+fn message(kind: u16, fields: [usize; 6], payload: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"NPG1");
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&kind.to_le_bytes());
+    for field in fields {
+        bytes.extend_from_slice(&(field as u32).to_le_bytes());
+    }
+    bytes.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+    bytes.resize(64, 0);
+    bytes.extend_from_slice(payload);
+    bytes
+}
+
+/// Pages of all kinds, in an order of their own, as several processes may send them.
+fn stream(random: &mut Random, pages: usize) -> Vec<Vec<u8>> {
+    let mut messages = Vec::new();
+    for turn in 0..pages {
+        let (page, width, height) = (turn * 2, 20 + random.below(90), 10 + random.below(70));
+        messages.push(match random.below(8) {
+            0 => message(3, [turn, page, 0, 0, 0, 0], "it's <broken> -- \"badly\"".as_bytes()),
+            1 | 2 => {
+                let mut payload = Vec::new();
+                for (i, word) in ["A", "text", "layer", "\u{b1}5 \u{b5}m & <b>"].iter().enumerate()
+                {
+                    for field in [i / 3, i / 2, i, 2, i + 3, 9, word.len()] {
+                        payload.extend_from_slice(&(field as u32).to_le_bytes());
+                    }
+                    payload.extend_from_slice(word.as_bytes());
+                }
+                message(2, [turn, page, width, height, 0, 200], &payload)
+            }
+            _ => {
+                let stride = width + random.below(5);
+                let pixels: Vec<u8> =
+                    (0..stride * height).map(|_| random.below(256) as u8).collect();
+                message(1, [turn, page, width, height, stride, 200], &pixels)
+            }
+        });
+    }
+    for i in 0..messages.len() {
+        let j = (i + random.below(6)).min(messages.len() - 1);
+        messages.swap(i, j);
+    }
+    messages.push(message(4, [pages, 0, 0, 0, 0, 0], &[]));
+    messages
+}
+
+/// Stands in for reading a page: its words are made of the pixels, so any mix-up shows. Some
+/// pages take much longer than others.
+fn read(page: &GreyPage, count: &mut usize) -> Result<PageText, String> {
+    *count += 1;
+    let mut text = PageText { width: page.width, height: page.height, lines: Vec::new() };
+    for y in 0..page.height.min(4) {
+        let mut hash = 7u32;
+        for _ in 0..if page.width % 3 == 0 { 2000 } else { 1 } {
+            for &pixel in page.row(y) {
+                hash = hash.wrapping_mul(31).wrapping_add(pixel as u32);
+            }
+        }
+        let bounds = [0, y as i32, page.width as i32, y as i32 + 1];
+        let word = format!("{:08x}", hash);
+        let words = vec![Word { text: word.clone(), confidence: 0.5, bounds }];
+        text.lines.push(Line { text: word, confidence: 0.5, bounds, block: y / 2, words });
+    }
+    Ok(text)
+}
+
+fn run(input: &[u8], format: Format, threads: usize) -> (Result<Totals, &'static str>, String) {
+    let mut output = Vec::new();
+    let mut input = input;
+    let result = serve(&mut input, &mut output, format, threads, || 0, read);
+    (result, String::from_utf8(output).unwrap_or_default())
+}
+
+fn main() {
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let good = stream(&mut random, PAGES).concat();
+    for (format, name) in FORMATS {
+        let (result, expected) = run(&good, format, 1);
+        let Ok(totals) = result else { fail("a good stream is refused") };
+        if totals.pages != PAGES || totals.read == 0 || totals.failed == 0 {
+            fail("the totals are wrong");
+        }
+        for threads in [2, 3, 4, 9] {
+            for _ in 0..5 {
+                let (result, output) = run(&good, format, threads);
+                if result.is_err() || output != expected {
+                    fail("the output depends on the number of threads");
+                }
+            }
+        }
+        println!("ok {} has {} bytes with any number of threads", name, expected.len());
+        if let Some(folder) = std::env::args().nth(1) {
+            if std::fs::write(format!("{}/sample.{}", folder, name), &expected).is_err() {
+                fail("can't write the sample");
+            }
+        }
+    }
+
+    let (mut refused, mut accepted) = (0, 0);
+    for i in 0..DAMAGED {
+        let mut messages = stream(&mut random, 5);
+        damage(&mut messages, &mut random);
+        let (format, _) = FORMATS[i % 3];
+        let (result, output) = run(&messages.concat(), format, 1 + i % 3);
+        if !output.ends_with(format.end()) || !output.starts_with(format.start()) {
+            fail("a damaged stream leaves the output incomplete");
+        }
+        if result.is_ok() { accepted += 1 } else { refused += 1 }
+    }
+    println!("{} damaged streams, {} refused, {} accepted", DAMAGED, refused, accepted);
+    if refused == 0 || accepted == 0 {
+        fail("the damage is not varied enough");
+    }
+}
+
+fn fail(message: &str) -> ! {
+    println!("FAILED {}", message);
+    std::process::exit(1)
+}
+
+fn damage(messages: &mut Vec<Vec<u8>>, random: &mut Random) {
+    let at = random.below(messages.len());
+    match random.below(8) {
+        0 => {
+            let len = random.below(messages[at].len());
+            messages[at].truncate(len);
+        }
+        1 => {
+            messages.remove(at);
+        }
+        2 => {
+            let copy = messages[at].clone();
+            messages.insert(at, copy);
+        }
+        3 => {
+            let byte = random.below(messages[at].len());
+            messages[at][byte] ^= 1 << random.below(8);
+        }
+        _ => {
+            // A header's fields, or those of a word right after it.
+            let len = messages[at].len();
+            let field = 4 * random.below(len.min(92) / 4);
+            let value = match random.below(5) {
+                0 => 0,
+                1 => u32::MAX,
+                2 => 1 << random.below(32),
+                3 => random.below(300) as u32,
+                _ => messages[at][field] as u32 + 1,
+            };
+            messages[at][field..field + 4].copy_from_slice(&value.to_le_bytes());
+        }
+    }
+}

@@ -9,7 +9,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | M1. Compute core | Done |
 | M2. Data and models | Not started |
 | M3. Reading a page | Not started |
-| M4. PDF to text at full speed | Not started |
+| M4. PDF to text at full speed | PDF front end done, waits for M3's page pipeline |
 | M5. Public benchmark | Not started |
 | M6. Int8 and proofs | Not started |
 | M7. Win and release | Not started |
@@ -32,7 +32,12 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M1 | Both compilers agree | Yes: identical bits on all fixtures |
 | M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
 
-[docs/PERF_LOG.md](docs/PERF_LOG.md) has the machine and the commands.
+| M4 | No crash on 1,000 malformed inputs | Yes: 3,000 damaged page streams, and 1,000 damaged PDFs without page reading |
+| M4 | Identical output for any thread count | Yes with a stand-in for page reading. To be repeated with the real one. |
+| M4 | 350 ms a page on one core, and 85% scaling | Not measured yet |
+
+[docs/PERF_LOG.md](docs/PERF_LOG.md) has the machine and the commands. The damaged PDFs are
+`tests/damaged_pdfs.py FILE.pdf 1000`, which `tools/test.sh` doesn't run.
 
 ## Next
 
@@ -40,6 +45,8 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
   weights file. `train/netra/models.py` has draft models of the planned size to start from.
 - **M3** can start with the draft models' shapes before M2's weights exist. The finder's page must
   have sides that are multiples of 16, or its upsampled maps won't match the finer ones.
+- **M4:** in `programs/netra.rs`, replace `read_page` with the page pipeline. Then repeat the
+  gates above on real pages, and let idle workers take lines from a single urgent page.
 - **Speed:** the finder's first layer still runs at a third of the kernels' rate (2.6 ms a page).
 
 ## Known problems
