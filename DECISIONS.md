@@ -42,3 +42,7 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Layers with fewer than 32 inputs or 9 outputs keep `f32` weights | There, going to bytes and back takes as long as the kernel saves |
 | 2026-12-24 | One weights file for all builds, and a 16-bit kernel where the proved one can't run | Two files could drift apart. The 16-bit kernel takes a page from 141 to 126 ms, and the proved one to 106 |
 | 2026-12-24 | No AVX-512 for now | Unproved Rattle builds can't use it. With `rustc` and `f32` it took a page from 137 to 97 ms, so a proved AVX-512 kernel is worth a try later |
+| 2026-12-24 | The benchmark has a folder of its own, `benchmark/`, and keeps pages, answers and rival output under `~/netra-bench` | Benchmark data and rival output must not reach `train/` or the repository |
+| 2026-12-24 | OmniDocBench is scored on its text blocks, with the labels of version 1.0 and the current images | The published edit distances are for blocks. Version 1.0's own images have pages at 72 dpi, on which Tesseract makes about three times as many errors as published |
+| 2026-12-24 | Each engine reads those blocks twice, as cut and with a margin of 150 pixels, and counts with its better score | Indra drops text that touches the edge of an image: 0.16 as cut, 0.05 with a margin, on 300 blocks |
+| 2026-12-24 | PP-OCRv6 runs in RapidOCR, one line at a time and without its check for upside-down lines | The fastest setup of those tried on one core, and as accurate |

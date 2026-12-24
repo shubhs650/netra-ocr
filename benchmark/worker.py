@@ -80,6 +80,9 @@ class PaddleOcr:
                 "Rec.model_type": size,
                 "Rec.ocr_version": version,
                 "Rec.rec_batch_num": 1,
+                # PaddleOCR's own limit. RapidOCR's enlarges small images, which takes longer and
+                # reads no better.
+                "Det.limit_side_len": 64,
                 "Det.engine_type": runtime,
                 "Rec.engine_type": runtime,
                 "EngineConfig.openvino.inference_num_threads": 1,

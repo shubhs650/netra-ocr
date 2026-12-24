@@ -67,19 +67,24 @@ def speed(scores: dict) -> str:
     return table(head + [f"Scaling to {cores[-1]}", "Peak MB a worker"], rows)
 
 
-def omnidoc(scores: dict) -> str:
+def omnidoc(cut: dict, margin: dict) -> str:
+    """Each engine counts with the better of its two runs."""
+
+    def distance(score: dict | None) -> float:
+        return score["edit_distance"]["value"] if score else 1.0
+
+    better = {name: min(cut.get(name), margin.get(name), key=distance) for name in cut | margin}
     rows = []
-    for name in engines(scores, lambda score: score["edit_distance"]["value"]):
-        score = scores[name]
-        value = score["edit_distance"]
+    for name in engines(better, distance):
+        value = better[name]["edit_distance"]
         rows.append([
             ENGINES[name][0],
             f"{value['value']:.3f} ({value['low']:.3f} to {value['high']:.3f})",
-            f"{score['edit_distance_official']:.3f}",
-            f"{score['edit_distance_all_characters']:.3f}",
-            str(score["empty"]),
+            *(f"{distance(run[name]):.3f}" if name in run else "" for run in (cut, margin)),
+            f"{better[name]['edit_distance_all_characters']:.3f}",
+            str(better[name]["empty"]),
         ])  # fmt: skip
-    head = ["Engine", "Edit distance", "Official script", "All characters pooled", "Blocks left empty"]
+    head = ["Engine", "Edit distance", "Blocks as cut", "With a margin", "All characters pooled", "Left empty"]
     return table(head, rows)
 
 
@@ -108,7 +113,7 @@ def main():
     tables = {
         "engines": table(["Engine", "Version", "Licence of the weights"], versions).replace("---:", "---"),
         "speed": speed(scores["speed"]),
-        "omnidoc": omnidoc(scores["omnidoc"]),
+        "omnidoc": omnidoc(scores["omnidoc"], scores["omnidoc-margin"]),
         "bhl": bhl(scores["bhl"]),
         "olmocr": olmocr(scores["olmocr"]),
     }

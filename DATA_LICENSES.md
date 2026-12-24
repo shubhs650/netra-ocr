@@ -15,3 +15,14 @@ Non-commercial data, benchmark test pages, and anything from Indra or OCRia are 
 
 `train/fetch_fonts.py` reads the licence in each font file and drops a font if it isn't one of
 these. Neither the fonts nor the texts are in this repository.
+
+## Only for the benchmark
+
+`benchmark/` downloads these to a folder outside the repository. None of it may reach training.
+
+| Source | Used for | Licence | Checked on |
+| --- | --- | --- | --- |
+| [OmniDocBench](https://huggingface.co/datasets/opendatalab/OmniDocBench), 473 pages with English text | Scoring only | Research use only: we publish scores, and never its pages or text | 2026-12-24 |
+| [BHL ground truth](https://huggingface.co/datasets/finebooks/bhl-impact-gt), 433 pages of six books, with images from the Biodiversity Heritage Library | Scoring only | CC BY 3.0 | 2026-12-24 |
+| [olmOCR-bench](https://huggingface.co/datasets/allenai/olmOCR-bench), 657 pages | Scoring and the speed test | ODC-BY 1.0 | 2026-12-24 |
+| Weights and output of Indra, OCRia, PP-OCRv6 and Tesseract | Running rivals for comparison | Theirs; not in this repository | 2026-12-24 |

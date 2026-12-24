@@ -151,7 +151,7 @@ def machine() -> dict:
     commit = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, capture_output=True, text=True)
     return {
         "cpu": next(line.split(":")[1].strip() for line in cpu if line.startswith("model name")),
-        "cores": os.cpu_count(),
+        "machine_cores": os.cpu_count(),
         "memory_gb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1),
         "system": platform.platform(),
         "commit": commit.stdout.strip(),
