@@ -4,8 +4,12 @@
 //! into columns, and columns into blocks. Before that, it cuts lines that run on into the next
 //! column. `train/netra/pipeline.py` is the plain version.
 
-/// The narrowest gap between columns, in heights of the lines around it.
+use crate::lists::{Look, find_lists};
+
+/// The narrowest gap that cuts a line, in heights of the lines around it.
 const SMALLEST_GUTTER: f64 = 0.5;
+/// The narrowest gap between the lines of two columns, in heights.
+const SMALLEST_GAP: f64 = 0.1;
 /// Between lines of one column, in heights.
 const LARGEST_SPACE: f64 = 2.5;
 /// Lines overlap up and down if they do so within this share of their height, to each side.
@@ -188,10 +192,10 @@ fn free_part(gap: Extent, spans: &mut [Extent]) -> Extent {
 }
 
 /// Blocks of rows of indices into `boxes`, in the order that a person reads them.
-pub fn order(boxes: &[Box]) -> Vec<Block> {
+pub fn order(boxes: &[Box], looks: &[Look]) -> Vec<Block> {
     let mut blocks = Vec::new();
     let all: Vec<usize> = (0..boxes.len()).collect();
-    order_some(boxes, &all, 0, &mut blocks);
+    order_some(boxes, looks, &all, 0, &mut blocks);
     blocks
 }
 
@@ -264,14 +268,14 @@ struct Bands<'a> {
     covers: Vec<Cover>,
     /// The usual height of a line.
     usual: f64,
-    /// The narrowest gutter.
+    /// The narrowest gap between columns.
     least: f64,
 }
 
 impl<'a> Bands<'a> {
     fn new(boxes: &'a [Box], which: &[usize]) -> Self {
         let usual = median(which.iter().map(|&i| boxes[i].height).collect());
-        let least = SMALLEST_GUTTER * usual;
+        let least = SMALLEST_GAP * usual;
         let bands = bands(boxes, which);
         let (mut tops, mut bottoms, mut covers) = (Vec::new(), Vec::new(), Vec::new());
         for band in &bands {
@@ -392,7 +396,13 @@ impl<'a> Bands<'a> {
     }
 }
 
-fn order_some(boxes: &[Box], which: &[usize], depth: usize, blocks: &mut Vec<Block>) {
+fn order_some(
+    boxes: &[Box],
+    looks: &[Look],
+    which: &[usize],
+    depth: usize,
+    blocks: &mut Vec<Block>,
+) {
     if which.is_empty() {
         return;
     }
@@ -413,6 +423,12 @@ fn order_some(boxes: &[Box], which: &[usize], depth: usize, blocks: &mut Vec<Blo
             continue;
         }
         waiting.push((d, b));
+        if let Some(lists) = find_lists(looks, &page.columns(c, d), |some| rows(boxes, some)) {
+            for list in lists {
+                order_some(boxes, looks, &list, depth + 1, blocks);
+            }
+            continue;
+        }
         for (c, d, is_table) in page.without_tables(c, d) {
             if is_table {
                 blocks.push(page.rows(c, d));
@@ -420,7 +436,7 @@ fn order_some(boxes: &[Box], which: &[usize], depth: usize, blocks: &mut Vec<Blo
             }
             for (column, labels) in find_labels(boxes, page.columns(c, d)) {
                 let first = blocks.len();
-                order_some(boxes, &column, depth + 1, blocks);
+                order_some(boxes, looks, &column, depth + 1, blocks);
                 put_labels(boxes, &mut blocks[first..], &labels);
             }
         }

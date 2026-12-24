@@ -19,6 +19,7 @@ import numpy as np
 from .heads import BODY, Seen, find_kinds
 from .hyphens import Joint, Split, find_joints
 from .language import Language, best_text, choose, find_steps, whole_scores
+from .lists import Look, find_lists, look
 from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, WIDER, Frame, Line, Page, halve, widen
 
 # ---------------------------------------------------------------------------------------------
@@ -487,7 +488,8 @@ def split_words(chars: list[Char], crop: np.ndarray) -> list[Word]:
 # ---------------------------------------------------------------------------------------------
 # Reading order
 
-SMALLEST_GUTTER = 0.5  # in heights of the zone's lines
+SMALLEST_GUTTER = 0.5  # that cuts a line, in heights of the lines around it
+SMALLEST_GAP = 0.1  # between the lines of two columns, in heights of the zone's lines
 LARGEST_SPACE = 2.5  # between lines of one column, in heights
 REACH = 0.35  # lines side by side overlap by this share of their height, to each side
 DEEPEST = 6
@@ -744,7 +746,7 @@ class _Bands:
         self.boxes = boxes
         self.bands = _bands(boxes, which)
         self.usual = median([boxes[i].height for i in which])
-        self.least = SMALLEST_GUTTER * self.usual
+        self.least = SMALLEST_GAP * self.usual
         self.tops = [min(boxes[i].y - REACH * boxes[i].height for i in b) for b in self.bands]
         self.bottoms = [max(boxes[i].y + REACH * boxes[i].height for i in b) for b in self.bands]
 
@@ -817,8 +819,9 @@ class _Bands:
         return parts if any(part[2] for part in parts) else [(a, b, self.is_table(a, b))]
 
 
-def order(boxes: list[Box], which: list[int] | None = None, depth: int = 0):
+def order(boxes: list[Box], looks: list[Look] | None = None, which: list[int] | None = None, depth: int = 0):
     """Blocks of rows of indices into `boxes`, in the order that a person reads them."""
+    looks = looks or [Look()] * len(boxes)
     if which is None:
         which = list(range(len(boxes)))
     if not which:
@@ -840,12 +843,17 @@ def order(boxes: list[Box], which: list[int] | None = None, depth: int = 0):
             waiting += [(d, b), (c, d), (a, c)]
             continue
         waiting.append((d, b))
+        lists = find_lists(looks, page.columns(c, d), lambda some: _rows(boxes, some))
+        if lists:
+            for one in lists:
+                blocks += order(boxes, looks, one, depth + 1)
+            continue
         for c, d, is_table in page.without_tables(c, d):
             if is_table:
                 blocks.append(page.rows(c, d))
                 continue
             for column, labels in _find_labels(boxes, page.columns(c, d)):
-                some = order(boxes, column, depth + 1)
+                some = order(boxes, looks, column, depth + 1)
                 _put_labels(boxes, some, labels)
                 blocks += some
     return blocks
@@ -966,6 +974,15 @@ def joined(a: TextLine, b: TextLine) -> TextLine:
     words = a.words + b.words
     mean = (a.confidence * len(a.words) + b.confidence * len(b.words)) / len(words)
     return TextLine(f"{a.text} {b.text}", mean, a.block, place, words, a.kind)
+
+
+def without_rules(is_rule: list[bool], line: int, a: int, b: int) -> tuple[int, int, int] | None:
+    """A piece of a line without the marks at its ends that are rules."""
+    while a < b and is_rule[a]:
+        a += 1
+    while a < b and is_rule[b - 1]:
+        b -= 1
+    return (line, a, b) if a < b else None
 
 
 def part_of(place: Line, words: list[Word]) -> Line:
@@ -1158,14 +1175,22 @@ class Models:
             columns, so it doesn't count for the order."""
             return part_of_box(fits[kept[k]], attempt.is_flipped, (spans[k][a][0], spans[k][b - 1][1]))
 
-        pieces = split_lines([part(k, 0, len(spans[k])) for k in range(len(kept))], spans)
+        # The rule between two columns can be read as a mark. Then it's part of the space around it.
+        rules = [[word.text == "|" for word in words[i]] for i in kept]
+        spaced = [list(some) for some in spans]
+        for some, is_rule in zip(spaced, rules):
+            for j in range(1, len(some)):
+                if is_rule[j]:
+                    some[j] = (some[j - 1][1], some[j - 1][1])
+        pieces = split_lines([part(k, 0, len(spans[k])) for k in range(len(kept))], spaced)
+        pieces = [piece for piece in (without_rules(rules[k], k, a, b) for k, a, b in pieces) if piece]
         tight = [part(*piece) for piece in pieces]
         boxes = [whole[k] if b - a == len(spans[k]) else box for (k, a, b), box in zip(pieces, tight)]
         texts = [" ".join(word.text for word in words[kept[k]][a:b]) for k, a, b in pieces]
         seen = [Seen(b.x0, b.x1, b.y, b.height, text) for b, text in zip(boxes, texts)]
         kinds = find_kinds(seen, *attempt.ends)
         lines, uprights = [], []
-        for number, block in enumerate(order(tight)):
+        for number, block in enumerate(order(tight, [look(text) for text in texts])):
             for row in block:
                 for at, piece in enumerate(row):
                     k, a, b = pieces[piece]
