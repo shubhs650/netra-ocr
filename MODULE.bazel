@@ -1,0 +1,5 @@
+"""For builds with proofs, which tools/prove.sh starts. It says where Rattle is."""
+
+module(name = "netra_ocr")
+
+bazel_dep(name = "rattle")

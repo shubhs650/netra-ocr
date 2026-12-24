@@ -1,0 +1,89 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `add_products` in AVX2.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from RattleAssembly.Body use Body
+from RattleAssembly.Notation use
+    Instruction, above_or_equal, add, at, below, cmp, imm, jcc, label, r8, r9, rcx, rdi, reg,
+    ret, rsi, size16, size32, vaddress, vmov, vpadd, vpbroadcast, vpcmpeq, vpmaddubsw, vpmaddwd,
+    vpsrl, vreg, vstore, vzeroupper
+from std.List use List, [], ◌∷◌
+
+abbrev pub blocks : ℕ
+blocks = 0
+
+abbrev pub finish : ℕ
+finish = 1
+
+-- Vectors 0 to 11 hold the sums, two for each row, and 14 holds weights. In 15, each number of 16
+-- bits is 1. 12 is for work.
+abbrev pub load_sums : (vector : ℕ) → Instruction
+load_sums v = vmov v (vaddress (at rdi (32 * v)))
+
+abbrev pub store_sums : (vector : ℕ) → Instruction
+store_sums v = vstore (at rdi (32 * v)) v
+
+-- Four inputs of row `r` times the weights in 14: the first four of the block or the last, by `q`.
+-- `vpmaddubsw` adds two products in 16 bits, and `vpmaddwd` two of those sums in 32.
+abbrev pub row : (q h r : ℕ) → List Instruction → List Instruction
+row q h r rest =
+    vpbroadcast size32 12 (vaddress (at rsi (8 * r + 4 * q)))
+    ∷ vpmaddubsw 12 12 (vreg 14)
+    ∷ vpmaddwd 12 12 (vreg 15)
+    ∷ vpadd size32 (2 * r + h) (2 * r + h) (vreg 12)
+    ∷ rest
+
+-- All six rows for half `h` of the outputs. Taking both halves of a row in turn loads more, and was
+-- up to 8% slower.
+abbrev pub half : (q h : ℕ) → List Instruction → List Instruction
+half q h rest =
+    vmov 14 (vaddress (at r8 (64 * q + 32 * h)))
+    ∷ row q h 0 (row q h 1 (row q h 2 (row q h 3 (row q h 4 (row q h 5 rest)))))
+
+-- `sums` is in rdi, `x` in rsi and rdx, `stride` in rcx, and `w` in r8 and r9. rsi and r8 move on
+-- to the next block of eight inputs, until r8 comes to the end of the weights, which r9 holds.
+abbrev pub code : List Instruction
+code =
+    load_sums 0
+    ∷ load_sums 1
+    ∷ load_sums 2
+    ∷ load_sums 3
+    ∷ load_sums 4
+    ∷ load_sums 5
+    ∷ load_sums 6
+    ∷ load_sums 7
+    ∷ load_sums 8
+    ∷ load_sums 9
+    ∷ load_sums 10
+    ∷ load_sums 11
+    ∷ vpcmpeq size16 15 15 (vreg 15)
+    ∷ vpsrl size16 15 15 15
+    ∷ add r9 (reg r8)
+    ∷ cmp r8 (reg r9)
+    ∷ jcc above_or_equal finish
+    ∷ label blocks
+    ∷ half 0 0 (half 0 1 (half 1 0 (half 1 1 (
+        add rsi (reg rcx)
+        ∷ add r8 (imm 128)
+        ∷ cmp r8 (reg r9)
+        ∷ jcc below blocks
+        ∷ label finish
+        ∷ store_sums 0
+        ∷ store_sums 1
+        ∷ store_sums 2
+        ∷ store_sums 3
+        ∷ store_sums 4
+        ∷ store_sums 5
+        ∷ store_sums 6
+        ∷ store_sums 7
+        ∷ store_sums 8
+        ∷ store_sums 9
+        ∷ store_sums 10
+        ∷ store_sums 11
+        ∷ vzeroupper
+        ∷ ret
+        ∷ []))))
+
+abbrev pub body : Body
+body = record { code = code; Claims = Unit }
