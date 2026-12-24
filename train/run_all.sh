@@ -17,10 +17,12 @@ cores=$(nproc)
 case $size in
   full)  shards=3000; pages=20000; rounds=4; makers=$((cores > 3 ? cores - 2 : 1))
          reader=(--steps 120000 --columns 163840 --rate 4e-3 --every 5000)
-         finder=(--steps 40000 --batch 24 --every 2000) ;;
+         finder=(--steps 40000 --batch 24 --every 2000)
+         again=(--steps 40000 --rate 1.6e-3); finder_again=(--steps 8000 --rate 1.2e-3) ;;
   small) shards=300; pages=4000; rounds=1; makers=1
          reader=(--steps 40000 --every 2000)
-         finder=(--steps 12000) ;;
+         finder=(--steps 12000)
+         again=(--steps 12000 --rate 1.2e-3); finder_again=(--steps 2400 --rate 1.2e-3) ;;
   *) echo "usage: train/run_all.sh [full | small]" >&2; exit 2 ;;
 esac
 
@@ -73,13 +75,22 @@ until [ "$(ls "$data"/lines/train/*.npz 2>/dev/null | wc -l)" -ge 24 ]; do
   sleep 5
 done
 
-python train/train_finder.py --run "$size-finder" --data train,pdf --blocks made,pdf,letters,pdf-letters \
-  --check val pdf-val --check-blocks made-val pdf-val "${finder[@]}"
-python train/train_reader.py --run "$size-reader" --arch "${ARCH:-tall}" --real 2 --modern 3 --short 2 \
-  --check val-clean val-mixed real-test pdf-test short-test pdf-short-test "${reader[@]}"
+# Each model learns in two rounds, and the average of both is better than either.
+finder+=(--data train,pdf --blocks made,pdf,letters,pdf-letters --check val pdf-val --check-blocks made-val pdf-val)
+python train/train_finder.py --run "$size-finder-1" "${finder[@]}"
+python train/train_finder.py --run "$size-finder-2" "${finder[@]}" --start "$size-finder-1" --seed 100003 "${finder_again[@]}"
+python train/average.py --run "$size-finder" --of "$size-finder-1" "$size-finder-2"
+
+reader+=(--short 2 --check val-clean val-mixed real-test pdf-test short-test pdf-short-test)
+fast=(--arch "${ARCH:-tall}" --real 2 --modern 3)
+python train/train_reader.py --run "$size-reader-1" "${reader[@]}" "${fast[@]}"
+python train/train_reader.py --run "$size-reader-2" "${reader[@]}" "${fast[@]}" --start "$size-reader-1" --seed 100003 "${again[@]}"
+python train/average.py --run "$size-reader" --of "$size-reader-1" "$size-reader-2"
 # The larger one, which reads doubtful lines again.
-python train/train_reader.py --run "$size-careful" --arch large --real 2 --modern 2 --short 2 \
-  --check val-clean val-mixed real-test pdf-test short-test pdf-short-test "${reader[@]}"
+careful=(--arch large --real 2 --modern 2)
+python train/train_reader.py --run "$size-careful-1" "${reader[@]}" "${careful[@]}"
+python train/train_reader.py --run "$size-careful-2" "${reader[@]}" "${careful[@]}" --start "$size-careful-1" --seed 100003 "${again[@]}"
+python train/average.py --run "$size-careful" --of "$size-careful-1" "$size-careful-2"
 
 # The engine runs most layers with 8-bit weights. The runs' own folders keep the floats.
 python train/quantize.py --finder "$data/runs/$size-finder/finder.ntr" \

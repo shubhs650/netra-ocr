@@ -138,6 +138,21 @@ and 86.2%. The last 4,600 steps were for small images that hold a number or a sh
 longer than `base`. Both cost the same. More steps no longer help it: from step 28,000 to 34,000 its
 errors on made and real lines stayed the same. So fewer errors need a larger reader, or other data.
 
+**Averages** do help. A run that starts from the last one, with another `--seed` and a high rate, ends
+at another place that is about as good, and `train/average.py` takes the middle of both. On 1,500 lines
+of each set, before the change to 8 bits:
+
+| Reader alone | Second run | Third run | Their average |
+| --- | --- | --- | --- |
+| Clean made lines | 1.20 | 1.23 | **1.18** |
+| Damaged made lines | 4.60 | 4.49 | **4.43** |
+| Old English books | **0.26** | 0.27 | 0.27 |
+| Test PDFs of 2026 | 1.46 | 1.42 | **1.41** |
+| Made lines of a few characters | 8.75 | **8.71** | 8.73 |
+
+The careful reader gains as much. The weights in `models/` don't have this yet. Learning from the careful
+reader's scores, on the other hand, brought nothing: `DECISIONS.md` has the numbers.
+
 **The careful reader** is the design `large`, with twice the reader's multiply-adds. It learned from
 the same lines for 30,000 steps, and its errors stayed the same from step 26,000. It reads only lines
 with a character below 0.9 in confidence: 31% of the clean made lines and 9% of those from old books.
