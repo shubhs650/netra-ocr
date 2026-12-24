@@ -9,25 +9,34 @@
 - Two titles of the US Code of Federal Regulations, for technical and legal English. Works of the
   US government have no copyright.
 - Abstracts from arXiv, whose metadata is CC0.
+- Whole articles from PLOS journals of 2025 that are CC BY or CC0, listed in
+  train/data_sources/articles.tsv, and issues of the Federal Register of 2025, a work of the US
+  government. Only the language model learns from these: they have the references, table rows and
+  signs that books lack. The PDFs of the tests are older (train/data_sources/pdfs.tsv).
 """
 
 import argparse
 import csv
+import datetime
 import hashlib
 import html
 import io
+import json
 import re
 import sys
 import time
 import urllib.parse
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_fonts import get  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
+from netra.textgen import LOWERED, RAISED  # noqa: E402
 
 LIST = SOURCES / "books.tsv"
+ARTICLES = SOURCES / "articles.tsv"
 TEXT = DATA / "text"
 CATALOG = "https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv"
 MIRROR = "https://gutenberg.pglaf.org/cache/epub/{0}/pg{0}.txt"
@@ -35,6 +44,10 @@ CFR = "https://www.govinfo.gov/bulkdata/ECFR/title-{0}/ECFR-title{0}.xml"
 CFR_TITLES = {29: "Labor, with the safety rules for machines", 49: "Transportation"}
 ARXIV = "https://export.arxiv.org/api/query?search_query=cat:{}&start=0&max_results=1500&sortBy=submittedDate&sortOrder=ascending"
 ARXIV_KINDS = ["physics.ins-det", "physics.flu-dyn", "cond-mat.mtrl-sci", "q-bio.PE", "eess.SY"]
+PLOS_LIST = "https://api.plos.org/search?q=publication_date:%5B2025-{0:02d}-01T00:00:00Z%20TO%202025-{0:02d}-28T23:59:59Z%5D%20AND%20doc_type:full%20AND%20article_type:%22Research%20Article%22&fl=id&sort=id%20asc&rows=40&start=200&wt=json"
+PLOS = "https://journals.plos.org/plosone/article/file?id={}&type=manuscript"
+REGISTER = "https://www.govinfo.gov/bulkdata/FR/{0:%Y}/{0:%m}/FR-{0:%Y-%m-%d}.xml"
+REGISTER_DAYS = [datetime.date(2025, 1, 7) + datetime.timedelta(14 * i) for i in range(20)]
 
 # How many books of each kind, by words in the catalog's subjects and shelves.
 KINDS = {
@@ -98,11 +111,76 @@ def arxiv(kind):
     return [p for p in parts if len(p) > 20 and not re.search(r"[$\\{}^]", p)]
 
 
+def printed(e: ET.Element, sides: dict[str, dict]) -> str:
+    """The text of an XML element. `sides` names the tags of raised and lowered text."""
+    text = "".join([e.text or "", *(printed(c, sides) + (c.tail or "") for c in e)])
+    table = sides.get(e.tag)
+    if table and all(ord(c) in table for c in text.strip()):
+        return text.strip().translate(table)
+    return text
+
+
+def one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def rows_of(root: ET.Element, row: str, cells: tuple, sides) -> list[str]:
+    """The rows of the tables, each as one line."""
+    return [one_line(" ".join(printed(c, sides) for c in r if c.tag in cells)) for r in root.iter(row)]
+
+
+def article(name: str) -> tuple[str, list[str]]:
+    """Its licence's address, and its paragraphs, headings, references and rows of tables."""
+    root = ET.fromstring(get(PLOS.format(name)))
+    licence = root.find(".//license")
+    url = "" if licence is None else licence.get("{http://www.w3.org/1999/xlink}href", "")
+    if not re.search(r"creativecommons\.org/(licenses/by/|publicdomain/zero)", url):
+        return url, []
+    # Formulas are pictures or MathML, and sub-articles are the letters of the reviewers.
+    for child in list(root.iter()):
+        if child.tag in ("disp-formula", "inline-formula", "permissions", "journal-meta", "sub-article"):
+            after = child.tail
+            child.clear()
+            child.tail = after
+    sides = {"sup": RAISED, "sub": LOWERED}
+    parts = [one_line(printed(e, sides)) for tag in ("p", "title", "mixed-citation") for e in root.iter(tag)]
+    parts += rows_of(root, "tr", ("td", "th"), sides)
+    return url, [p for p in parts if len(p) > 8]
+
+
+def articles() -> list[list[str]]:
+    """The parts of each article that is listed. An article without an open licence leaves the list."""
+    names = [line.split("\t")[0] for line in ARTICLES.read_text().splitlines()[1:]]
+    with ThreadPoolExecutor(4) as pool:
+        found = list(pool.map(article, names))
+    listed = "\n".join(["doi\tlicence", *(f"{n}\t{url}" for n, (url, parts) in zip(names, found) if parts)])
+    ARTICLES.write_text(listed + "\n")
+    return [parts for _, parts in found if parts]
+
+
+def choose_articles():
+    names = [d["id"] for month in range(1, 13) for d in json.loads(get(PLOS_LIST.format(month)))["response"]["docs"]]
+    ARTICLES.write_text("\n".join(["doi\tlicence", *names]) + "\n")
+
+
+def register(day: datetime.date) -> list[str]:
+    try:
+        root = ET.fromstring(get(REGISTER.format(day)))
+    except Exception as e:
+        print(f"  no Federal Register of {day}: {e}")
+        return []
+    sides = {"SU": RAISED, "E": LOWERED}
+    parts = [one_line(printed(e, sides)) for tag in ("P", "HD", "FP", "TTITLE", "SUBJECT") for e in root.iter(tag)]
+    parts += rows_of(root, "ROW", ("ENT",), sides)
+    return [p for p in parts if len(p) > 8]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--update", action="store_true")
     if parser.parse_args().update:
         choose()
+        choose_articles()
     TEXT.mkdir(parents=True, exist_ok=True)
     rows = [line.split("\t") for line in LIST.read_text().splitlines()[1:]]
     out = {}
@@ -120,6 +198,11 @@ def main():
         out.setdefault(("test", "science"), []).extend(parts[-100:])
         out.setdefault(("train", "science"), []).extend(parts[:-100])
         time.sleep(3)  # as arXiv asks
+    for i, parts in enumerate(articles()):
+        out.setdefault(("test" if i % 10 == 9 else "train", "articles"), []).extend(parts)
+    with ThreadPoolExecutor(4) as pool:
+        for i, parts in enumerate(pool.map(register, REGISTER_DAYS)):
+            out.setdefault(("test" if i % 10 == 9 else "train", "register"), []).extend(parts)
     for (split, kind), parts in sorted(out.items()):
         (TEXT / f"{split}-{kind}.txt").write_text("\n".join(parts) + "\n")
         print(f"{split}-{kind}: {len(parts)} paragraphs, {sum(map(len, parts)) / 1e6:.1f} M characters")

@@ -13,6 +13,8 @@ Non-commercial data, benchmark test pages, and anything from Indra or OCRia are 
 | 77 PDFs that `train/data_sources/pdfs.tsv` lists | Our own tests on real modern pages (`train/read_pdfs.py`), never training | PLOS articles: CC BY. Federal Register, Morbidity and Mortality Weekly Report, US Geological Survey reports: public domain, as works of the US government | 2026-12-24 |
 | Project Gutenberg's texts of the same books | The true text of those lines | Public domain in the USA; no header, footer or name gets into a line | 2026-12-24 |
 | US Code of Federal Regulations, titles 29 and 49, from govinfo.gov | The same | Public domain, as a work of the US government | 2026-12-24 |
+| 480 articles of 2025 from PLOS journals, listed with their DOIs in `train/data_sources/articles.tsv` | Text for the language model only | CC BY 4.0, or CC0 for 16 of them; the list names it for each. The credit goes to the authors of each article at `https://doi.org/` and its DOI. We changed the text to plain lines and counted its strings | 2026-12-24 |
+| 20 issues of the Federal Register of 2025, from govinfo.gov, whose dates are in `train/fetch_text.py` | Text for the language model only | Public domain, as a work of the US government | 2026-12-24 |
 | Titles and abstracts of about 7,000 arXiv papers | The same | CC0, as all arXiv metadata | 2026-12-24 |
 | Damage, layouts, tables and drawings made by `train/netra` | Made pages and lines | Ours, Apache 2.0 | 2026-12-24 |
 

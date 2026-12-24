@@ -24,16 +24,17 @@ from netra.charset import CHARSET  # noqa: E402
 from netra.language import MAGIC, MOST_COST, NO_BACKOFF, UNIT  # noqa: E402
 
 BITS = 8  # for a symbol
-OTHER, DIGIT = 0, 1  # symbols that stand for more than one character
+OTHER = 0  # the symbol of rare characters
+ALIKE = ("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹", "₀₁₂₃₄₅₆₇₈₉")  # those of one group share a symbol: 1, 2, 3
 WORST = 1e-4  # share of the probability that is left for what has no node
 
 
 def make_texts(job) -> str:
-    from netra.textgen import Text
+    from netra.textgen import SOURCES, Text
 
-    split, part, count = job
+    split, part, count, more = job
     rng = random.Random(f"language {split} {part}")
-    text = Text(split, rng)
+    text = Text(split, rng, SOURCES | more)
     return "\n".join(
         text.line(rng.randint(8, 130)) if rng.random() < 0.4 else text.prose(rng.randint(30, 400))
         for _ in range(count)
@@ -43,10 +44,11 @@ def make_texts(job) -> str:
 def choose_symbols(text: str) -> dict[str, int]:
     """Digits share one symbol, since each is as likely as the others, and so do rare characters."""
     counts = Counter(text)
-    single = [c for c in CHARSET if not c.isascii() or not c.isdigit()]
-    single.sort(key=lambda c: -counts[c])
-    symbols = {c: i + 2 for i, c in enumerate(single[: (1 << BITS) - 2])}
-    return {c: DIGIT if "0" <= c <= "9" else symbols.get(c, OTHER) for c in CHARSET}
+    symbols = {c: i for i, group in enumerate(ALIKE, 1) for c in group}
+    single = sorted((c for c in CHARSET if c not in symbols), key=lambda c: -counts[c])
+    first = len(ALIKE) + 1
+    symbols |= {c: i for i, c in enumerate(single[: (1 << BITS) - first], first)}
+    return {c: symbols.get(c, OTHER) for c in CHARSET}
 
 
 class Counts:
@@ -202,12 +204,15 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("out", type=Path)
     p.add_argument("--order", type=int, default=6)
-    p.add_argument("--nodes", type=int, default=200_000)
+    p.add_argument("--nodes", type=int, default=300_000)
     p.add_argument("--lines", type=int, default=800_000)
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--articles", type=int, default=40)
+    p.add_argument("--register", type=int, default=30)
     a = p.parse_args()
+    more = {k: n for k, n in (("articles", a.articles), ("register", a.register)) if n}
     start = time.time()
-    jobs = [("train", part, a.lines // 16) for part in range(16)]
+    jobs = [("train", part, a.lines // 16, more) for part in range(16)]
     with ProcessPoolExecutor(a.workers) as pool:
         text = "\n".join(pool.map(make_texts, jobs))
     print(f"{len(text) / 1e6:.1f} M characters, {time.time() - start:.0f} s", flush=True)
@@ -217,7 +222,7 @@ def main():
     write(a.out, symbols, kept, weigh_backoffs(kept))
     print(f"{a.out}: {a.out.stat().st_size / 1e6:.2f} MB, nodes of each length:",
           *(len(keys) for keys, _ in kept), flush=True)
-    bits = bits_per_character(make_texts(("test", 0, 400)), a.out)
+    bits = bits_per_character(make_texts(("test", 0, 400, more)), a.out)
     print(f"{bits:.3f} bits a character on unseen texts, {time.time() - start:.0f} s")
 
 
