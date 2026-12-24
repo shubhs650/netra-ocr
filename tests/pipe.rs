@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Sends streams of pages through the workers. The output has to be the same for any number of
-//! threads, and no damaged stream may cause a panic or leave the output incomplete.
+//! threads, and no damaged stream may cause a panic or leave the output incomplete. Workers without
+//! a page have to help with the last one.
 //!
 //!     pipe [FOLDER]     also writes one sample in each format into the folder
 
 use netra::output::Format;
 use netra::page::{GreyPage, Line, PageText, Word};
-use netra::serve::{Totals, serve};
+use netra::serve::{Reader, Totals, serve};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const PAGES: usize = 40;
 const DAMAGED: usize = 3000;
@@ -76,28 +80,107 @@ fn stream(random: &mut Random, pages: usize) -> Vec<Vec<u8>> {
 
 /// Stands in for reading a page: its words are made of the pixels, so any mix-up shows. Some
 /// pages take much longer than others.
-fn read(page: &GreyPage, count: &mut usize) -> Result<PageText, String> {
-    *count += 1;
-    let mut text = PageText { width: page.width, height: page.height, lines: Vec::new() };
-    for y in 0..page.height.min(4) {
+struct Hasher {
+    /// Lets a page's worker do nothing until another one has helped.
+    is_lazy: bool,
+}
+
+struct Rows {
+    rows: Vec<Vec<u8>>,
+    times: usize,
+    next: AtomicUsize,
+    hashes: Mutex<Vec<(usize, u32)>>,
+}
+
+impl Rows {
+    fn hash_all(&self) {
+        while let Some(row) = self.rows.get(self.next.fetch_add(1, Ordering::Relaxed)) {
+            self.hash(row);
+        }
+    }
+
+    fn hash(&self, row: &[u8]) {
         let mut hash = 7u32;
-        for _ in 0..if page.width % 3 == 0 { 2000 } else { 1 } {
-            for &pixel in page.row(y) {
+        for _ in 0..self.times {
+            for &pixel in &row[1..] {
                 hash = hash.wrapping_mul(31).wrapping_add(pixel as u32);
             }
         }
-        let bounds = [0, y as i32, page.width as i32, y as i32 + 1];
-        let word = format!("{:08x}", hash);
-        let words = vec![Word { text: word.clone(), confidence: 0.5, bounds }];
-        text.lines.push(Line { text: word, confidence: 0.5, bounds, block: y / 2, words });
+        self.hashes.lock().unwrap().push((row[0] as usize, hash));
     }
-    Ok(text)
+
+    fn done(&self) -> usize {
+        self.hashes.lock().unwrap().len()
+    }
+}
+
+impl Reader for Hasher {
+    type Memory = usize;
+    type Share = Arc<Rows>;
+
+    fn new_memory(&self) -> usize {
+        0
+    }
+
+    fn read(
+        &self,
+        page: &GreyPage,
+        memory: &mut usize,
+        call: &impl Fn(&Arc<Rows>),
+    ) -> Result<PageText, String> {
+        *memory += 1;
+        let numbered = |y: usize| [&[y as u8], page.row(y)].concat();
+        let share = Arc::new(Rows {
+            rows: (0..page.height.min(4)).map(numbered).collect(),
+            times: if page.width % 3 == 0 { 2000 } else { 1 },
+            next: AtomicUsize::new(0),
+            hashes: Mutex::new(Vec::new()),
+        });
+        let start = Instant::now();
+        while self.is_lazy && share.done() < share.rows.len() {
+            call(&share);
+            if start.elapsed() > Duration::from_secs(20) {
+                fail("nobody helps with the last page");
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        call(&share);
+        share.hash_all();
+        while share.done() < share.rows.len() {
+            std::thread::yield_now();
+        }
+
+        let mut hashes = std::mem::take(&mut *share.hashes.lock().unwrap());
+        hashes.sort_unstable();
+        let mut text = PageText { width: page.width, height: page.height, lines: Vec::new() };
+        for (y, hash) in hashes {
+            let bounds = [0, y as i32, page.width as i32, y as i32 + 1];
+            let word = format!("{:08x}", hash);
+            let words = vec![Word { text: word.clone(), confidence: 0.5, bounds }];
+            text.lines.push(Line { text: word, confidence: 0.5, bounds, block: y / 2, words });
+        }
+        Ok(text)
+    }
+
+    fn help(&self, share: &Arc<Rows>, memory: &mut usize) {
+        *memory += 1;
+        share.hash_all();
+    }
 }
 
 fn run(input: &[u8], format: Format, threads: usize) -> (Result<Totals, &'static str>, String) {
+    run_with(&Hasher { is_lazy: false }, input, format, threads)
+}
+
+fn run_with(
+    reader: &Hasher,
+    input: &[u8],
+    format: Format,
+    threads: usize,
+) -> (Result<Totals, &'static str>, String) {
     let mut output = Vec::new();
     let mut input = input;
-    let result = serve(&mut input, &mut output, format, threads, || 0, read);
+    let result = serve(&mut input, &mut output, format, threads, reader);
     (result, String::from_utf8(output).unwrap_or_default())
 }
 
@@ -125,6 +208,18 @@ fn main() {
             }
         }
     }
+
+    let pixels: Vec<u8> = (0..50 * 40).map(|_| random.below(256) as u8).collect();
+    let page = message(1, [0, 0, 50, 40, 50, 200], &pixels);
+    let one = [page, message(4, [1, 0, 0, 0, 0, 0], &[])].concat();
+    let (_, expected) = run(&one, Format::Json, 1);
+    for threads in [2, 5] {
+        let (_, output) = run_with(&Hasher { is_lazy: true }, &one, Format::Json, threads);
+        if output != expected {
+            fail("a page is not the same with help");
+        }
+    }
+    println!("ok other workers help with the last page");
 
     let (mut refused, mut accepted) = (0, 0);
     for i in 0..DAMAGED {

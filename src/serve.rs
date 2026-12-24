@@ -2,10 +2,12 @@
 
 //! Reads pages from the page source, hands each to a worker, and writes the results in order.
 //!
-//! The calling thread receives pages. Each worker takes a whole page and shares nothing with the
-//! others but the models, so the output is the same for any number of threads. There are only a
-//! few page buffers, so when all workers are busy the page source has to wait.
+//! The calling thread receives pages, and each worker takes a whole one. If there are more workers
+//! than pages, as at the end of a document, those without a page help with the others' pages. The
+//! results have their place in the output, which is therefore the same for any number of threads.
+//! There are only a few page buffers, so when all workers are busy the page source has to wait.
 
+use crate::crew::{Crew, Task};
 use crate::message::{MAX_PAGES, Message, receive};
 use crate::output::{Finished, Format, Source};
 use crate::page::{GreyPage, PageText};
@@ -24,6 +26,28 @@ struct Job {
 enum Work {
     Image(GreyPage),
     Done(Result<PageText, String>),
+}
+
+/// Reads the pages for `serve`, whose threads share it.
+pub trait Reader: Sync {
+    /// What each worker keeps from one page to the next.
+    type Memory;
+    /// Gives other workers access to a page that is being read.
+    type Share: Send + Clone;
+
+    fn new_memory(&self) -> Self::Memory;
+
+    /// Reads one page. `call` hands the share to workers that have nothing else to do. It costs
+    /// little, so call it often.
+    fn read(
+        &self,
+        page: &GreyPage,
+        memory: &mut Self::Memory,
+        call: &impl Fn(&Self::Share),
+    ) -> Result<PageText, String>;
+
+    /// Does a part of another worker's page, or nothing if no part is left.
+    fn help(&self, share: &Self::Share, memory: &mut Self::Memory);
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -59,17 +83,16 @@ impl<W: Write> Sink<'_, W> {
     }
 }
 
-/// Reads every page of `input`. `new` makes a worker's memory, and `read` reads one image with it.
+/// Reads every page of `input` with `threads` workers.
 ///
 /// If `input` is damaged, the pages before the damage are still written, and the output is
 /// complete in its format.
-pub fn serve<R: Read, W: Write + Send, S>(
-    input: &mut R,
+pub fn serve<I: Read, W: Write + Send, R: Reader>(
+    input: &mut I,
     output: &mut W,
     format: Format,
     threads: usize,
-    new: impl Fn() -> S + Sync,
-    read: impl Fn(&GreyPage, &mut S) -> Result<PageText, String> + Sync,
+    reader: &R,
 ) -> Result<Totals, &'static str> {
     let threads = threads.max(1);
     // One page for each worker, one that waits, and one that is on its way.
@@ -78,7 +101,7 @@ pub fn serve<R: Read, W: Write + Send, S>(
     for _ in 0..buffers {
         empty.push(GreyPage::default());
     }
-    let jobs: Queue<Job> = Queue::new(buffers);
+    let crew: Crew<Job, R::Share> = Crew::new(threads, buffers);
     let sink = Mutex::new(Sink {
         output,
         waiting: BTreeMap::new(),
@@ -91,12 +114,19 @@ pub fn serve<R: Read, W: Write + Send, S>(
     let received = std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
-                let mut state = new();
-                while let Some(job) = jobs.pop() {
+                let mut memory = reader.new_memory();
+                while let Some(task) = crew.next() {
+                    let job = match task {
+                        Task::Page(job) => job,
+                        Task::Help(share) => {
+                            reader.help(&share, &mut memory);
+                            continue;
+                        }
+                    };
                     let is_read = matches!(job.work, Work::Image(_));
                     let result = match job.work {
                         Work::Image(image) => {
-                            let text = read(&image, &mut state);
+                            let text = reader.read(&image, &mut memory, &|share| crew.call(share));
                             empty.push(image);
                             text.map(|text| (text, Source::Image))
                         }
@@ -113,13 +143,13 @@ pub fn serve<R: Read, W: Write + Send, S>(
                     if sink.is_broken {
                         // Nobody reads the output, so stop the receiver too.
                         empty.close();
-                        jobs.close();
+                        crew.close();
                     }
                 }
             });
         }
-        let received = receive_all(input, &empty, &jobs);
-        jobs.close();
+        let received = receive_all(input, &empty, &crew);
+        crew.close();
         received
     });
 
@@ -139,10 +169,10 @@ pub fn serve<R: Read, W: Write + Send, S>(
     received.map(|()| sink.totals)
 }
 
-fn receive_all<R: Read>(
-    input: &mut R,
+fn receive_all<I: Read, H>(
+    input: &mut I,
     empty: &Queue<GreyPage>,
-    jobs: &Queue<Job>,
+    crew: &Crew<Job, H>,
 ) -> Result<(), &'static str> {
     let mut seen: Vec<bool> = Vec::new();
     let mut count = 0;
@@ -177,7 +207,7 @@ fn receive_all<R: Read>(
         }
         seen[turn] = true;
         count += 1;
-        jobs.push(Job { turn, page: received.page, dpi: received.dpi, work });
+        crew.add(Job { turn, page: received.page, dpi: received.dpi, work });
     }
 }
 

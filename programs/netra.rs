@@ -4,9 +4,9 @@
 //! text to standard output. `ocr` starts both.
 
 use netra::output::Format;
-use netra::page::GreyPage;
-use netra::read::{Models, PageWork, read_page};
-use netra::serve::serve;
+use netra::page::{GreyPage, PageText};
+use netra::read::{Models, PageWork, Share, help, read_shared_page};
+use netra::serve::{Reader, serve};
 use std::time::Instant;
 
 const USAGE: &str =
@@ -19,6 +19,36 @@ struct Options {
     has_stats: bool,
 }
 
+/// Pages with a sound text layer need no models, so a missing one only fails the others.
+struct PageReader {
+    models: Result<Models, String>,
+}
+
+impl Reader for PageReader {
+    type Memory = PageWork;
+    type Share = Share;
+
+    fn new_memory(&self) -> PageWork {
+        PageWork::new()
+    }
+
+    fn read(
+        &self,
+        page: &GreyPage,
+        memory: &mut PageWork,
+        call: &impl Fn(&Share),
+    ) -> Result<PageText, String> {
+        let models = self.models.as_ref().map_err(|message| message.clone())?;
+        Ok(read_shared_page(models, page, memory, call))
+    }
+
+    fn help(&self, share: &Share, memory: &mut PageWork) {
+        if let Ok(models) = &self.models {
+            help(models, share, memory);
+        }
+    }
+}
+
 fn main() {
     let options = match options() {
         Ok(options) => options,
@@ -29,14 +59,11 @@ fn main() {
     };
     let start = Instant::now();
     let folder = &options.models;
-    let models = Models::load(&format!("{}/finder.ntr", folder), &format!("{}/reader.ntr", folder));
-    // Pages with a sound text layer need no models, so a missing one only fails the others.
-    let read = |page: &GreyPage, work: &mut PageWork| match &models {
-        Ok(models) => Ok(read_page(models, page, work)),
-        Err(error) => Err(format!("the models in {} don't load: {}", folder, error.0)),
-    };
+    let models = Models::load(&format!("{}/finder.ntr", folder), &format!("{}/reader.ntr", folder))
+        .map_err(|error| format!("the models in {} don't load: {}", folder, error.0));
+    let reader = PageReader { models };
     let (mut input, mut output) = (std::io::stdin().lock(), std::io::stdout());
-    let result = serve(&mut input, &mut output, options.format, options.cores, PageWork::new, read);
+    let result = serve(&mut input, &mut output, options.format, options.cores, &reader);
     match result {
         Ok(totals) => {
             if options.has_stats {
