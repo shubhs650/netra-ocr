@@ -183,6 +183,9 @@ def load(name: str, home: Path):
         case "ocria-nano-1" | "ocria-nano-1.5":
             return Ocria()
         case "netra":
+            wide = subprocess.run([Path(__file__).resolve().parent.parent / "tools/has-wide.sh"]).returncode == 0
+            return Netra("netra-proved-wide" if wide else "netra-proved")
+        case "netra-avx2":
             return Netra("netra-proved")
         case "netra-unproved":
             return Netra("netra")

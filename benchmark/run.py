@@ -38,9 +38,10 @@ ENVIRONMENTS = {
     "ocria-nano-1": "ocria1",
     "ocria-nano-1.5": "ocria15",
     "netra": "score",
+    "netra-avx2": "score",
     "netra-unproved": "score",
 }
-DEFAULT = "netra,indra-tiny,indra,ocria-nano-1,ocria-nano-1.5,tesseract,ppocr-tiny,ppocr-small"
+DEFAULT = "netra,netra-avx2,indra-tiny,indra,ocria-nano-1,ocria-nano-1.5,tesseract,ppocr-tiny,ppocr-small"
 SECONDS_FOR_A_PAGE = 300
 
 
