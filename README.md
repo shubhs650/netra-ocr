@@ -24,7 +24,7 @@ The text of a PDF, as plain text, JSON or hOCR (this needs `pip install pypdfium
 ```
 
 JSON and hOCR say which lines are running heads, footers and page numbers. `--format body` gives plain
-text without them.
+text without them, and with words in one piece that a line's end splits.
 
 Speed of the kernels on your machine, with 1 thread and with 4:
 

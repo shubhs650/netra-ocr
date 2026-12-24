@@ -5,7 +5,7 @@
 
 use netra::output::Format;
 use netra::page::{GreyPage, PageText};
-use netra::read::{Models, PageWork, Share, help, read_shared_page};
+use netra::read::{Models, PageWork, Share, complete, help, read_shared_page};
 use netra::serve::{Reader, serve};
 use std::time::Instant;
 
@@ -40,6 +40,10 @@ impl Reader for PageReader {
     ) -> Result<PageText, String> {
         let models = self.models.as_ref().map_err(|message| message.clone())?;
         Ok(read_shared_page(models, page, memory, call))
+    }
+
+    fn complete(&self, page: &mut PageText) {
+        complete(self.models.as_ref().ok(), page);
     }
 
     fn help(&self, share: &Share, memory: &mut PageWork) {

@@ -19,6 +19,7 @@ pub mod dwconv;
 pub mod elementwise;
 pub mod gemm;
 pub mod heads;
+pub mod hyphens;
 pub mod jpeg;
 pub mod language;
 pub mod lines;

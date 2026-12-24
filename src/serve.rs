@@ -9,8 +9,7 @@
 
 use crate::crew::{Crew, Task};
 use crate::jpeg::Decoder;
-use crate::heads::mark_heads;
-use crate::message::{receive, Message, MAX_PAGES};
+use crate::message::{MAX_PAGES, Message, receive};
 use crate::output::{Finished, Format, Source};
 use crate::page::{GreyPage, PageText};
 use crate::queue::Queue;
@@ -49,6 +48,10 @@ pub trait Reader: Sync {
         memory: &mut Self::Memory,
         call: &impl Fn(&Self::Share),
     ) -> Result<PageText, String>;
+
+    /// Finds out about a page from a text layer what `read` finds out about an image, too: what
+    /// kind of line each one is, and which words the lines' ends split.
+    fn complete(&self, page: &mut PageText);
 
     /// Does a part of another worker's page, or nothing if no part is left.
     fn help(&self, share: &Self::Share, memory: &mut Self::Memory);
@@ -149,7 +152,7 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                                 .map(|text| (text, Source::Image))
                         }
                         Work::Done(result) => result.map(|mut text| {
-                            mark_heads(&mut text);
+                            reader.complete(&mut text);
                             (text, Source::TextLayer)
                         }),
                     };

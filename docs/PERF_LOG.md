@@ -708,3 +708,26 @@ Time of `repaint` alone, on one thread: 0.54 ms for the median of 138 whole page
 were chosen because they have light text, 1.2 ms on average, and 12.7 ms for the worst page of a
 usual size, a poster with photos. It takes 1 MB more memory for a page without boxes, and a copy of
 the page for one with them.
+
+## 2026-12-24: contents pages, and words that a line's end splits (machine A)
+
+More useful text, for less than 0.1 ms a page.
+
+On 105 contents pages of the 2026 documents, 1,915 of 2,186 lines with a row of dots ended in the
+dots, and the page's number was a line of its own. Now 933 of 2,031 do. In most of those, the reader
+gives nothing for the number after dense dots, which new weights should mend. Lines that are only a
+number went from 674 to 132.
+
+`--format body` now joins split words. `train/test_hyphens.py`, on 822 documents:
+
+| Words | Joined wrongly | If all lost their hyphens |
+| --- | --- | --- |
+| 11,107 from pages of the training documents, which the rule was made with | 1.49% | 8.32% |
+| 2,387 from pages of the test documents | 1.93% | 7.75% |
+
+What is right was not checked by hand but by counting which form is more frequent, and some of the
+mistakes are words that are written both ways, such as "post-operative".
+
+The four numbers of the rule come from a logistic regression, rounded. With only two of the three
+costs, 2.0% of the test words were wrong. Six more properties, such as the lengths of the halves,
+brought it from 1.5% to 1.35%, which is not worth the code.
