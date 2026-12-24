@@ -21,6 +21,22 @@ from netra.paths import DATA  # noqa: E402
 _maker = {}
 
 
+def finder_scale(page, rng) -> float:
+    """About what `pipeline.finder_scale` finds: small print is enlarged, and large print reduced.
+    Here it comes from the true heights, and is as far off as an estimate may be."""
+    from netra.pipeline import BEST_HEIGHT, GOOD_HEIGHTS, MOST_COARSE, MOST_FINE
+
+    times = 1.0
+    if page.lines:
+        heights = np.array([line.height for line in page.lines]) / 2  # at 100 dpi
+        usual, least = np.median(heights), np.percentile(heights, 5)
+        if usual < GOOD_HEIGHTS[0]:
+            times = min(BEST_HEIGHT / usual, MOST_FINE)
+        elif least > GOOD_HEIGHTS[1]:
+            times = max(BEST_HEIGHT / least, MOST_COARSE)
+    return 2 / (times * rng.uniform(0.8, 1.25))
+
+
 def one(job):
     import cv2
 
@@ -40,7 +56,7 @@ def one(job):
         lines = [{"text": t, **asdict(line)} for t, line in zip(page.texts, page.lines)]
         (out / f"{i:05d}.json").write_text(json.dumps({"dpi": 200, "lines": lines}, ensure_ascii=False))
         return i
-    image, frame = FastPage(page.grey).finder_input()
+    image, frame = FastPage(page.grey).finder_input(scale=finder_scale(page, maker.rng))
     core, size, counts = targets(image.shape, frame, page.lines, page.ignore)
     part = out / f"{i:05d}.part"
     with open(part, "wb") as f:

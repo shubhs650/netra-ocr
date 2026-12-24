@@ -16,7 +16,7 @@ from .paths import DATA, SOURCES
 
 # How often each kind of font is used, and how often each style of a family.
 CATEGORIES = {"Serif": 48, "Sans Serif": 36, "Monospace": 9, "Display": 7}
-STYLES = {"regular": 64, "italic": 16, "bold": 16, "bold italic": 4}
+STYLES = {"regular": 60, "italic": 21, "bold": 15, "bold italic": 4}
 # Fonts that stand for those of most printed documents, or for old print, come up more often.
 COMMON = {
     "Tinos": 14, "Arimo": 14, "Cousine": 14, "Carlito": 6, "Caladea": 6, "Latin Modern": 14,

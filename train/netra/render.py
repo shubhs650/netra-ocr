@@ -20,6 +20,8 @@ RAISED_BACK = {v: chr(k) if isinstance(k, int) else k for k, v in RAISED.items()
 RAISED_BACK = {(chr(k) if isinstance(k, int) else k): v for k, v in RAISED_BACK.items()}
 LOWERED_BACK = {chr(v) if isinstance(v, int) else v: chr(k) for k, v in LOWERED.items()}
 
+FRACTION_PARTS = {"½": "12", "¼": "14", "¾": "34", "⅛": "18", "⅜": "38", "⅝": "58", "⅞": "78"}
+
 
 @dataclass
 class Style:
@@ -31,6 +33,8 @@ class Style:
     emphasis: Font | None = None  # some words are in this font
     raise_digits: bool = False  # draw raised digits from plain ones, as typesetters do
     shake: float = 0.0  # how far letters are off their place, in ems, as from a typewriter
+    apart: float = 0.0  # ems of space around ; : ! ? and inside quotes, as in old books
+    small: float = 0.78  # size of small capitals, in that of the capitals
 
     @property
     def top(self):
@@ -53,6 +57,9 @@ def random_style(fonts: Fonts, rng: random.Random, size: float, categories=CATEG
     style.raise_digits = rng.random() < 0.6
     if rng.random() < {"Monospace": 0.45, "Serif": 0.08}.get(font.category, 0.02):
         style.shake = rng.uniform(0.01, 0.045)
+    if font.category == "Serif" and rng.random() < 0.12:
+        style.apart = rng.uniform(0.06, 0.28)
+    style.small = rng.uniform(0.7, 0.86)
     return style
 
 
@@ -82,6 +89,23 @@ class Pen:
         size = style.size
         start = 0
         for i, c in enumerate(text):
+            if style.apart and len(text) > 1 and (c in ";:!?”’" and i or c in "“‘"):
+                # Old books set these marks apart, but nobody writes that as a space.
+                gap = style.apart * size
+                if i > start:
+                    x = self._run(x, y, text[start:i], font, size, style, tone)
+                    start = i
+                if c in "“‘":
+                    x = self._run(x, y, c, font, size, style, tone) + gap if c in font.chars else x
+                    start = i + (c in font.chars)
+                elif c != "’" or i + 1 == len(text):
+                    x += gap
+            if style.raise_digits and c in FRACTION_PARTS and font.chars.issuperset("0123456789"):
+                if i > start:
+                    x = self._run(x, y, text[start:i], font, size, style, tone)
+                start = i + 1
+                x = self.fraction(x, y, *FRACTION_PARTS[c], font, size, style, tone)
+                continue
             raised, lowered = RAISED_BACK.get(c), LOWERED_BACK.get(c)
             small = raised or lowered
             if c in font.chars and not (small and style.raise_digits):
@@ -100,8 +124,32 @@ class Pen:
             x = self._run(x, y, text[start:], font, size, style, tone)
         return x
 
-    def line(self, x, y, text, style: Style, tone=255, gaps=None) -> float:
-        """Draws text from x on, with its baseline at y, and returns its end."""
+    def fraction(self, x, y, over, under, font, size, style, tone):
+        """A small fraction with a level bar, as in old type."""
+        part = 0.52 * size
+        face = font.at(part, style.engine)
+        wide = max(face.getlength(over), face.getlength(under))
+        x += 0.04 * size
+        bar = y - 0.27 * size
+        self.draw.text((x + (wide - face.getlength(over)) / 2, bar - 0.07 * size), over, font=face, fill=tone, anchor="ls")
+        self.draw.text((x + (wide - face.getlength(under)) / 2, bar + 0.09 * size), under, font=face, fill=tone, anchor="lt")
+        self.draw.line((x, bar, x + wide, bar), fill=tone, width=max(1, round(0.04 * size)))
+        return x + wide + 0.06 * size
+
+    def small_capitals(self, x, y, word, font, style: Style, tone=255):
+        """The word in capitals, with its small letters as small capitals."""
+        for c in word:
+            shown = c.upper()
+            size = style.size * style.small if c.islower() and len(shown) == 1 else style.size
+            if shown not in font.chars or len(shown) != 1:
+                x = self.word(x, y, shown, font, style, tone)
+            else:
+                x = self._run(x, y, shown, font, size, style, tone) + 0.02 * style.size
+        return x
+
+    def line(self, x, y, text, style: Style, tone=255, gaps=None, capitals=None) -> float:
+        """Draws text from x on, with its baseline at y, and returns its end. `capitals` has the
+        words, by their place in the line, that are in small capitals."""
         gap = style.font.at(style.size, style.engine).getlength(" ") * style.space + style.tracking
         gap = max(gap, 0.12 * style.size)
         for i, word in enumerate(text.split(" ")):
@@ -112,7 +160,10 @@ class Pen:
             font = style.font
             if style.emphasis is not None and self.rng.random() < 0.3:
                 font = style.emphasis
-            x = self.word(x, y, word, font, style, tone)
+            if capitals and i in capitals:
+                x = self.small_capitals(x, y, capitals[i], font, style, tone)
+            else:
+                x = self.word(x, y, word, font, style, tone)
         return x
 
     def pixels(self) -> np.ndarray:
@@ -147,7 +198,7 @@ class LineMaker:
         r = self.rng
         return r.randint(1, 12) if r.random() < 0.2 else r.randint(10, 45) if r.random() < 0.55 else r.randint(45, 95)
 
-    def strip(self, text: str, style: Style, neighbors=True):
+    def strip(self, text: str, style: Style, neighbors=True, capitals=None):
         """The ink of one line with what is around it, and its box."""
         r = self.rng
         face = style.font.at(style.size, style.engine)
@@ -158,7 +209,7 @@ class LineMaker:
         pen = Pen(self.fonts, r, height, width)
         x = MARGIN + r.random()
         base = above + style.top + r.random()
-        pen.line(x, base, text, style)
+        pen.line(x, base, text, style, capitals=capitals)
         span = ink_span(pen.pixels())
         if span is None:
             return None
@@ -211,13 +262,27 @@ class LineMaker:
         line = Line((x0 + x1) / 2, cy, math.cos(slope), math.sin(slope), x1 - x0, high)
         return FastPage(grey, levels=2 if step < 3 else 5).cut(line)
 
+    def capitals(self, text):
+        """Some words of a line in small capitals, which are written as capitals."""
+        r, words = self.rng, text.split(" ")
+        first = 0 if r.random() < 0.6 else r.randrange(len(words))
+        count = len(words) if r.random() < 0.3 else r.randint(1, 3)
+        chosen = {i: words[i] for i in range(first, min(first + count, len(words)))
+                  if words[i].isascii() and any(c.islower() for c in words[i])}
+        if r.random() < 0.3:
+            chosen = {i: w.lower() for i, w in chosen.items()}
+        return " ".join(w.upper() if i in chosen else w for i, w in enumerate(words)), chosen
+
     def raw(self, level: float | None = None):
         """One line before it is cut out: the scan, its box and its text."""
         r = self.rng
         while True:
             text = self.text.line(self.length())
             style = random_style(self.fonts, r, self.size(), self.categories)
-            made = self.strip(text, style)
+            capitals = None
+            if r.random() < 0.06:
+                text, capitals = self.capitals(text)
+            made = self.strip(text, style, capitals=capitals)
             if made is None:
                 continue
             ink, box = made
