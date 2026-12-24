@@ -9,10 +9,11 @@
 - Two titles of the US Code of Federal Regulations, for technical and legal English. Works of the
   US government have no copyright.
 - Abstracts from arXiv, whose metadata is CC0.
-- Whole articles from PLOS journals of 2025 that are CC BY or CC0, listed in
-  train/data_sources/articles.tsv, and issues of the Federal Register of 2025, a work of the US
-  government. Only the language model learns from these: they have the references, table rows and
-  signs that books lack. The PDFs of the tests are older (train/data_sources/pdfs.tsv).
+- Whole articles from PLOS journals that are CC BY or CC0, listed in
+  train/data_sources/articles.tsv, and issues of the Federal Register, a work of the US government.
+  Only the language model learns from these: they have the references, table rows and signs that
+  books lack. All are first published in 2026, after the public benchmarks were made, and none is
+  among our own test documents.
 """
 
 import argparse
@@ -44,10 +45,10 @@ CFR = "https://www.govinfo.gov/bulkdata/ECFR/title-{0}/ECFR-title{0}.xml"
 CFR_TITLES = {29: "Labor, with the safety rules for machines", 49: "Transportation"}
 ARXIV = "https://export.arxiv.org/api/query?search_query=cat:{}&start=0&max_results=1500&sortBy=submittedDate&sortOrder=ascending"
 ARXIV_KINDS = ["physics.ins-det", "physics.flu-dyn", "cond-mat.mtrl-sci", "q-bio.PE", "eess.SY"]
-PLOS_LIST = "https://api.plos.org/search?q=publication_date:%5B2025-{0:02d}-01T00:00:00Z%20TO%202025-{0:02d}-28T23:59:59Z%5D%20AND%20doc_type:full%20AND%20article_type:%22Research%20Article%22&fl=id&sort=id%20asc&rows=40&start=200&wt=json"
+PLOS_LIST = "https://api.plos.org/search?q=publication_date:%5B2026-{0:02d}-01T00:00:00Z%20TO%202026-{0:02d}-28T23:59:59Z%5D%20AND%20doc_type:full%20AND%20article_type:%22Research%20Article%22&fl=id&sort=id%20asc&rows=40&start=200&wt=json"
 PLOS = "https://journals.plos.org/plosone/article/file?id={}&type=manuscript"
 REGISTER = "https://www.govinfo.gov/bulkdata/FR/{0:%Y}/{0:%m}/FR-{0:%Y-%m-%d}.xml"
-REGISTER_DAYS = [datetime.date(2025, 1, 7) + datetime.timedelta(14 * i) for i in range(20)]
+REGISTER_DAYS = [datetime.date(2026, 1, 8) + datetime.timedelta(14 * i) for i in range(24)]
 
 # How many books of each kind, by words in the catalog's subjects and shelves.
 KINDS = {
@@ -158,8 +159,16 @@ def articles() -> list[list[str]]:
     return [parts for _, parts in found if parts]
 
 
+def test_documents() -> str:
+    """The addresses of the documents that `fetch_pdfs.py` keeps for tests."""
+    rows = [line.split("\t") for line in (SOURCES / "pdfs_2026.tsv").read_text().splitlines()]
+    return "\n".join("\t".join(row) for row in rows if row[2] == "test")
+
+
 def choose_articles():
     names = [d["id"] for month in range(1, 13) for d in json.loads(get(PLOS_LIST.format(month)))["response"]["docs"]]
+    tests = test_documents()
+    names = [name for name in names if name not in tests]
     ARTICLES.write_text("\n".join(["doi\tlicence", *names]) + "\n")
 
 
@@ -200,8 +209,10 @@ def main():
         time.sleep(3)  # as arXiv asks
     for i, parts in enumerate(articles()):
         out.setdefault(("test" if i % 10 == 9 else "train", "articles"), []).extend(parts)
+    tests = test_documents()
+    days = [day for day in REGISTER_DAYS if f"FR-{day}" not in tests]
     with ThreadPoolExecutor(4) as pool:
-        for i, parts in enumerate(pool.map(register, REGISTER_DAYS)):
+        for i, parts in enumerate(pool.map(register, days)):
             out.setdefault(("test" if i % 10 == 9 else "train", "register"), []).extend(parts)
     for (split, kind), parts in sorted(out.items()):
         (TEXT / f"{split}-{kind}.txt").write_text("\n".join(parts) + "\n")
