@@ -204,6 +204,14 @@ def small_weights_reader(g):
     small_reader(g)
 
 
+@case(4, 41)
+def small_weights_long_windows(g):
+    x = g.conv(g.conv(0, 32, 3, act="relu"), 40, (4, 1), pad=(0, 0), act="relu")
+    for k in (11, 15):
+        x = g.add(x, g.conv(g.depthwise(x, (1, k), act="relu"), 40, act="relu"))
+    g.conv(x, 33)
+
+
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)

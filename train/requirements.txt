@@ -6,3 +6,4 @@ pillow
 opencv-python-headless
 numba
 fonttools
+pypdfium2
