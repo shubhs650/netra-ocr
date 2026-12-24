@@ -36,6 +36,7 @@ unless you pass `--again`.
 | `run.py` | Starts one worker per core, hands out pages, and keeps text, times and memory |
 | `score.py` | Scores the text |
 | `report.py` | Writes the tables |
+| `compare.py` | Compares two versions of our engine page by page, with the range of the difference |
 | `overlap.py` | Looks for text that training lines share with these pages |
 
 ## Hosts

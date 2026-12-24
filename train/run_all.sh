@@ -45,6 +45,8 @@ for some in book:800 index:500 lexicon:500 spread:400; do
   python train/make_pages.py --name columns --kind "${some%:*}" --first $first --pages "${some#*:}" --workers "$makers"
   first=$((first + ${some#*:}))
 done
+# Charts and ruled tables, whose rules aren't text.
+python train/make_pages.py --name charts --kind charts --pages 800 --workers "$makers"
 # Small images with a title, a cell or a number, and lines with only a few characters.
 python train/make_pages.py --name made --pages 3000 --blocks 20 --workers "$makers"
 python train/make_pages.py --name letters --pages 1200 --blocks 30 --letters --workers "$makers"
@@ -82,7 +84,7 @@ until [ "$(ls "$data"/lines/train/*.npz 2>/dev/null | wc -l)" -ge 24 ]; do
 done
 
 # Each model learns in two rounds, and the average of both is better than either.
-finder+=(--data train,pdf,columns --blocks made,pdf,letters,pdf-letters --check val pdf-val --check-blocks made-val pdf-val)
+finder+=(--data train,pdf,columns,pdf,charts --blocks made,pdf,letters,pdf-letters --check val pdf-val --check-blocks made-val pdf-val)
 python train/train_finder.py --run "$size-finder-1" "${finder[@]}"
 python train/train_finder.py --run "$size-finder-2" "${finder[@]}" --start "$size-finder-1" --seed 100003 "${finder_again[@]}"
 python train/average.py --run "$size-finder" --of "$size-finder-1" "$size-finder-2"

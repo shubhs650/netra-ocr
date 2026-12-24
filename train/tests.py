@@ -160,6 +160,17 @@ def test_tears():
     assert count_tears(truth, found, counts) == (4, 1)
 
 
+def test_strays():
+    """Found pieces that touch no text are strays, but not next to what nobody knows, and not if tiny."""
+    from train_finder import count_strays
+
+    truth, found, counts = np.zeros((20, 40), bool), np.zeros((20, 40), bool), np.ones((20, 40), bool)
+    truth[2:4, 2:20] = found[1:4, 5:30] = True
+    found[8, 3:12] = found[12, 3:5] = found[16, 3:12] = True
+    counts[16, 11] = False
+    assert count_strays(truth, found, counts) == 1
+
+
 def test_average():
     """The average of two runs gives what the middle of their weights gives."""
     import torch
