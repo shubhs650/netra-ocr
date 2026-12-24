@@ -155,11 +155,12 @@ def learn(settings, rounds, x, y, classes, weight=None):
     return Forest.of(lgb.train(settings, lgb.Dataset(x, y, weight=weight), rounds), classes)
 
 
-def crossed(settings, rounds, xs, ys, parts, classes, jobs, is_even=False):
+def crossed(settings, rounds, xs, ys, parts, classes, jobs, is_even=False, weights=None):
     """Scores for each item from trees that never saw its document, and trees that saw all. With
-    `is_even`, a long item counts less for each of its rows than a short one."""
+    `is_even`, a long item counts less for each of its rows than a short one. `weights` says what each row counts."""
     x, y = np.vstack(xs).astype(np.float32), np.concatenate(ys)
     weight = np.repeat([max(len(one), 1) ** (-0.5 if is_even else 0.0) for one in ys], [len(one) for one in ys])
+    weight = weight if weights is None else np.concatenate(weights)
     part = np.repeat(parts, [len(one) for one in ys])
     settings = settings | {"num_threads": jobs}
     out = np.zeros((len(y), classes), np.int64)
@@ -243,12 +244,13 @@ def fit(data: Path, jobs: int):
     xs = [np.hstack([x, around_features(p["sheet"], g, s[:, 0])]) for p, x, g, s in zip(pages, xs, guesses, scores)]
     scores, units = crossed(PAIRS, 60, xs, joins, parts, 1, jobs)
     print("units %.4f" % ((np.concatenate(scores)[:, 0] > 0) == np.concatenate(joins))[known].mean())
-    # A unit is of the kind that most of its lines are.
+    # A unit is of the kind that most of its lines are. Long ones count more, or large tables get lost.
     some = [i for i, p in enumerate(pages) if len(p["sheet"].body)]
     found = [split(pages[i]["sheet"].body, scores[i][:, 0]) for i in some]
     ys = [np.array([most_common(pages[i]["kinds"][unit]) for unit in own]) for i, own in zip(some, found)]
     xs = [unit_features(pages[i]["sheet"], pages[i]["own"], guesses[i], own) for i, own in zip(some, found)]
-    scores, kinds = crossed(LINES, 40, xs, ys, parts[some], len(KINDS), jobs)
+    weights = [np.array([len(unit) ** 0.25 for unit in own]) for own in found]
+    scores, kinds = crossed(LINES, 40, xs, ys, parts[some], len(KINDS), jobs, weights=weights)
     known = np.concatenate(ys) >= 0
     print("kinds %.4f" % (np.concatenate(scores).argmax(1) == np.concatenate(ys))[known].mean())
     for name, forest in (("first", first), ("second", second), ("pairs", pairs), ("units", units), ("kinds", kinds)):

@@ -75,11 +75,11 @@ half of them with scan damage. Lines whose true kind isn't known are left out.
 
 | | Papers | Made |
 | --- | ---: | ---: |
-| Lines whose kind is right | 95.9% | 96.8% |
-| Whole headings found, and right among those found | 92%, 87% | 94%, 94% |
-| Whole paragraphs, likewise | 78%, 74% | 85%, 88% |
-| Whole list items, likewise | 88%, 86% | 80%, 82% |
-| Whole tables, likewise | 68%, 46% | 82%, 73% |
+| Lines whose kind is right | 95.8% | 97.0% |
+| Whole headings found, and right among those found | 92%, 87% | 95%, 94% |
+| Whole paragraphs, likewise | 78%, 75% | 85%, 88% |
+| Whole list items, likewise | 88%, 87% | 80%, 82% |
+| Whole tables, likewise | 69%, 53% | 84%, 73% |
 
 A table still comes out in two pieces at times, or with its caption or a note inside, and lists of
 authors are sometimes taken for tables. The next results are about
@@ -87,11 +87,11 @@ the cells alone, so there the table reader is given the lines of each true table
 
 | | Papers | Made |
 | --- | ---: | ---: |
-| Tables | 65 | 165 |
-| Pairs of cells beside or below each other | F 0.934 | F 0.982 |
-| Tables without any mistake in their rows, columns and wide cells | 55% | 87% |
+| Tables | 66 | 166 |
+| Pairs of cells beside or below each other | F 0.943 | F 0.980 |
+| Tables without any mistake in their rows, columns and wide cells | 55% | 89% |
 
-In tagged PDFs from governments and arXiv, 67 to 77% of the lines have the kind that the tags say, but
+In tagged PDFs from governments and arXiv, 66 to 74% of the lines have the kind that the tags say, but
 these tags are often wrong.
 
 ## Known limits
