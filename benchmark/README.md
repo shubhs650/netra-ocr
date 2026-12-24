@@ -22,9 +22,10 @@ $python benchmark/score.py
 $python benchmark/report.py                         # writes the tables of docs/BENCHMARK.md
 ```
 
-To add our engine once it has models: `tools/rattle-build.sh build/netra programs/netra.rs -O3`, then
-pass `--engines netra` to both runs. `--engines`, `--sets`, `--cores` and `--limit` make shorter
-runs, and a run that is already there isn't repeated unless you pass `--again`.
+Our engine is `netra`, and needs `tools/prove.sh engine` first. `netra-unproved` is the quicker build
+from `tools/rattle-build.sh build/netra programs/netra.rs -O3`: the same text, but slower.
+`--engines`, `--sets`, `--cores` and `--limit` make shorter runs, and a run that is already there
+isn't repeated unless you pass `--again`.
 
 | File | What it does |
 | --- | --- |

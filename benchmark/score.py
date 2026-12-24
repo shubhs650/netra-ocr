@@ -17,6 +17,7 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("NETRA_BENCH_HOME", Path.home() / "netra-bench"))
 RESULTS = HOME / "results"
+SETS = ("omnidoc", "omnidoc-margin", "bhl", "olmocr")
 sys.path += [str(HOME / "src/bhl-ocr-eval/scoring"), str(HOME / "src/OmniDocBench")]
 
 
@@ -40,12 +41,12 @@ def average(units: list[float]) -> float:
     return sum(units) / max(len(units), 1)
 
 
-def omnidoc(engine: str) -> dict:
+def omnidoc(engine: str, name: str = "omnidoc") -> dict:
     """OmniDocBench's edit distance for text blocks: spaces and punctuation don't count."""
     from rapidfuzz.distance import Levenshtein
     from utils.data_preprocess import clean_string, textblock2unicode
 
-    found, truth = outputs("omnidoc", engine), json.loads((HOME / "data/omnidoc/truth.json").read_text())
+    found, truth = outputs(name, engine), json.loads((HOME / f"data/{name}/truth.json").read_text())
     pages, read_only = defaultdict(list), defaultdict(list)
     for block, page in found.items():
         answer = page.get("text", "").strip()
@@ -136,24 +137,26 @@ def speed() -> dict:
 
 def score(job: tuple[str, str]) -> tuple[str, str, dict]:
     name, engine = job
-    return name, engine, {"omnidoc": omnidoc, "bhl": bhl, "olmocr": olmocr}[name](engine)
+    if name.startswith("omnidoc"):
+        return name, engine, omnidoc(engine, name)
+    return name, engine, {"bhl": bhl, "olmocr": olmocr}[name](engine)
 
 
 def main():
-    jobs = [(name, file.stem) for name in ("omnidoc", "bhl", "olmocr") for file in RESULTS.glob(f"{name}/*.json")]
-    scores = {"omnidoc": {}, "bhl": {}, "olmocr": {}, "speed": speed()}
+    jobs = [(name, file.stem) for name in SETS for file in RESULTS.glob(f"{name}/*.json")]
+    scores = {name: {} for name in SETS} | {"speed": speed()}
     with ProcessPoolExecutor() as pool:
         for name, engine, result in pool.map(score, sorted(jobs)):
             scores[name][engine] = result
-    for name in ("omnidoc", "bhl", "olmocr"):
+    for name in SETS:
         for engine, result in scores[name].items():
             run = json.loads((RESULTS / name / f"{engine}.json").read_text())
             result |= {key: run[key] for key in ("failed", "peak_mb", "pages_per_second", "date", "commit")}
     (RESULTS / "scores.json").write_text(json.dumps(scores, indent=1))
-    for name in ("omnidoc", "bhl", "olmocr"):
+    for name in SETS:
         for engine, result in scores[name].items():
             values = [f"{key} {value['value']:.4f}" for key, value in result.items() if isinstance(value, dict)]
-            print(f"{name:>8}  {engine:<20} {', '.join(values)}")
+            print(f"{name:>14}  {engine:<20} {', '.join(values)}")
 
 
 if __name__ == "__main__":

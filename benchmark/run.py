@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Runs OCR engines on the same page images, and keeps their raw output.
 
-usage: run.py accuracy [--engines A,B] [--sets omnidoc,bhl,olmocr] [--limit N]
+usage: run.py accuracy [--engines A,B] [--sets omnidoc,omnidoc-margin,bhl,olmocr] [--limit N]
        run.py speed    [--engines A,B] [--cores 1,2,4] [--repeats N] [--limit N]
 
 Every engine runs its best setup: one single-threaded worker process per core, each kept on its own
@@ -38,8 +38,9 @@ ENVIRONMENTS = {
     "ocria-nano-1": "ocria1",
     "ocria-nano-1.5": "ocria15",
     "netra": "score",
+    "netra-unproved": "score",
 }
-DEFAULT = "tesseract,ppocr-tiny,ppocr-small,indra,indra-tiny,ocria-nano-1,ocria-nano-1.5"
+DEFAULT = "netra,indra-tiny,indra,ocria-nano-1,ocria-nano-1.5,tesseract,ppocr-tiny,ppocr-small"
 SECONDS_FOR_A_PAGE = 300
 
 
@@ -165,7 +166,7 @@ def run(name: str, engine: str, pages: list[dict], cores: int, again: bool):
         return
     folder.mkdir(parents=True, exist_ok=True)
     # On single blocks, Tesseract has a mode for them. The others have no such setting.
-    variant = engine + "+blocks" if name == "omnidoc" and engine.startswith("tesseract") else engine
+    variant = engine + "+blocks" if name.startswith("omnidoc") and engine.startswith("tesseract") else engine
     try:
         results, summary = measure(variant, pages, cores)
     except Exception as error:
@@ -186,7 +187,7 @@ def main():
     parser = argparse.ArgumentParser(usage=__doc__)
     parser.add_argument("mode", choices=("accuracy", "speed"))
     parser.add_argument("--engines", default=DEFAULT)
-    parser.add_argument("--sets", default="omnidoc,bhl,olmocr")
+    parser.add_argument("--sets", default="omnidoc,omnidoc-margin,bhl,olmocr")
     parser.add_argument("--cores", default="1,2,4")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--limit", type=int)

@@ -9,7 +9,9 @@ object per page with its id, image path, and what an engine may know about it. T
 in truth.json beside it, which engines never see.
 
     omnidoc  Every English text block of OmniDocBench 1.0, cut from its page. The published
-             scores for Tesseract, PaddleOCR and others are for these blocks.
+             scores for Tesseract, PaddleOCR and others are for these blocks. It also makes
+             the set omnidoc-margin, the same blocks with an empty margin around them: engines
+             that expect whole pages drop text that touches the edge of the image.
     bhl      Every fifth page of six books from 1708 to 1913, in English, French, German and Latin
     olmocr   The olmOCR-bench pages that test text and not tables or formulas, at 200 dpi
     speed    40 pages of olmocr, all of them A4 or US Letter at 200 dpi
@@ -33,6 +35,7 @@ HUB = "https://huggingface.co/datasets"
 # ones: version 1.0 had newspapers and notes at 72 dpi, which nothing reads.
 OMNIDOC = f"{HUB}/opendatalab/OmniDocBench/resolve"
 OMNIDOC_LABELS, OMNIDOC_IMAGES = "f5f559bddf", "aa1ee96d10"
+OMNIDOC_MARGIN = 150  # pixels, about a page's own margin
 BHL = f"{HUB}/finebooks/bhl-impact-gt/resolve/b7bda5fac0471d6d2237360abc799c6d13559465"
 BHL_IMAGES = "https://bhl-open-data.s3.amazonaws.com/web"
 OLMOCR = f"{HUB}/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data"
@@ -86,6 +89,7 @@ def write(name: str, pages: list[dict], truth: dict):
 
 
 def omnidoc():
+    import numpy as np
     from PIL import Image
 
     folder = DATA / "omnidoc"
@@ -99,7 +103,17 @@ def omnidoc():
                 blocks.setdefault(info["image_path"], []).append(block)
     download_all([(f"{OMNIDOC}/{OMNIDOC_IMAGES}/images/{quote(name)}", folder / "pages" / name) for name in blocks])
 
-    (folder / "blocks").mkdir(exist_ok=True)
+    for kind in ("blocks", "margin"):
+        (folder / kind).mkdir(exist_ok=True)
+
+    def with_margin(block: Image.Image) -> Image.Image:
+        """The block in the middle of a larger sheet, which gets the usual colour of its edge."""
+        pixels = np.asarray(block)
+        edge = np.concatenate([pixels[0], pixels[-1], pixels[:, 0], pixels[:, -1]])
+        size = (block.width + 2 * OMNIDOC_MARGIN, block.height + 2 * OMNIDOC_MARGIN)
+        sheet = Image.new("RGB", size, tuple(int(value) for value in np.median(edge, axis=0)))
+        sheet.paste(block, (OMNIDOC_MARGIN, OMNIDOC_MARGIN))
+        return sheet
 
     def cut(name: str) -> list[dict]:
         image = Image.open(folder / "pages" / name).convert("RGB")
@@ -110,10 +124,13 @@ def omnidoc():
         for block in blocks[name]:
             x, y = block["poly"][0::2], block["poly"][1::2]
             file = folder / "blocks" / f"{Path(name).stem}-{block['anno_id']}.png"
-            if not file.exists():
+            wide = folder / "margin" / file.name
+            if not (file.exists() and wide.exists()):
                 # The box that OmniDocBench's own example script cuts.
                 box = (min(x) * across, min(y) * down, max(x) * across, max(y) * down)
-                image.crop(box).save(file)
+                crop = image.crop(box)
+                crop.save(file)
+                with_margin(crop).save(wide)
             pages.append({"id": f"{name}#{block['anno_id']}", "path": str(file)})
         return pages
 
@@ -121,6 +138,7 @@ def omnidoc():
         pages = [page for found in pool.map(cut, sorted(blocks)) for page in found]
     truth = {f"{name}#{block['anno_id']}": block["text"] for name in blocks for block in blocks[name]}
     write("omnidoc", pages, truth)
+    write("omnidoc-margin", [page | {"path": page["path"].replace("/blocks/", "/margin/")} for page in pages], truth)
 
 
 def bhl():

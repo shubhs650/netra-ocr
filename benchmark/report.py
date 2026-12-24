@@ -15,7 +15,8 @@ REPORT = ROOT / "docs/BENCHMARK.md"
 
 # Name, version as it was run, and licence of the weights.
 ENGINES = {
-    "netra": ("**Netra**", "this commit", "Apache 2.0"),
+    "netra": ("**Netra**", "first weights, proved build", "Apache 2.0"),
+    "netra-unproved": ("Netra, unproved build", "the same without the proved kernel", "Apache 2.0"),
     "indra-tiny": ("Indra Tiny", "indra-ocr 1.3.1, models v1", "Apache 2.0"),
     "indra": ("Indra", "indra-ocr 1.3.1, models v1.2.0", "Modified OpenRAIL-M"),
     "indra-no-math": ("Indra, no formulas", "the same with math off", "Modified OpenRAIL-M"),

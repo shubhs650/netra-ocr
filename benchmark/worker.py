@@ -131,9 +131,10 @@ class Ocria:
 class Netra:
     """This repository's engine, with pages sent as page-source does (docs/PIPE.md)."""
 
-    def __init__(self, root: Path):
+    def __init__(self, program: str):
+        root = Path(__file__).resolve().parent.parent
         self.process = subprocess.Popen(
-            [root / "build/netra", "--models", root / "models", "--cores", "1", "--format", "text"],
+            [root / "build" / program, "--models", root / "models", "--cores", "1", "--format", "text"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
         )
@@ -179,7 +180,9 @@ def load(name: str, home: Path):
         case "ocria-nano-1" | "ocria-nano-1.5":
             return Ocria()
         case "netra":
-            return Netra(Path(__file__).resolve().parent.parent)
+            return Netra("netra-proved")
+        case "netra-unproved":
+            return Netra("netra")
     raise SystemExit(f"worker: unknown engine {name}")
 
 
