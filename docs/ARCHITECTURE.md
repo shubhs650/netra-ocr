@@ -4,6 +4,8 @@ Dec 24, 2026 · @Shubham
 
 Phase 0 is an Apache 2.0 engine that reads printed English at 250 ms per A4 page on one AVX2 core. That is about 4 pages per second per core. The speed comes from very small int8 models and one page per core; Rattle adds proof that the fast code is correct.
 
+[ENGINE.md](ENGINE.md) describes the code that exists so far, and [PROGRESS.md](../PROGRESS.md) what is done.
+
 ## Decisions at a glance
 
 | Decision | Choice | Reason |

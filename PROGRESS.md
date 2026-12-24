@@ -1,0 +1,49 @@
+# Progress
+
+Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+[docs/ENGINE.md](docs/ENGINE.md). Then go on with the first milestone that isn't done.
+
+| Milestone | State |
+| --- | --- |
+| M0. Foundation | Done |
+| M1. Compute core | Done |
+| M2. Data and models | Not started |
+| M3. Reading a page | Not started |
+| M4. PDF to text at full speed | Not started |
+| M5. Public benchmark | Not started |
+| M6. Int8 and proofs | Not started |
+| M7. Win and release | Not started |
+
+## Start a session
+
+```bash
+tools/test.sh      # installs the compiler if needed, then builds and runs all tests
+```
+
+For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` says.
+
+## Gates
+
+| Milestone | Gate | Result |
+| --- | --- | --- |
+| M0 | From clone to a passing test with one command | Yes: `tools/test.sh` |
+| M0 | Reproduce 39 to 41 G multiply-adds/s for the f32 kernel on one core | 46.6 |
+| M1 | Every layer within 1e-4 of PyTorch | Yes: 25 fixtures, worst error 5.7e-7 |
+| M1 | Both compilers agree | Yes: identical bits on all fixtures |
+| M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
+
+[docs/PERF_LOG.md](docs/PERF_LOG.md) has the machine and the commands.
+
+## Next
+
+- **M2:** `train/netra/graph.py` describes a model once and gives both its PyTorch module and its
+  weights file. `train/netra/models.py` has draft models of the planned size to start from.
+- **M3** can start with the draft models' shapes before M2's weights exist. The finder's page must
+  have sides that are multiples of 16, or its upsampled maps won't match the finer ones.
+- **Speed:** run the finder in strips that stay in the second-level cache.
+
+## Known problems
+
+- No proof covers any code yet. That is M6's work.
+- The compiler says that `Depthwise::run` "is simplified only in part". Its inner loops are in
+  other functions, so this costs little.

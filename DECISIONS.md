@@ -1,0 +1,16 @@
+# Decisions
+
+One line of reasoning each, newest last.
+
+| Date | Decision | Reason |
+| --- | --- | --- |
+| 2026-12-24 | The engine is one crate, `netra`, and each program is a root file that uses it | Both compilers build it with one short script and no package manager |
+| 2026-12-24 | No `unsafe` in the engine | Array chunks already remove most bounds checks, and M6 has less to prove |
+| 2026-12-24 | The weights file holds the layers too, not only the numbers | Models can change in training without a change to the engine |
+| 2026-12-24 | Feature channels in blocks of 8, with each block's pixels side by side | Together with a tighter kernel, this took depthwise layers from about 12 to 23 G multiply-adds/s; the matrix kernel is as fast either way |
+| 2026-12-24 | Matrix kernel of 6 rows by 16 outputs | As fast as 5x16 and 4x24 in a trial, and it fits outputs in blocks of 8 or 16 |
+| 2026-12-24 | Padding comes from margins of zeros in memory | Inner loops need no edge cases |
+| 2026-12-24 | No batch dimension; each line runs at its own width | One thread gains nothing from a batch of lines, and no work goes to padding |
+| 2026-12-24 | A separate kernel for the first layer | Without gathering windows for the matrix kernel, it takes 3.5 ms a page and not 4.7 |
+| 2026-12-24 | Fixtures with PyTorch's results are in the repository (under 1 MB) | Tests need neither Python nor PyTorch |
+| 2026-12-24 | Weights are checked with CRC-32 | Python has it built in; it guards against damage, not against an attacker |
