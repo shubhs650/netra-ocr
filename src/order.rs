@@ -56,9 +56,37 @@ pub struct Piece {
 
 /// Cuts lines that run on into the next column, or into the next cell of a table.
 ///
+/// Pieces of one line can show the gutter to the lines around it, so this goes on until no line
+/// has to be cut.
+pub fn split_lines(boxes: &[Box], words: &[Vec<Extent>]) -> Vec<Piece> {
+    let whole = |(line, words): (usize, &Vec<Extent>)| Piece { line, from: 0, to: words.len() };
+    let mut pieces: Vec<Piece> = words.iter().enumerate().map(whole).collect();
+    let mut parts = boxes.to_vec();
+    loop {
+        let spans: Vec<&[Extent]> =
+            pieces.iter().map(|piece| &words[piece.line][piece.from..piece.to]).collect();
+        let cut = split_once(&parts, &spans);
+        if cut.len() == pieces.len() {
+            return pieces;
+        }
+        let (mut next, mut next_parts) = (Vec::new(), Vec::new());
+        for part in cut {
+            let (piece, some) = (pieces[part.line], &spans[part.line][part.from..part.to]);
+            let mut place = parts[part.line];
+            if some.len() < spans[part.line].len() {
+                (place.x0, place.x1) = (some[0].0, some[some.len() - 1].1);
+            }
+            let (from, to) = (piece.from + part.from, piece.from + part.to);
+            next.push(Piece { line: piece.line, from, to });
+            next_parts.push(place);
+        }
+        (pieces, parts) = (next, next_parts);
+    }
+}
+
 /// A wide space in a line is a gutter if two of the rows around it have lines on both sides of
 /// it, and those to the right start about where the line goes on.
-pub fn split_lines(boxes: &[Box], words: &[Vec<Extent>]) -> Vec<Piece> {
+fn split_once(boxes: &[Box], words: &[&[Extent]]) -> Vec<Piece> {
     let all: Vec<usize> = (0..boxes.len()).collect();
     let rows = rows(boxes, &all);
     let mut row_of = vec![0; boxes.len()];
@@ -92,7 +120,7 @@ pub fn split_lines(boxes: &[Box], words: &[Vec<Extent>]) -> Vec<Piece> {
 /// How many of the rows above or below a line show the gutter. The nearest row comes first.
 fn count_shown<'a>(
     boxes: &[Box],
-    words: &[Vec<Extent>],
+    words: &[&[Extent]],
     line: &Box,
     gap: Extent,
     rows: impl Iterator<Item = &'a Row>,
@@ -111,15 +139,17 @@ fn count_shown<'a>(
         spans.clear();
         for &i in row {
             if is_near(i) {
-                spans.extend_from_slice(&words[i]);
+                spans.extend_from_slice(words[i]);
             }
         }
         free = free_part(free, &mut spans);
         if free.1 - free.0 < SMALLEST_GUTTER * line.height {
             break;
         }
-        let has_left = row.iter().any(|&i| boxes[i].x1 <= free.0);
-        let starts = row.iter().map(|&i| boxes[i].x0).filter(|&x0| x0 >= free.1);
+        // A line's box reaches a little further than its words.
+        let middle = (free.0 + free.1) / 2.0;
+        let has_left = row.iter().any(|&i| boxes[i].x1 <= middle);
+        let starts = row.iter().map(|&i| boxes[i].x0).filter(|&x0| x0 >= middle);
         let start = starts.fold(f64::INFINITY, |least, x0| least.min(x0));
         count += (has_left && (start - gap.1).abs() < line.height) as usize;
     }
@@ -371,12 +401,10 @@ fn order_some(boxes: &[Box], which: &[usize], depth: usize, blocks: &mut Vec<Blo
                 blocks.push(page.rows(c, d));
                 continue;
             }
-            for (column, has_labels) in join_labels(boxes, page.columns(c, d)) {
-                if has_labels {
-                    paragraphs(boxes, &column, blocks);
-                } else {
-                    order_some(boxes, &column, depth + 1, blocks);
-                }
+            for (column, labels) in find_labels(boxes, page.columns(c, d)) {
+                let first = blocks.len();
+                order_some(boxes, &column, depth + 1, blocks);
+                put_labels(boxes, &mut blocks[first..], &labels);
             }
         }
     }
@@ -391,12 +419,14 @@ fn count_prose(boxes: &[Box], columns: &[Vec<usize>]) -> usize {
             Some(next) => left(next),
             None => column.iter().fold(f64::NEG_INFINITY, |x, &i| x.max(boxes[i].x1)),
         };
-        let (mut inked, mut heights) = (Vec::new(), Vec::new());
+        let (mut inked, mut heights, mut starts) = (Vec::new(), Vec::new(), Vec::new());
         for row in rows(boxes, column) {
             inked.push(row.iter().fold(0.0, |sum, &i| sum + (boxes[i].x1 - boxes[i].x0)));
             heights.push(boxes[row[0]].height);
+            starts.push(boxes[row[0]].x0);
         }
-        let least = (7.0 * median(heights)).max(FILL * (end - left(column)));
+        // A few lines can start further left, such as those of a side column under one wide head.
+        let least = (7.0 * median(heights)).max(FILL * (end - median(starts)));
         count += (median(inked) >= least) as usize;
     }
     count
@@ -462,10 +492,9 @@ fn spans(boxes: &[Box], which: &[usize]) -> Vec<f64> {
     spans
 }
 
-/// Puts numbers and marks that stand beside the lines of another column into that column.
-/// Also returns whether a column got some.
-fn join_labels(boxes: &[Box], columns: Vec<Vec<usize>>) -> Vec<(Vec<usize>, bool)> {
-    let mut joined: Vec<(Vec<usize>, bool)> = Vec::new();
+/// The columns, each with the numbers and marks that stand beside its lines.
+fn find_labels(boxes: &[Box], columns: Vec<Vec<usize>>) -> Vec<(Vec<usize>, Vec<usize>)> {
+    let mut found: Vec<(Vec<usize>, Vec<usize>)> = Vec::new();
     let mut labels: Vec<usize> = Vec::new();
     for (k, column) in columns.iter().enumerate() {
         if median(spans(boxes, column)) < LONGEST_LABEL {
@@ -476,20 +505,49 @@ fn join_labels(boxes: &[Box], columns: Vec<Vec<usize>>) -> Vec<(Vec<usize>, bool
                 labels.extend(column);
                 continue;
             }
-            if let Some(last) = joined.last_mut() {
+            if let Some(last) = found.last_mut() {
                 if belong_to(&last.0) {
-                    last.0.append(&mut labels);
-                    last.0.extend(column);
-                    last.1 = true;
+                    last.1.append(&mut labels);
+                    last.1.extend(column);
                     continue;
                 }
             }
         }
-        let has_labels = !labels.is_empty();
-        labels.extend(column);
-        joined.push((std::mem::take(&mut labels), has_labels));
+        found.push((column.clone(), std::mem::take(&mut labels)));
     }
-    joined
+    found
+}
+
+/// Puts each label into the row beside it, or else into the nearest one.
+fn put_labels(boxes: &[Box], blocks: &mut [Block], labels: &[usize]) {
+    for &i in labels {
+        let label = &boxes[i];
+        let mut best = (f64::INFINITY, f64::INFINITY);
+        let mut place = (0, 0);
+        for (b, block) in blocks.iter().enumerate() {
+            for (r, row) in block.iter().enumerate() {
+                for &j in row {
+                    let other = &boxes[j];
+                    let up = (other.y - label.y).abs();
+                    let aside = (other.x0 - label.x1).max(label.x0 - other.x1);
+                    let is_beside = up < REACH * label.height;
+                    let away = if is_beside { (0.0, aside) } else { (up, 0.0) };
+                    if away.0 < best.0 || away.0 == best.0 && away.1 < best.1 {
+                        best = away;
+                        place = (b, r);
+                    }
+                }
+            }
+        }
+        let row = &mut blocks[place.0][place.1];
+        row.push(i);
+        sort_row(boxes, row);
+    }
+}
+
+/// From left to right.
+fn sort_row(boxes: &[Box], row: &mut Row) {
+    row.sort_by(|&a, &b| boxes[a].x0.total_cmp(&boxes[b].x0).then(a.cmp(&b)));
 }
 
 /// Lines side by side make one row.
@@ -508,7 +566,7 @@ fn rows(boxes: &[Box], which: &[usize]) -> Block {
         rows.push(vec![i]);
     }
     for row in &mut rows {
-        row.sort_by(|&a, &b| boxes[a].x0.total_cmp(&boxes[b].x0).then(a.cmp(&b)));
+        sort_row(boxes, row);
     }
     rows
 }
