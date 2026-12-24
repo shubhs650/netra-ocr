@@ -80,6 +80,10 @@ impl<W: Write> Sink<'_, W> {
             self.write(&text);
             self.next += 1;
         }
+        // A page that is done shouldn't wait for the next one.
+        if !self.is_broken && self.output.flush().is_err() {
+            self.is_broken = true;
+        }
     }
 }
 
