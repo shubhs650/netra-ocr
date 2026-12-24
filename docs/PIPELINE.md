@@ -247,6 +247,10 @@ if there are at least 10 that go up by 1 or by 5, and if 30% of the texts after 
 small letter, which those of numbered lists don't. Of 420 documents this changed 13, all of them
 bills or committee prints. `lines` in JSON and the plain formats keep the numbers.
 
+A title at the top of a page often looks like a running head to the rule above, above all on slides. If
+it is 1.4 times as large as most text and has three words, it takes part in the steps below. Should it
+stand on three pages or more, all but the first one are left out of the document.
+
 `src/structure.rs` says what each line is, and which lines belong together. It uses decision trees,
 which add up integers, so any build gives the same result. They take about 3 ms a page.
 
@@ -268,7 +272,7 @@ that `train/make_documents.py` prints with the papers' text. All of it takes abo
 
 ```bash
 python train/fetch_fonts.py && python train/fetch_text.py && python train/fetch_pdfs.py
-python train/make_documents.py ../netra-data 2000     # needs Node.js with Playwright and Chromium
+python train/make_documents.py ../netra-data 2800     # needs Node.js with Playwright and Chromium
 for step in look label fit test; do python train/train_structure.py $step ../netra-data; done
 python tests/make_structure.py                        # the new trees need a new test file
 ```
@@ -277,7 +281,9 @@ python tests/make_structure.py                        # the new trees need a new
 steps, and `tests/structure.rs` compares them with the engine's.
 
 If a PDF has its own text, the page source sends that and the page's picture. The engine finds the
-lines in the picture as always, but doesn't read them. It puts the PDF's words in their places.
+lines in the picture as always, but doesn't read them. It puts the PDF's words in their places. PDFium
+gives 10⁶ as 106, so `page-source/text_layer.py` looks for small digits that stand higher or lower than
+the character before them.
 
 ## Quality of a page
 
