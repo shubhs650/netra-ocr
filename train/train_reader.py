@@ -24,6 +24,7 @@ from netra.score import best_path, error_rates  # noqa: E402
 from netra.training import Training, ahead  # noqa: E402
 
 BLANK_BIAS = 3.0
+SHARDS = 8  # that lines are taken from at once
 
 
 def steps_of(scores: torch.Tensor, classes: int) -> torch.Tensor:
@@ -42,7 +43,11 @@ class ReaderTraining(Training):
     texts = {"model": "reader", "charset": CHARSET}
 
     def batches(self):
-        return ahead(iter(Lines(DATA / "lines" / self.a.data, self.step + 1, self.a.columns)))
+        lines = DATA / "lines"
+        counts = {lines / self.a.data: SHARDS}
+        if self.a.real:
+            counts = {lines / self.a.data: SHARDS - self.a.real, lines / "real": self.a.real}
+        return ahead(iter(Lines(counts, self.step + 1, self.a.columns)))
 
     def vary(self, x: torch.Tensor) -> torch.Tensor:
         """Small changes that cost little, as each line is seen more than once."""
@@ -92,6 +97,7 @@ def read_lines(net, lines, device="cpu"):
 def main():
     p = Training.arguments(models.READERS)
     p.add_argument("--columns", type=int, default=40960, help="pixels across in one batch")
+    p.add_argument("--real", type=int, default=0, help="of the 8 shards in use at once, how many are real lines")
     p.add_argument("--check", nargs="*", default=["val-clean", "val-mixed"])
     p.add_argument("--check-lines", type=int, default=2000)
     p.set_defaults(data="train", steps=20000, rate=3e-3, every=2000)

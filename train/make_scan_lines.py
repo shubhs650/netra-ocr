@@ -1,0 +1,264 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Makes lines for the reader from real pages, with text that people have proofread.
+
+    python train/make_scan_lines.py --models models --workers 4
+
+It reads each page that fetch_scans.py got, finds the page in the book's text, and gives each line
+the words that stand in its place there. The result is DATA/lines/real, in the shards that
+make_lines.py describes, and DATA/lines/real-test from books that training never sees.
+"""
+
+import argparse
+import re
+import sys
+import time
+from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numba
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fetch_fonts import get  # noqa: E402
+from fetch_scans import LIST, SCANS  # noqa: E402
+from fetch_text import MIRROR  # noqa: E402
+from make_lines import SHARD, write  # noqa: E402
+from netra.charset import CLASS, plain, to_charset  # noqa: E402
+from netra.paths import DATA, SOURCES  # noqa: E402
+from netra.score import distance  # noqa: E402
+
+RUN = 4  # words in a row that are looked up in the book
+MOST_WRONG = 0.3  # a line that reads worse than this isn't sure to be where the text says it is
+MOST_WRONG_BETWEEN = 0.6  # but it may, if both its neighbors are
+_state = {}
+
+
+# ---------------------------------------------------------------------------------------------
+# The book's text, as print has it
+
+
+def curl(text: str) -> str:
+    """Typed quotes as printed ones."""
+    text = re.sub(r"(^|[\s(\[—–‘“])\"", r"\1“", text)
+    text = text.replace('"', "”")
+    text = re.sub(r"(^|[\s(\[—–“])'", r"\1‘", text)
+    return text.replace("'", "’")
+
+
+def book_text(number: str) -> str:
+    path = DATA / "scans" / f"{number}.txt"
+    if not path.exists():
+        raw = get(MIRROR.format(number)).decode("utf-8-sig", errors="replace").replace("\r", "")
+        path.write_text(raw)
+    raw = path.read_text()
+    found = re.search(r"\*\*\* ?START OF.*?\*\*\*(.*)\*\*\* ?END OF", raw, re.S)
+    if found is None:
+        return ""
+    # Numbers of pages go. Those of footnotes stay, so that no line with one gets a label.
+    text = re.sub(r"[\[{(](?:Pg|Page|p\.)\s*\d+[\]})]|\{\d+\}", " ", found[1])
+    text = re.sub(r"\[Illustration[^\]]*\]", " ", text)
+    text = re.sub(r"-{2,}", "—", re.sub(r"[_=+]", "", text))
+    text = re.sub(r"\.\.\.+", "...", text)
+    return to_charset(curl(" ".join(text.split())))
+
+
+class Book:
+    def __init__(self, text: str):
+        self.text = text
+        self.words = [(m.start(), key(m[0])) for m in re.finditer(r"[^\s—]+", text)]
+        self.words = [(at, word) for at, word in self.words if word]
+        self.runs = defaultdict(list)
+        for i in range(len(self.words) - RUN + 1):
+            self.runs[tuple(w for _, w in self.words[i : i + RUN])].append(i)
+
+    def find(self, read: str) -> tuple[int, int] | None:
+        """The part of the text that these words come from, with some room around it."""
+        words = [w for w in map(key, re.findall(r"[^\s—]+", read)) if w]
+        votes = Counter()
+        for i in range(len(words) - RUN + 1):
+            places = self.runs.get(tuple(words[i : i + RUN]), ())
+            if len(places) <= 3:
+                votes.update((at - i) // 40 for at in places)
+        if not votes:
+            return None
+        best, count = votes.most_common(1)[0]
+        if count + votes[best + 1] < max(5, len(words) // 12):
+            return None
+        first = max(best * 40 - 60, 0)
+        last = min(best * 40 + len(words) + 140, len(self.words) - 1)
+        return self.words[first][0], self.words[last][0]
+
+
+def key(word: str) -> str:
+    return "".join(c for c in word.lower() if c.isalnum())
+
+
+# ---------------------------------------------------------------------------------------------
+# Where each line is in it
+
+
+@numba.njit(cache=True)
+def _align(a, b):
+    """For each place between the characters of `a`, the place in `b` where the cheapest change of
+    one into the other puts it. What `b` has before and after costs nothing."""
+    n, m = len(a), len(b)
+    cost = np.zeros((n + 1, m + 1), np.int32)
+    for i in range(1, n + 1):
+        cost[i, 0] = 2 * i
+        for j in range(1, m + 1):
+            same = cost[i - 1, j - 1] + (0 if a[i - 1] == b[j - 1] else 3)
+            cost[i, j] = min(same, cost[i - 1, j] + 2, cost[i, j - 1] + 2)
+    at = np.zeros(n + 1, np.int64)
+    i, j = n, int(np.argmin(cost[n]))
+    at[n] = j
+    while i > 0:
+        if j > 0 and cost[i, j] == cost[i - 1, j - 1] + (0 if a[i - 1] == b[j - 1] else 3):
+            i, j = i - 1, j - 1
+            at[i] = j
+        elif cost[i, j] == cost[i - 1, j] + 2:
+            i -= 1
+            at[i] = j
+        else:
+            j -= 1
+            at[i] = j
+    return at
+
+
+def codes(text: str) -> np.ndarray:
+    return np.array([ord(c) for c in text.lower()], np.int64)
+
+
+def snap(text: str, at: int) -> int:
+    """Moves a cut to where a word ends or starts, if that is close."""
+    for step in (0, -1, 1, -2, 2):
+        k = at + step
+        if k in (0, len(text)) or (0 < k < len(text) and (text[k] == " " or text[k - 1] in " —")):
+            return k
+    return at
+
+
+def label(read: str, text: str, start: int, end: int, near: float) -> str | None:
+    """The true text of a line that was read as `read`, or `None` if that isn't sure."""
+    start = snap(text, start)
+    is_split = read.rstrip().endswith("-") and 0 < end < len(text)
+    is_split = is_split and text[end - 1].isalpha() and text[end].isalpha()
+    if not is_split:
+        end = snap(text, end)
+    true = text[start:end].strip()
+    if is_split:
+        true += "-"
+    if len(true) < 4 or not all(c in CLASS for c in true) or re.search(r"[\[\]*|^{}~<>\\]", true):
+        return None
+    a, b = plain(true), plain(read)
+    if distance(a.lower(), b.lower()) > near * len(a):
+        return None
+    # Small capitals are typed in many ways, so a line in other cases than it reads is left out.
+    if distance(a, b) - distance(a.lower(), b.lower()) > 1:
+        return None
+    return true
+
+
+def match(book: Book, reads: list[str]) -> list[str | None]:
+    """The true text of each of a page's lines."""
+    whole = " ".join(reads)
+    found = book.find(whole)
+    if found is None:
+        return [None] * len(reads)
+    text = book.text[found[0] : found[1]]
+    at = _align(codes(whole), codes(text))
+    spans, start = [], 0
+    for read in reads:
+        spans.append((int(at[start]), int(at[start + len(read)])))
+        start += len(read) + 1
+    labels = [label(r, text, a, b, MOST_WRONG) for r, (a, b) in zip(reads, spans)]
+    if sum(x is not None for x in labels) < 0.5 * len(labels):
+        return [None] * len(reads)
+    for i in range(1, len(labels) - 1):
+        if labels[i] is None and labels[i - 1] and labels[i + 1]:
+            labels[i] = label(reads[i], text, *spans[i], MOST_WRONG_BETWEEN)
+    return labels
+
+
+# ---------------------------------------------------------------------------------------------
+
+
+def lines_of(job) -> tuple[str, list, int, float]:
+    """A book's lines with their texts, how many lines were read, and the share of errors."""
+    import cv2
+    import torch
+
+    from netra import pipeline
+    from netra.fastpage import FastPage
+
+    number, item, split, folder = job
+    cv2.setNumThreads(1)
+    torch.set_num_threads(1)
+    pipeline.Page = FastPage
+    if not _state:
+        _state["models"] = pipeline.Models(f"{folder}/finder.ntr", f"{folder}/reader.ntr")
+    models = _state["models"]
+    try:
+        book = Book(book_text(number))
+    except OSError:
+        return split, [], 0, 0.0
+    lines, count, wrong, length = [], 0, 0, 0
+    for path in sorted((SCANS / item).glob("*[0-9].png")):
+        grey = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        page = FastPage(grey, 200)
+        found = models.read(grey)
+        count += len(found)
+        for line, true in zip(found, match(book, [x.text for x in found])):
+            if true is None:
+                continue
+            crop = page.cut(line.place)
+            if crop.shape[1] > 2048 or crop.shape[1] // 4 < len(true) * 1.1 + 1:
+                continue
+            wrong += distance(plain(true), plain(line.text))
+            length += len(true)
+            lines.append((np.round(crop * 255).astype(np.uint8), true))
+    return split, lines, count, wrong / max(length, 1)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--models", default="models")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--first", type=int, default=0, help="the list's first book to use; the shards' names start with it")
+    p.add_argument("--books", type=int, default=10000)
+    a = p.parse_args()
+    rows = [r.split("\t") for r in LIST.read_text().splitlines()[1:][a.first :][: a.books]]
+    # The generator prints words of these books, and some of them only for tests.
+    printed = {r.split("\t")[0] for r in (SOURCES / "books.tsv").read_text().splitlines()}
+    rows = [r for r in rows if r[0] not in printed]
+    jobs = [(r[0], r[1], r[2], a.models) for r in rows if (SCANS / r[1]).is_dir()]
+    waiting, shards, total, read, start = {"train": [], "test": []}, Counter(), 0, 0, time.time()
+    folders = {"train": DATA / "lines" / "real", "test": DATA / "lines" / "real-test"}
+    for folder in folders.values():
+        folder.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(0)
+
+    def flush(split, least):
+        lines = waiting[split]
+        while len(lines) >= least and lines:
+            some, lines[:] = lines[:SHARD], lines[SHARD:]
+            write(folders[split] / f"{a.first:04d}-{shards[split]:03d}.npz", some)
+            shards[split] += 1
+
+    with ProcessPoolExecutor(a.workers) as pool:
+        for n, (split, lines, count, wrong) in enumerate(pool.map(lines_of, jobs), 1):
+            total, read = total + len(lines), read + count
+            if wrong > 0.12:
+                print(f"{jobs[n - 1][1]}: {wrong:.1%} errors in {len(lines)} lines", flush=True)
+            waiting[split] += lines
+            if split == "train" and len(waiting[split]) >= 4 * SHARD:
+                rng.shuffle(waiting[split])
+            flush(split, 4 * SHARD)
+            if n % 20 == 0 or n == len(jobs):
+                print(f"{n} of {len(jobs)} books, {total} of {read} lines, {time.time() - start:.0f} s", flush=True)
+    for split in waiting:
+        flush(split, 0)
+
+
+if __name__ == "__main__":
+    main()

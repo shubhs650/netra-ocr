@@ -55,6 +55,7 @@ pub struct Ink {
     /// For one row of pixels, each tile's paper level and what it scales ink by.
     papers: Vec<u16>,
     scales: Vec<u16>,
+    contrast: u8,
 }
 
 impl Ink {
@@ -67,6 +68,7 @@ impl Ink {
             let (fine, coarse) = self.levels.split_at_mut(i);
             halve(&fine[i - 1], &mut coarse[0]);
         }
+        self.contrast = self.find_contrast();
     }
 
     pub fn bytes(&self) -> usize {
@@ -76,6 +78,10 @@ impl Ink {
 
     /// How dark the page's darkest thousandth is, but at least 64.
     pub fn contrast(&self) -> u8 {
+        self.contrast
+    }
+
+    fn find_contrast(&self) -> u8 {
         let image = &self.levels[1];
         let counts = histogram(&image.data[..image.w * image.h]);
         let mut count = 0;

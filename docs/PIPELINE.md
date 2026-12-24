@@ -9,7 +9,7 @@ version of the other steps, and reads whole pages with PyTorch.
 | --- | --- |
 | Clean | Evens out the light, and turns grey into ink: 0 is paper and 1 is ink |
 | Turn | Finds the quarter turn and the slope that make the lines level |
-| Find lines | The finder reads the page at 100 dpi, and its maps become line boxes |
+| Find lines | The finder reads a small copy of the page, and its maps become line boxes |
 | Cut | Samples each line from the page at full size, 32 px high |
 | Read | The reader gives scores for each column, and CTC decoding turns them into text |
 | Order | Sorts lines into columns and blocks |
@@ -25,13 +25,14 @@ and the crops are sampled, so the reader gets pixels that were resampled once.
 
 ## Finder
 
-- **Input:** the page at 100 dpi, upright and without skew. Its sides are multiples of 16, filled up
+- **Input:** the page at 100 dpi, or at the scale that suits its text (see below), upright and
+  without skew. Its sides are multiples of 16, filled up
   with 0. Ink is divided by that of the page's darkest thousandth. Empty margins are left
   out, but for 16 to 32 px beside the ink.
 - **Output:** three maps at a quarter of that size, so a cell covers 8 px of a 200 dpi page.
   - Maps 0 and 1 are the scores (logits) of the "core" in the upper and the lower half of a cell. The
     core is the middle half of the box's height, over the line's whole length.
-  - Map 2 is log2(box height / 12), in pixels at 100 dpi. It only counts inside the core.
+  - Map 2 is log2(box height / 12), in the finder's pixels. It only counts inside the core.
 
 ## Reader
 
@@ -69,7 +70,22 @@ If the other quarter turn scores a third as much or more, it comes second.
 Whether the page is upside down shows only when it is read. If six lines of middling length read
 with a mean confidence below 0.9, they are read again upside down, and the more confident reading
 decides for the page. If that isn't sure either, the second quarter turn is tried in the same way,
-and the one with more confident characters wins.
+and the one wins whose characters have the most confidence above 0.6, which is about what junk gets.
+
+## The finder's scale
+
+The finder is at its best with lines about 14 of its pixels high. In a map with a cell for 4 pixels,
+lines of small print set close together would run into each other.
+
+- The strips above also tell the size of the text. Each is about as wide as a letter or two, so its
+  rows with much change come in stretches as long as letters are high. The mean of those from the
+  70th to the 80th hundredth, times 1.27, is the usual height of a line's box. On 200 made pages, half
+  of these were within 4% of the truth, and nine in ten within 15%.
+- If that is less than 13 px at 100 dpi, the finder's image gets larger, up to 2.5 times, so that it
+  is 14 px.
+- If it is more than 20 px, the image gets smaller. The page must not have small text then, so the
+  20th to 30th hundredth have to be large too.
+- 10 pt text is about 13 px high at 100 dpi, so most pages keep the usual scale.
 
 ## From maps to lines
 
@@ -83,9 +99,12 @@ and the one with more confident characters wins.
 ## From scores to text
 
 1. The best class of each step, without repeats and blanks, is the text (greedy CTC).
-2. If a character's confidence is below 0.7, the line is read again with the help of the
+2. If a character's confidence is below 0.9 and the folder has a `careful.ntr`, that larger reader
+   reads the line again, and its text counts instead. A few lines hold most of the errors, so
+   this costs much less than reading every line with the larger model.
+3. If a character's confidence is still below 0.7, the line is read again with the help of the
    [language model](LANGUAGE.md).
-3. A line whose mean confidence was below 0.6 in the first step is left out. Most of these are
+4. A line whose mean confidence was below 0.6 before the language model's help is left out. Most of these are
    specks, pictures, or print that shines through from the other side.
 
 ## Reading order

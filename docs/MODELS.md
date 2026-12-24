@@ -20,13 +20,15 @@ that it makes is in `../netra-data`, or where `NETRA_DATA` points.
 | --- | --- |
 | Fonts and texts | `train/fetch_fonts.py`, `train/fetch_text.py` |
 | Lines for the reader | `train/make_lines.py` |
+| Real lines for the reader | `train/fetch_scans.py`, `train/make_scan_lines.py` |
 | Pages for the finder, or as images with their true lines | `train/make_pages.py` |
 | Training | `train/train_reader.py`, `train/train_finder.py` |
 | Errors on unseen fonts, next to Tesseract | `train/evaluate.py` |
 
 ## Made data
 
-There are no real scans in the training data yet. Everything is printed by `train/netra`:
+The finder learns from made pages only, and the reader mostly from made lines. Those are printed by
+`train/netra`:
 
 - **Text** (`textgen.py`): 62% comes from books, regulations and science abstracts. The rest is made
   up: quantities, tolerances, tag numbers, part lists, dates, references, formulas, and characters
@@ -37,6 +39,20 @@ There are no real scans in the training data yet. Everything is printed by `trai
   copies in black and white, stains, show-through, specks, streaks, JPEG, and pages that aren't flat.
   A quarter of the lines are clean.
 - **Cut** (`page.py`): by the engine's own steps, with the mistakes that the finder makes.
+
+## Real lines
+
+About 3 in 100 English books of Project Gutenberg name the scan at the Internet Archive that they were
+typed from. `train/fetch_scans.py` gets a few pages of 900 such books, printed until 1928.
+`train/make_scan_lines.py` reads them with the engine's own steps, finds each page in the book's
+proofread text, and gives each line the words that stand there. A line gets no text if it reads
+too differently, has a footnote mark, or has capitals where the text doesn't. So page numbers and
+running titles drop out. About 88 of 100 lines get one.
+
+A tenth of these books are only for tests, as `real-test`. They are no benchmark, and nothing of the
+Biodiversity Heritage Library is in them, because BHL's old print is one.
+
+## Fonts and books for tests
 
 Fonts whose family names start alike stay together, and 232 files of 79 families are never used in
 training. The same goes for a tenth of the books. All results below are on those fonts and texts.
