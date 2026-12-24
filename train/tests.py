@@ -55,6 +55,38 @@ def test_scoring():
     assert best_path(scores) == (CHARSET[4] * 2 + CHARSET[6]).strip()
 
 
+def tiny_pdf(shows) -> bytes:
+    """A PDF of one page, 400 by 200 pt, with texts in Helvetica: (x, y, size, text)."""
+    content = "".join(f"BT /F {size} Tf {x} {y} Td ({text}) Tj ET\n" for x, y, size, text in shows)
+    font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents 4 0 R /Resources << /Font << /F {font} >> >> >>",
+               f"<< /Length {len(content)} >>\nstream\n{content}endstream"]
+    out, places = "%PDF-1.4\n", []
+    for i, body in enumerate(objects, 1):
+        places.append(len(out))
+        out += f"{i} 0 obj\n{body}\nendobj\n"
+    table = "".join(f"{at:010} 00000 n \n" for at in places)
+    return f"{out}xref\n0 5\n0000000000 65535 f \n{table}trailer << /Size 5 /Root 1 0 R >>\nstartxref\n{len(out)}\n%%EOF".encode()
+
+
+def test_pdf_lines():
+    """Two columns, a raised digit, a line written in two goes, and a number far to the right."""
+    import pypdfium2
+
+    from netra.pdftext import Page as PdfPage
+
+    data = tiny_pdf([(20, 150, 10, "Depth of 25 mm"), (92, 154, 6, "2"), (200, 150, 10, "Right column"),
+                     (20, 130, 10, "Two"), (42, 130, 10, "goes"), (150, 130, 10, "1171")])
+    page = PdfPage(pypdfium2.PdfDocument(data), 0, 144)
+    lines = {line.text: line for line in page.lines()}
+    assert set(lines) == {"Depth of 25 mm²", "Right column", "Two goes", "1171"}, set(lines)
+    x0, x1, top, bottom = lines["Two goes"].box
+    assert 38 < x0 < 42 and 124 < x1 < 132 and 124 < top < 127 and 143 < bottom < 146
+    ink = np.flatnonzero(page.grey[115:155, 30:130].min(1) < 128) + 115
+    assert abs(ink[0] - top) < 2 and abs(ink[-1] - bottom) < 2
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):

@@ -420,24 +420,30 @@ class PageMaker:
             side = r.randrange(4)
             [ink[:edge], ink[-edge:], ink[:, :edge], ink[:, -edge:]][side][:] = r.randint(150, 255)
 
-        if skew is None:
-            skew = 0.0 if r.random() < 0.4 else r.gauss(0, 0.35) if r.random() < 0.8 else r.uniform(-2, 2)
-        turn = cv2.getRotationMatrix2D((w / 2, h / 2), -skew, 1.0)
-        if skew:
-            ink = cv2.warpAffine(ink, turn, (w, h), flags=cv2.INTER_LINEAR)
-        lines, texts = [], []
-        ux, uy = math.cos(math.radians(skew)), math.sin(math.radians(skew))
-        for p in self.printed:
-            cx, cy = turn @ np.array([(p.x0 + p.x1) / 2, (p.top + p.bottom) / 2, 1.0])
-            if 0 < cx < w and 0 < cy < h:
-                lines.append(Line(float(cx), float(cy), ux, uy, p.x1 - p.x0, p.bottom - p.top))
-                texts.append(p.text)
-        corners = []
-        for x0, y0, x1, y1 in ignore:
-            q = np.array([[x0, y0, 1], [x1, y0, 1], [x1, y1, 1], [x0, y1, 1]], np.float64)
-            corners.append(q @ turn.T)
-        if level is None:  # small print can't lose as much before nobody can read it
-            usual = float(np.median([line.height for line in lines])) if lines else 24.0
-            level = random_level(r) * 0.9 * min(1.0, usual / 24)
-        grey = damage(ink, r, level)
-        return MadePage(grey, lines, texts, corners)
+        return scanned(ink, self.printed, ignore, r, level, skew)
+
+
+def scanned(ink: np.ndarray, printed: list[Printed], ignore, r: random.Random, level: float | None, skew: float | None) -> MadePage:
+    """The page as a scanner sees it: turned by `skew` degrees, and damaged."""
+    h, w = ink.shape
+    if skew is None:
+        skew = 0.0 if r.random() < 0.4 else r.gauss(0, 0.35) if r.random() < 0.8 else r.uniform(-2, 2)
+    turn = cv2.getRotationMatrix2D((w / 2, h / 2), -skew, 1.0)
+    if skew:
+        ink = cv2.warpAffine(ink, turn, (w, h), flags=cv2.INTER_LINEAR)
+    lines, texts = [], []
+    ux, uy = math.cos(math.radians(skew)), math.sin(math.radians(skew))
+    for p in printed:
+        cx, cy = turn @ np.array([(p.x0 + p.x1) / 2, (p.top + p.bottom) / 2, 1.0])
+        if 0 < cx < w and 0 < cy < h:
+            lines.append(Line(float(cx), float(cy), ux, uy, p.x1 - p.x0, p.bottom - p.top))
+            texts.append(p.text)
+    corners = []
+    for x0, y0, x1, y1 in ignore:
+        q = np.array([[x0, y0, 1], [x1, y0, 1], [x1, y1, 1], [x0, y1, 1]], np.float64)
+        corners.append(q @ turn.T)
+    if level is None:  # small print can't lose as much before nobody can read it
+        usual = float(np.median([line.height for line in lines])) if lines else 24.0
+        level = random_level(r) * 0.9 * min(1.0, usual / 24)
+    grey = damage(ink, r, level)
+    return MadePage(grey, lines, texts, corners)

@@ -2,7 +2,8 @@
 
 `models/language.nlm` knows how likely a character is after the five before it. The engine asks it
 only about doubtful lines, where the reader gave a character less than 0.7 confidence.
-`train/make_language.py` makes it in about a minute from the same texts as the training lines.
+`train/make_language.py` makes it in about a minute from the texts of the training lines, and from
+journal articles and issues of the Federal Register, which `train/fetch_text.py` downloads too.
 `train/netra/language.py` is the plain version, and `src/language.rs` and `src/beam.rs` the fast one.
 
 ## How it is used
@@ -23,9 +24,10 @@ logarithms to add up, and every step is integer arithmetic.
 
 ## What it knows
 
-- Digits share one symbol, since a text's digits say nothing about the next one. So do the
-  characters that are too rare for a symbol of their own. There are 256 symbols.
-- It keeps the 200,000 strings of 2 to 6 symbols that change a probability most, weighted by how
+- Digits share one symbol, since a text's digits say nothing about the next one. So do raised
+  digits, lowered digits, and the characters that are too rare for a symbol of their own. There are
+  up to 256 symbols.
+- It keeps the 300,000 strings of 2 to 6 symbols that change a probability most, weighted by how
   often they occur, and all that those need. If a string isn't there, the one without its first
   symbol counts, plus a cost for the shorter string (its backoff).
 - Costs are in sixteenths of a natural logarithm, and take one byte.

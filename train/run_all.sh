@@ -15,10 +15,10 @@ size=${1:-full}
 data=${NETRA_DATA:-../netra-data}
 cores=$(nproc)
 case $size in
-  full)  shards=3000; pages=20000; makers=$((cores > 3 ? cores - 2 : 1))
+  full)  shards=3000; pages=20000; rounds=4; makers=$((cores > 3 ? cores - 2 : 1))
          reader=(--steps 120000 --columns 163840 --rate 4e-3 --every 5000)
          finder=(--steps 40000 --batch 24 --every 2000) ;;
-  small) shards=700; pages=4000; makers=1
+  small) shards=300; pages=4000; rounds=1; makers=1
          reader=(--steps 40000 --every 2000)
          finder=(--steps 12000) ;;
   *) echo "usage: train/run_all.sh [full | small]" >&2; exit 2 ;;
@@ -30,11 +30,26 @@ python -c "import torch; print('GPU:', torch.cuda.get_device_name() if torch.cud
 
 [ -f "$data/fonts.done" ] || { python train/fetch_fonts.py && touch "$data/fonts.done"; }
 [ -f "$data/text.done" ] || { python train/fetch_text.py && touch "$data/text.done"; }
+[ -f "$data/scans.done" ] || { python train/fetch_scans.py && touch "$data/scans.done"; }
+[ -f "$data/pdfs.done" ] || { python train/fetch_pdfs.py && touch "$data/pdfs.done"; }
 
 python train/make_lines.py --name val-clean --split test --level 0 --shards 1 --workers 1
 python train/make_lines.py --name val-mixed --split test --shards 1 --workers 1
 python train/make_pages.py --name val --split test --pages 60 --workers "$makers"
 python train/make_pages.py --name train --pages "$pages" --workers "$makers"
+
+# Real lines and pages. The models in models/ check their text, so they come from an earlier run.
+if [ ! -f "$data/real.done" ]; then
+  [ -d "$data/guide" ] || cp -r models "$data/guide"
+  python train/make_scan_lines.py --models "$data/guide" --workers "$cores"
+  for round in $(seq 0 $((rounds - 1))); do
+    python train/make_pdf_lines.py --reader "$data/guide/reader.ntr" --workers "$cores" --round "$round"
+  done
+  python train/make_pdf_lines.py --reader "$data/guide/reader.ntr" --workers "$cores" --split test
+  python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf --each 8
+  python train/make_pdf_pages.py --models "$data/guide" --workers "$cores" --name pdf-val --split test --each 1
+  touch "$data/real.done"
+fi
 
 # Lines are made while the reader learns. It takes the shards that it has used least.
 mkdir -p "$data/logs"
@@ -46,8 +61,9 @@ until [ "$(ls "$data"/lines/train/*.npz 2>/dev/null | wc -l)" -ge 24 ]; do
   sleep 5
 done
 
-python train/train_finder.py --run "$size-finder" "${finder[@]}"
-python train/train_reader.py --run "$size-reader" --arch "${ARCH:-base}" "${reader[@]}"
+python train/train_finder.py --run "$size-finder" --data train,pdf --check val pdf-val "${finder[@]}"
+python train/train_reader.py --run "$size-reader" --arch "${ARCH:-tall}" --real 2 --modern 3 \
+  --check val-clean val-mixed real-test pdf-test "${reader[@]}"
 
 # The engine runs most layers with 8-bit weights. The runs' own folders keep the floats.
 python train/quantize.py --finder "$data/runs/$size-finder/finder.ntr" \

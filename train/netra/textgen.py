@@ -59,16 +59,17 @@ SOURCES = {"general": 24, "nature": 20, "technical": 18, "science": 18, "rules":
 class Text:
     """Lines of text for one split. Each has the characters of the set only."""
 
-    def __init__(self, split: str, rng: random.Random):
+    def __init__(self, split: str, rng: random.Random, sources: dict[str, int] = SOURCES):
         self.rng = rng
+        self.sources = sources
         self.paragraphs = {}
-        for kind in SOURCES:
+        for kind in sources:
             lines = (DATA / "text" / f"{split}-{kind}.txt").read_text().splitlines()
             self.paragraphs[kind] = lines
 
     def paragraph(self) -> str:
         """A paragraph, in one of its printed forms."""
-        kind = self.rng.choices(list(SOURCES), SOURCES.values())[0]
+        kind = self.rng.choices(list(self.sources), self.sources.values())[0]
         p = self.rng.choice(self.paragraphs[kind])
         p = to_charset(p)
         r = self.rng
@@ -197,6 +198,32 @@ class Text:
         r = self.rng
         return r.choice("$£€¥$$") + r.choice(["", " "]) + f"{r.randrange(10 ** r.randint(1, 7)):,}" + r.choice(["", f".{r.randrange(100):02d}", ".00"])
 
+    def leaders(self) -> str:
+        """The dots of a table of contents, which often touch the words before them."""
+        r = self.rng
+        space = r.choice(("", " "))
+        return space + r.choice((".", ".", ". ", ". ", "·", "…")) * r.randint(3, 40) + r.choice(("", " "))
+
+    def science(self) -> str:
+        """Words with raised, lowered or Greek letters inside, and with I, l and 1 side by side."""
+        r = self.rng
+        n = lambda least, most: str(r.randint(least, most))
+        ion = lambda: r.choice(("⁺", "⁻", "²⁺", "³⁺", "²⁻"))
+        isotope = lambda: r.choice(("¹³C", "¹⁴C", "¹⁵N", "¹⁸O", "¹⁶O", "³H", "³²P", "³⁹Ar", "⁴⁰Ar", "⁸⁷Sr", "⁸⁶Sr", "²³⁸U", "²³⁵U", "¹³⁷Cs", "⁶⁰Co", "¹⁸F"))
+        return r.choice([
+            lambda: f"CD{n(1, 99)}{r.choice(('⁺', '⁻', ''))}", lambda: f"IL-{n(1, 38)}{r.choice(('', 'α', 'β', 'ra', 'R'))}",
+            lambda: r.choice(("TNF-α", "NF-κB", "IFN-γ", "TGF-β1", "β-actin", "α-helix", "γδ T", "PPARγ", "αβ", "λ-DNA", "σ₁", "ε₀", "µ₀")),
+            lambda: r.choice(("HbA1c", "HbA₁c", "FEV₁", "VO₂max", "SpO₂", "PM₂.₅", "PM₁₀", "log₁₀", "log₂", "H₂O₂", "TiO₂", "Al³⁺")),
+            lambda: f"{isotope()}/{isotope()}", isotope, lambda: r.choice(("Ca", "Mg", "K", "Na", "Fe", "Zn", "Cl", "Li")) + ion(),
+            lambda: f"{n(80, 99)}% CI", lambda: f"(95% CI: {n(0, 9)}.{n(0, 9)}{n(0, 9)}–{n(10, 19)}.{n(0, 9)})", lambda: f"I² = {n(0, 99)}%",
+            lambda: r.choice(("GSTP1", "IIIa", "Type II", "Type I", "Class III", "Illinois", "Iowa", "R.I.", "Ill.", "II", "III", "VIII", "AI", "IEEE",
+                              "ILO", "IgG1", "ICl", "AlCl₃", "Il-1", "l/l", "mmol/l", "ml", "MNI", "ID", "Inc.", "Intl.", "I–III", "l. 11", "lli")),
+            lambda: f"{self.prose(r.randint(4, 20))}{n(1, 99).translate(RAISED)}",
+            lambda: ", ".join(f"{self.person()}{n(1, 9).translate(RAISED)}{r.choice(('', '', '*', ',' + n(1, 9).translate(RAISED)))}" for _ in range(r.randint(1, 4))),
+            lambda: f"{n(1, 9)}.{n(0, 99)} × 10{r.choice(('⁻', ''))}{n(1, 12).translate(RAISED)}",
+            lambda: f"{r.choice(('m', 's', 'kg', 'mol', 'cm', 'K', 'L', 'W'))} {r.choice(('m', 's', 'kg', 'mol', 'cm', 'K', 'h'))}⁻{n(1, 3).translate(RAISED)}",
+        ])()
+
     def reference(self) -> str:
         r = self.rng
         a, b = r.randint(1, 400), r.randint(1, 30)
@@ -207,7 +234,7 @@ class Text:
             f"{b}.{r.randint(1, 12)}.{r.randint(1, 9)} {word.title()}", f"§ {a}.{b}({r.choice('abcdef')})({r.randint(1, 9)})",
             f"{word}{str(b).translate(RAISED)}", f"• {word}", f"{r.choice('abcdefgh')}) {word}", f"– {word}",
             f"{r.choice(['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii'])}. {word}",
-            f"{word} {'.' * r.randint(4, 40)} {a}", f"{word} {'. ' * r.randint(4, 20)}{a}", f"* {word}", f"† {word}", f"✓ {word}", f"□ {word}", f"■ {word}",
+            f"{word}{self.leaders()}{a}", f"{word}{self.leaders()}", f"{self.tag()}{self.leaders()}{a}", f"* {word}", f"† {word}", f"✓ {word}", f"□ {word}", f"■ {word}",
             f"{word} & {self.person()} (eds.)", f"{a} {word.upper()}", f"Pl. {b}, figs. {r.randint(1, 5)}-{r.randint(6, 9)}, {r.choice('♂♀')}",
         ])
 
@@ -249,8 +276,8 @@ class Text:
     def technical(self, length: int) -> str:
         r = self.rng
         makers = [self.field, self.part_row, self.quantity, self.dimension, self.tag, self.number, self.date,
-                  self.reference, self.formula, self.money, self.web, self.person, lambda: r.choice(MATERIALS), self.marks]
-        weights = [10, 9, 9, 8, 8, 7, 5, 12, 8, 3, 3, 4, 3, 9]
+                  self.reference, self.formula, self.money, self.web, self.person, lambda: r.choice(MATERIALS), self.marks, self.science]
+        weights = [10, 9, 9, 8, 8, 7, 5, 12, 8, 3, 3, 4, 3, 9, 12]
         out = r.choices(makers, weights)[0]()
         while len(out) < length * 0.6:
             glue = r.choice([" ", " ", ", ", "; ", " / ", " | ", " (", " - "])
