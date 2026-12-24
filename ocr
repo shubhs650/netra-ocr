@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # usage: ocr FILE.pdf [--format text|body|markdown|html|word|json|hocr|pdf] [--output FILE]
 #                     [--cores N] [--dpi N] [--pages 1-3,7] [--ocr-all] [--password TEXT]
-#                     [--models FOLDER] [--stats]
+#                     [--models FOLDER] [--report FILE] [--stats]
+#        ocr FOLDER --output FOLDER [--again] ..
 #
-# Reads a PDF and writes its text to standard output, or to a file.
+# Reads a PDF and writes its text to standard output, or to a file. If it gets a folder, it reads all
+# PDFs in it and in the folders inside, and writes a file for each to the other folder. Run the same
+# command again after a stop, and it goes on where it was.
 #
 #   --format F        text: all text on the pages
 #                     body: without running heads, footers and page numbers, and with words in one
@@ -20,21 +23,25 @@
 #                     pdf, this also replaces invisible text that some other program has added
 #   --password TEXT   opens an encrypted PDF
 #   --models FOLDER   other models than those that come with ocr
+#   --report FILE     a table of all pages, which spreadsheets open, with the share of the words on
+#                     each that are most likely right. For a folder it is always there, as report.csv
+#   --again           read all files of a folder, not only new or changed ones
 #   --stats           show how many pages were read, and how fast
 #
 # Exit codes: 0 if all went well, 1 if there is no complete output, 2 if something is wrong with
-# the command, 3 if single pages failed.
+# the command, 3 if single pages failed, or single files of a folder.
 set -euo pipefail
 root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-usage() { sed -n '2,4s/^# *//p' "$0" >&2; exit 2; }
+usage() { sed -n '2,5s/^# *//p' "$0" >&2; exit 2; }
 wrong() { echo "ocr: $1" >&2; exit 2; }
 
 file=""; cores=$(nproc); models="$root/models"; engine=(); source=(); format=text; output=""
+report=""; name=""; again=no
 list='^[0-9]+(-[0-9]*)?(,[0-9]+(-[0-9]*)?)*$'
 while [ $# -gt 0 ]; do
   option=$1
   case $option in
-    --cores | --format | --output | --models | --dpi | --pages | --password)
+    --cores | --format | --output | --models | --dpi | --pages | --password | --report | --name)
       [ $# -ge 2 ] || wrong "$option needs a value"
       value=$2; shift ;;
   esac
@@ -59,6 +66,9 @@ while [ $# -gt 0 ]; do
     --password) source+=("$option" "$value") ;;
     --stats) engine+=("$option") ;;
     --ocr-all) source+=("$option"); replaces=yes ;;
+    --report) report=$value ;;
+    --name) name=$value ;; # what the report calls the file
+    --again) again=yes ;;
     -h | --help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;;
     -?*) echo "ocr: unknown option '$option'" >&2; usage ;;
     *) [ -z "$file" ] || wrong "it reads one file, not both '$file' and '$option'"; file=$option ;;
@@ -66,35 +76,17 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$file" ] || usage
-engine+=(--format "$format")
-if [ "$format" = pdf ]; then
-  engine+=(--original "$file")
-  [ "${replaces:-}" != yes ] || engine+=(--replace-text)
-fi
-# What a heading or a table is shows in the page's picture, also if its text is known.
-case $format in markdown | md | html | word | docx | json | look) source+=(--with-pixels) ;; esac
-case $format in pdf | word | docx)
-  [ -n "$output" ] || [ ! -t 1 ] || wrong "$format can't be shown here, so add --output FILE" ;;
-esac
-if [ -n "$output" ]; then
-  # The output may be to replace the file that is being read.
-  part="$output.$$.part"
-  : 2>/dev/null >"$part" || { echo "ocr: can't write $output" >&2; exit 1; }
-  trap 'rm -f "$part"' EXIT
-  exec >"$part"
-fi
-
 is_fresh() { # a release has no sources
   [ -x "$1" ] && { [ ! -d "$root/src" ] ||
     [ -z "$(find "$root/src" "$root/programs" "$root/int8" -newer "$1" -print -quit)" ]; }
 }
 
-# Reads the pages from standard input with the best engine there is.
+# Sets $program to the best engine there is.
 #
 # The proved engine is faster, but `tools/prove.sh engine` takes minutes to build it. It makes one
 # more for CPUs with AVX-512 VNNI, which crashes on others.
-engine() {
-  local program="$root/build/netra-proved-wide"
+find_engine() {
+  program="$root/build/netra-proved-wide"
   if ! "$root/tools/has-wide.sh"; then
     grep -qm1 '^flags.* avx2 ' /proc/cpuinfo ||
       { echo "ocr: the engine needs a CPU with AVX2, and this one has none" >&2; exit 1; }
@@ -109,6 +101,37 @@ engine() {
       "$root/tools/rattle-build.sh" "$program.$$" programs/netra.rs -O3 </dev/null 2>/dev/null >&2 &&
       mv "$program.$$" "$program" || { echo "ocr: the engine doesn't build" >&2; exit 1; }
   fi
+}
+
+[ "${replaces:-}" != yes ] || [ "$format" != pdf ] || engine+=(--replace-text)
+options=(--format "$format" --models "$models" "${source[@]}")
+# What a heading or a table is shows in the page's picture, also if its text is known.
+case $format in markdown | md | html | word | docx | json | look) source+=(--with-pixels) ;; esac
+if [ -d "$file" ]; then
+  [ -n "$output" ] || wrong "a folder needs --output with another folder"
+  [ -z "$report" ] || wrong "the report on a folder is report.csv in the other folder"
+  find_engine
+  export NETRA_ENGINE=$program
+  . "$root/page-source/folder.sh"
+  read_folder "$file" "$output"
+fi
+engine+=(--format "$format")
+[ "$format" != pdf ] || engine+=(--original "$file")
+case $format in pdf | word | docx)
+  [ -n "$output" ] || [ ! -t 1 ] || wrong "$format can't be shown here, so add --output FILE" ;;
+esac
+[ -z "$report" ] || engine+=(--report "$report" --name "${name:-$(basename "$file")}")
+if [ -n "$output" ]; then
+  # The output may be to replace the file that is being read.
+  part="$output.$$.part"
+  : 2>/dev/null >"$part" || { echo "ocr: can't write $output" >&2; exit 1; }
+  trap 'rm -f "$part"' EXIT
+  exec >"$part"
+fi
+
+engine() { # reads the pages from standard input
+  local program=${NETRA_ENGINE:-}
+  [ -n "$program" ] || find_engine
   exec "$program" --models "$models" --cores "$cores" "${engine[@]}"
 }
 

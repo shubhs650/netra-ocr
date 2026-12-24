@@ -177,7 +177,8 @@ def same_unit(page) -> np.ndarray:
 def doubt(pages, jobs: int) -> None:
     """Forgets labels from tagged PDFs that are most likely wrong. Many programs tag a bold heading
     as a paragraph, or a whole section as one. The papers and the made documents say what is right:
-    rules learned from them have to find a label possible."""
+    rules learned from them have to find a label possible. That's only asked of paragraphs and
+    headings, because the lists, tables and notes of reports often look unlike those of papers."""
     is_sure = [page["name"].startswith(("pmc-", "made-")) for page in pages]
     xs = [with_neighbors(p["own"], p["sheet"].links) for p in pages]
     sure = [(p, x) for p, x, is_ in zip(pages, xs, is_sure) if is_]
@@ -194,10 +195,13 @@ def doubt(pages, jobs: int) -> None:
         if is_:
             continue
         own = page["kinds"]
-        is_wrong = (own >= 0) & (guess[np.arange(len(own)), own] < -DOUBT)
+        is_open = (own == KINDS.index("text")) | (own == KINDS.index("heading"))
+        is_wrong = is_open & (guess[np.arange(len(own)), own] < -DOUBT)
         score = joins.scores(x)[:, 0]
-        is_torn = (page["joins"] >= 0) & (np.where(page["joins"] == 1, score, -score) < -DOUBT)
-        counts += (is_wrong.sum(), (own >= 0).sum(), is_torn.sum(), len(is_torn))
+        is_known = page["joins"] >= 0
+        body = page["sheet"].body
+        is_torn = is_known & is_open[body[:-1]] & is_open[body[1:]] & (np.where(page["joins"] == 1, score, -score) < -DOUBT)
+        counts += (is_wrong.sum(), (own >= 0).sum(), is_torn.sum(), is_known.sum())
         page["kinds"] = np.where(is_wrong, -1, own)
         page["joins"] = np.where(is_torn, -1, page["joins"])
     print("of the tagged PDFs, %d of %d kinds and %d of %d joints are left out" % tuple(counts))

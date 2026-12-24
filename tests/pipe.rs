@@ -8,6 +8,7 @@
 
 use netra::output::{Format, Output};
 use netra::page::{GreyPage, Line, PageText, Word};
+use netra::quality::report;
 use netra::read::complete;
 use netra::serve::{Reader, Stop, Totals, serve};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -154,6 +155,8 @@ impl Reader for Hasher {
         0
     }
 
+    fn keep_memory(&self, _memory: usize) {}
+
     fn read(
         &self,
         page: &GreyPage,
@@ -267,14 +270,23 @@ fn main() {
     let good = stream(&mut random, PAGES).concat();
     for (format, name) in FORMATS {
         let (result, expected) = run(&good, format, 1);
-        let Ok(totals) = result else { fail("a good stream is refused") };
+        let Ok(mut totals) = result else { fail("a good stream is refused") };
         if !expected.contains("only grey") {
             fail("no page came from a JPEG file");
         }
         if totals.pages != PAGES || totals.read == 0 || totals.failed == 0 {
             fail("the totals are wrong");
         }
-        let (Ok(again), _) = run(&good, format, 7) else { fail("a good stream is refused") };
+        let (Ok(mut again), _) = run(&good, format, 7) else { fail("a good stream is refused") };
+        let table = report("a, \"b\".pdf", &mut totals.sheets);
+        let rows: Vec<&str> = table.lines().collect();
+        if rows.len() != PAGES + 1
+            || rows[1..].iter().any(|row| !row.starts_with("\"a, \"\"b\"\".pdf\","))
+            || rows.iter().filter(|row| row.contains("<broken>")).count() == 0
+            || table != report("a, \"b\".pdf", &mut again.sheets)
+        {
+            fail("the report is wrong, or depends on the number of threads");
+        }
         if !matches!(&totals.first_failed, Some((_, reason)) if reason.contains("<broken>"))
             || again.first_failed != totals.first_failed
         {
@@ -312,7 +324,7 @@ fn main() {
     pages.pop();
     pages.push(message(6, [0; 6], "it is damaged".as_bytes()));
     let (result, output) = run(&pages.concat(), Format::Json, 2);
-    if !matches!(&result, Err(Stop::Broken(reason)) if reason == "it is damaged") {
+    if !matches!(&result, Err(Stop::Refused(reason)) if reason == "it is damaged") {
         fail("a refused document has no reason");
     }
     if output.matches("{\"page\":").count() != 5 {
@@ -334,7 +346,7 @@ fn main() {
                 Err(Stop::Broken(reason)) => {
                     is_reader && reason.starts_with("can't write the output: ")
                 }
-                Ok(_) => false,
+                Ok(_) | Err(Stop::Refused(_)) => false,
             };
             if !is_right {
                 fail("an output that takes no more bytes gives the wrong error");

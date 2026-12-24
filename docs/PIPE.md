@@ -30,4 +30,8 @@ refused at that point, and the pages before it are still written.
 | Words and grey pixels | The length in bytes of the words as a u32, the words as above, and then the grey pixels as above. `--with-pixels` asks for these in place of words alone, since the picture shows what is a heading or a table. |
 | Failed | Why the page couldn't be opened, in UTF-8, at most 4,096 bytes. Sizes are 0. |
 | End | Nothing. Sizes are 0. |
-| Refused | Why there won't be any more pages, in UTF-8, at most 4,096 bytes. Nothing comes after it. Sizes are 0. |
+| Refused | Why there won't be any more pages, in UTF-8, at most 4,096 bytes. No page of this document comes after it. Sizes are 0. |
+
+With `--list FILE`, both programs do several documents one after another, each with all of the above.
+The file has four texts for each document, with a zero byte after each: the PDF, where its output goes,
+where the table with its pages goes, and what that table calls it. `page-source/folder.sh` writes such lists.

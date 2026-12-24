@@ -30,12 +30,21 @@ tar -xf netra-ocr-0.1-x86_64-linux.tar.gz
 netra-ocr-0.1-x86_64-linux/ocr file.pdf
 ```
 
+Newer than v0.1 is reading a whole archive. This makes a Word file for each PDF in `scans` and in the
+folders inside it, and `texts/report.csv` says how well each page was read. After a stop, the same
+command goes on where it was.
+
+```bash
+./ocr scans --format word --output texts
+```
+
 | Option | What it does |
 | --- | --- |
 | `--format body` | Plain text without running heads, footers and page numbers, and with words in one piece that a line's end splits |
 | `--format json` or `--format hocr` | Gives each word with its place and confidence |
 | `--format word --output new.docx` | A Word document with headings, paragraphs, lists and tables. `markdown` and `html` give the same in those formats |
 | `--format pdf --output new.pdf` | Makes the PDF searchable: the same file with invisible text in its place |
+| `--report pages.csv` | Also writes a table with the quality of each page |
 | `--cores 4` | Uses this many cores. Without it, all of them |
 | `--pages 1-3,7` or `--pages 5-` | Reads only these pages |
 | `--ocr-all` | Reads the image of every page, even if the PDF has the page's text |

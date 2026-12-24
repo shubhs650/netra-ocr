@@ -7,6 +7,7 @@ use crate::document::{Block, Document, Part, Role, Run, blocks};
 use crate::hyphens::body_lines;
 use crate::overlay::{Layer, Overlay, Update};
 use crate::page::{Bounds, Kind, Line, PageText, join};
+use crate::quality::quality;
 use crate::structure::Structure;
 use crate::{html, markdown, word};
 
@@ -238,7 +239,11 @@ fn json(out: &mut String, finished: &Finished, structure: Option<&Structure>) {
     let source = if source == Source::Image { "ocr" } else { "text layer" };
     let (width, height, dpi) = (page.width, page.height, finished.dpi);
     out.push_str(&format!(",\"width\":{},\"height\":{},\"dpi\":{}", width, height, dpi));
-    out.push_str(&format!(",\"source\":\"{}\",\"lines\":[", source));
+    out.push_str(&format!(",\"source\":\"{}\"", source));
+    if let Some(quality) = quality(page).filter(|_| source == "ocr") {
+        out.push_str(&format!(",\"quality\":{:.3}", quality));
+    }
+    out.push_str(",\"lines\":[");
     for (i, line) in page.lines.iter().enumerate() {
         out.push_str(if i == 0 { "\n {\"text\":" } else { ",\n {\"text\":" });
         quote(out, &line.text);
