@@ -182,8 +182,8 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
     reader: &R,
 ) -> Result<Totals, Stop> {
     let threads = threads.max(1);
-    // One page for each worker, one that waits, and one that is on its way.
-    let buffers = threads + 2;
+    // One page for each worker, and one that waits or is on its way.
+    let buffers = threads + 1;
     let empty: Queue<GreyPage> = Queue::new(buffers);
     for _ in 0..buffers {
         empty.push(GreyPage::default());

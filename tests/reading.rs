@@ -380,6 +380,14 @@ fn two_columns(out: &mut String) {
     out.push_str("side ");
     show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
 
+    let spaced = |x0: f64, x1: f64| -> Vec<Box> {
+        let y = |r: usize| 30.0 * r as f64 + if r > 8 { 24.0 } else { 0.0 };
+        (0..16).map(|r| Box { x0, x1, y: y(r), height: 12.0 }).collect()
+    };
+    out.push_str("letters ");
+    let boxes = [spaced(0.0, 380.0), spaced(400.0, 780.0)].concat();
+    show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
+
     let halves = [vec![(0.0, 180.0), (186.0, 380.0)], vec![(400.0, 590.0), (596.0, 780.0)]];
     let (mut boxes, mut words) = (Vec::new(), Vec::new());
     for r in 0..12 {
@@ -422,11 +430,19 @@ fn made_entry(kind: i64, m: i64, place: i64) -> String {
     }
 }
 
+/// Numerals and marks that can stand after an entry, and words that look like numerals.
+const ENDS: [&str; 12] =
+    ["XLIX", "xii", "MIX", "CXXVIII", "Xii", "IIII", "vii?", "mild", "*", "iix", "D †", "V."];
+
 /// Two or three columns with an index, a list with numbers, a table, or something in between.
 fn lists(out: &mut String) {
-    for n in 0..40 {
+    for n in 0..80 {
         let (kind, columns, rows) = (n % 4, 2 + n % 3 % 2, 4 + mix(n, 5) % 20);
         let (mut boxes, mut looks) = (Vec::new(), Vec::new());
+        if n >= 40 {
+            boxes.push(Box { x0: 200.0, x1: 400.0, y: -30.0, height: 12.0 });
+            looks.push(Look::new("List of plates"));
+        }
         for c in 0..columns {
             for r in 0..rows {
                 let m = mix(r * 10 + c, n);
@@ -436,11 +452,17 @@ fn lists(out: &mut String) {
                 let (left, y) = (300.0 * c as f64, 15.0 * r as f64);
                 let x0 = left + (m / 7 % 2 * 12) as f64;
                 boxes.push(Box { x0, x1: left + (120 + m / 11 % 100) as f64, y, height: 12.0 });
-                looks.push(Look::new(&made_entry(kind, m, 3 * (c * rows + r))));
+                let mut entry = made_entry(kind, m, 3 * (c * rows + r));
+                let end = if n < 40 { format!("{}", m % 200) } else { ENDS[m as usize % 12].into() };
                 // In some lists, the numbers stand apart.
-                if n % 5 == 4 {
+                let is_apart = n % 5 == 4;
+                if n >= 40 && !is_apart {
+                    entry = format!("{entry} {end}");
+                }
+                looks.push(Look::new(&entry));
+                if is_apart {
                     boxes.push(Box { x0: left + 250.0, x1: left + 270.0, y, height: 12.0 });
-                    looks.push(Look::new(&format!("{}", m % 200)));
+                    looks.push(Look::new(&end));
                 }
             }
         }

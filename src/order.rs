@@ -4,17 +4,26 @@
 //! into columns, and columns into blocks. Before that, it cuts lines that run on into the next
 //! column. `train/netra/pipeline.py` is the plain version.
 
-use crate::lists::{Look, find_lists};
+use crate::lists::{Look, are_numbers, find_lists};
 
+/// From one row of a paragraph to the next, in heights, if the rows around keep the same step.
+const LARGEST_EVEN_STEP: f64 = 3.5;
+/// The same if there are only two rows.
+const LARGEST_LONE_STEP: f64 = 2.2;
 /// The narrowest gap that cuts a line, in heights of the lines around it.
 const SMALLEST_GUTTER: f64 = 0.5;
 /// The narrowest gap between the lines of two columns, in heights.
 const SMALLEST_GAP: f64 = 0.2;
 /// Between lines of one column, in heights.
 const LARGEST_SPACE: f64 = 2.5;
+/// From one line of a column to the next, in usual steps. Typed letters have a lot of space
+/// between their lines, and more between paragraphs.
+const LARGEST_STEP: f64 = 2.0;
 /// Lines overlap up and down if they do so within this share of their height, to each side.
 const REACH: f64 = 0.35;
 const DEEPEST: usize = 6;
+/// Lines that stand alone above or below columns and can hide their gutters.
+const MOST_HEADS: usize = 4;
 /// Of numbers and marks beside a column, in heights.
 pub const LONGEST_LABEL: f64 = 3.0;
 /// Of its column's width that a row of running text covers.
@@ -225,6 +234,23 @@ fn bands(boxes: &[Box], which: &[usize]) -> Vec<Vec<usize>> {
     bands
 }
 
+/// The usual way down from a line to the next one below it, or 0 if no line is below another.
+fn usual_step(boxes: &[Box], which: &[usize]) -> f64 {
+    let mut sorted = which.to_vec();
+    sorted.sort_by(|&a, &b| boxes[a].y.total_cmp(&boxes[b].y).then(a.cmp(&b)));
+    let mut steps = Vec::new();
+    for (k, &i) in sorted.iter().enumerate() {
+        let line = &boxes[i];
+        let is_below = |other: &&Box| {
+            other.y - line.y >= 0.5 * line.height && other.x0 < line.x1 && other.x1 > line.x0
+        };
+        if let Some(next) = sorted[k + 1..].iter().map(|&j| &boxes[j]).find(is_below) {
+            steps.push(next.y - line.y);
+        }
+    }
+    if steps.is_empty() { 0.0 } else { median(steps) }
+}
+
 /// Parts of the page's width that lines reach into, from left to right.
 type Cover = Vec<(f64, f64)>;
 
@@ -270,12 +296,15 @@ struct Bands<'a> {
     usual: f64,
     /// The narrowest gap between columns.
     least: f64,
+    /// The largest space between bands with the same columns of running text.
+    largest: f64,
 }
 
 impl<'a> Bands<'a> {
     fn new(boxes: &'a [Box], which: &[usize]) -> Self {
         let usual = median(which.iter().map(|&i| boxes[i].height).collect());
         let least = SMALLEST_GAP * usual;
+        let largest = LARGEST_STEP * usual_step(boxes, which) - 2.0 * REACH * usual;
         let bands = bands(boxes, which);
         let (mut tops, mut bottoms, mut covers) = (Vec::new(), Vec::new(), Vec::new());
         for band in &bands {
@@ -289,7 +318,7 @@ impl<'a> Bands<'a> {
         for k in 1..bands.len() {
             spaces[k] = tops[k] - bottoms[k - 1];
         }
-        Bands { boxes, bands, spaces, tops, bottoms, covers, usual, least }
+        Bands { boxes, bands, spaces, tops, bottoms, covers, usual, least, largest }
     }
 
     fn lines(&self, a: usize, b: usize) -> Vec<usize> {
@@ -326,9 +355,14 @@ impl<'a> Bands<'a> {
             && self.rows(k, k + 1).len() == 1
     }
 
+    /// Whether the space above band k may be one within columns, of which the bands a to b are a part.
+    fn is_inside(&self, k: usize, a: usize, b: usize) -> bool {
+        self.spaces[k] < LARGEST_SPACE * self.usual
+            || self.spaces[k] < self.largest && count_prose(self.boxes, &self.columns(a, b)) >= 2
+    }
+
     /// The tallest stretch of the bands a to b with a gutter through all of it.
     fn tallest(&self, a: usize, b: usize) -> Option<(usize, usize)> {
-        let largest = LARGEST_SPACE * self.usual;
         let mut best = None;
         for seed in a..b {
             if self.covers[seed].len() < 2 {
@@ -336,7 +370,7 @@ impl<'a> Bands<'a> {
             }
             let (mut c, mut d) = (seed, seed + 1);
             let mut cover = self.covers[seed].clone();
-            while d < b && self.spaces[d] < largest {
+            while d < b && self.is_inside(d, c, d) {
                 let more = merged(&cover, &self.covers[d], self.least);
                 if more.len() < 2 {
                     break;
@@ -344,7 +378,7 @@ impl<'a> Bands<'a> {
                 cover = more;
                 d += 1;
             }
-            while c > a && self.spaces[c] < largest {
+            while c > a && self.is_inside(c, c, d) {
                 let more = merged(&cover, &self.covers[c - 1], self.least);
                 if more.len() < 2 {
                     break;
@@ -364,6 +398,30 @@ impl<'a> Bands<'a> {
             }
         }
         best.map(|(_, c, d)| (c, d))
+    }
+
+    /// Leaves out lines that stand alone above or below a stretch and hide one of its gutters,
+    /// such as the title of a list that has four columns.
+    fn without_heads(&self, a: usize, b: usize) -> (usize, usize) {
+        let is_line = |k: &usize| self.bands[*k].len() == 1;
+        let above = (a..b).take_while(is_line).take(MOST_HEADS).count();
+        let below = (a..b).rev().take_while(is_line).take(MOST_HEADS).count();
+        let (mut c, mut d) = (a, b);
+        let count = |c: usize, d: usize| {
+            if c < d && self.rows(c, d).len() >= 3 { self.cover(c, d).len() } else { 0 }
+        };
+        let mut most = count(a, b);
+        for k in a + 1..=a + above {
+            if count(k, d) > most {
+                (c, most) = (k, count(k, d));
+            }
+        }
+        for k in (b - below..b).rev() {
+            if count(c, k) > most {
+                (d, most) = (k, count(c, k));
+            }
+        }
+        (c, d)
     }
 
     /// Whether there is more space above band k than the bands a to b around it keep.
@@ -423,10 +481,15 @@ fn order_some(
             continue;
         }
         waiting.push((d, b));
-        if let Some(lists) = find_lists(looks, &page.columns(c, d), |some| rows(boxes, some)) {
+        let (e, f) = page.without_heads(c, d);
+        if let Some(lists) = find_lists(looks, &page.columns(e, f), |some| rows(boxes, some)) {
+            if c < e {
+                paragraphs(boxes, &page.lines(c, e), blocks);
+            }
             for list in lists {
                 order_some(boxes, looks, &list, depth + 1, blocks);
             }
+            waiting.push((f, d));
             continue;
         }
         for (c, d, is_table) in page.without_tables(c, d) {
@@ -434,7 +497,7 @@ fn order_some(
                 blocks.push(page.rows(c, d));
                 continue;
             }
-            for (column, labels) in find_labels(boxes, page.columns(c, d)) {
+            for (column, labels) in find_labels(boxes, looks, page.columns(c, d)) {
                 let first = blocks.len();
                 order_some(boxes, looks, &column, depth + 1, blocks);
                 put_labels(boxes, &mut blocks[first..], &labels);
@@ -526,18 +589,24 @@ fn spans(boxes: &[Box], which: &[usize]) -> Vec<f64> {
 }
 
 /// The columns, each with the numbers and marks that stand beside its lines.
-fn find_labels(boxes: &[Box], columns: Vec<Vec<usize>>) -> Vec<(Vec<usize>, Vec<usize>)> {
+fn find_labels(
+    boxes: &[Box],
+    looks: &[Look],
+    columns: Vec<Vec<usize>>,
+) -> Vec<(Vec<usize>, Vec<usize>)> {
     let mut found: Vec<(Vec<usize>, Vec<usize>)> = Vec::new();
     let mut labels: Vec<usize> = Vec::new();
     for (k, column) in columns.iter().enumerate() {
-        if median(spans(boxes, column)) < LONGEST_LABEL {
-            let belong_to = |other: &[usize]| {
-                5 * count_aligned(boxes, column, other.iter().copied()) >= 4 * column.len()
-            };
-            if columns.get(k + 1).is_some_and(|next| belong_to(next)) {
-                labels.extend(column);
-                continue;
-            }
+        let belong_to = |other: &[usize]| {
+            5 * count_aligned(boxes, column, other.iter().copied()) >= 4 * column.len()
+        };
+        let is_narrow = median(spans(boxes, column)) < LONGEST_LABEL;
+        if is_narrow && columns.get(k + 1).is_some_and(|next| belong_to(next)) {
+            labels.extend(column);
+            continue;
+        }
+        // Numbers after the entries of an index can be long, such as LXXXVIII.
+        if is_narrow || are_numbers(looks, column) {
             if let Some(last) = found.last_mut() {
                 if belong_to(&last.0) {
                     last.1.append(&mut labels);
@@ -617,7 +686,9 @@ fn paragraphs(boxes: &[Box], which: &[usize], blocks: &mut Vec<Block>) {
             let around = &steps[k.max(2) - 2..(k + 1).min(steps.len())];
             let near = around.iter().fold(f64::INFINITY, |least, &step| least.min(step));
             let step = steps[k - 1];
-            let is_apart = step > 1.3 * near || step > 2.2 * a.max(b);
+            // Typed letters have a lot of space between all their lines.
+            let largest = if around.len() > 1 { LARGEST_EVEN_STEP } else { LARGEST_LONE_STEP };
+            let is_apart = step > 1.3 * near || step > largest * a.max(b);
             if is_apart || a.max(b) > 1.25 * a.min(b) {
                 blocks.push(std::mem::take(&mut block));
             }
