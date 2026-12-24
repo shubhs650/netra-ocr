@@ -150,20 +150,24 @@ def folds_of(items) -> np.ndarray:
 
 
 def learn(settings, rounds, x, y, classes, weight=None):
-    return Forest.of(lgb.train(settings, lgb.Dataset(x, y, weight), rounds), classes)
+    if weight is not None:
+        weight = weight / weight.mean()
+    return Forest.of(lgb.train(settings, lgb.Dataset(x, y, weight=weight), rounds), classes)
 
 
-def crossed(settings, rounds, xs, ys, parts, classes, jobs):
-    """Scores for each item from trees that never saw its document, and trees that saw all."""
+def crossed(settings, rounds, xs, ys, parts, classes, jobs, is_even=False):
+    """Scores for each item from trees that never saw its document, and trees that saw all. With
+    `is_even`, a long item counts less for each of its rows than a short one."""
     x, y = np.vstack(xs).astype(np.float32), np.concatenate(ys)
+    weight = np.repeat([max(len(one), 1) ** (-0.5 if is_even else 0.0) for one in ys], [len(one) for one in ys])
     part = np.repeat(parts, [len(one) for one in ys])
     settings = settings | {"num_threads": jobs}
     out = np.zeros((len(y), classes), np.int64)
     for k in range(FOLDS):
         use = (part != k) & (y >= 0)
-        out[part == k] = learn(settings, rounds, x[use], y[use], classes).scores(x[part == k])
+        out[part == k] = learn(settings, rounds, x[use], y[use], classes, weight[use]).scores(x[part == k])
     ends = np.cumsum([len(one) for one in ys])[:-1]
-    forest = learn(settings, rounds, x[y >= 0], y[y >= 0], classes)
+    forest = learn(settings, rounds, x[y >= 0], y[y >= 0], classes, weight[y >= 0])
     return np.split(out, ends), forest
 
 
@@ -316,9 +320,12 @@ def fit_tables(items, model, jobs):
     rules = [item["look"]["rules"] for item in items]
     xs = [tables.row_features(b, p, len(cuts) + 1, r) for b, (cuts, p), r in zip(bands, pieces, rules)]
     joins = [np.array([-1 if a < 0 or b < 0 else a == b for a, b in zip(r, r[1:])]) for r in rows]
-    scores, row_trees = crossed(CELLS, 80, xs, joins, parts, 1, jobs)
+    scores, row_trees = crossed(CELLS, 80, xs, joins, parts, 1, jobs, is_even=True)
     known = np.concatenate(joins) >= 0
     print("rows  %.4f" % ((np.concatenate(scores)[:, 0] > 0) == np.concatenate(joins))[known].mean())
+    xs = [tables.again_features(x, s[:, 0]) for x, s in zip(xs, scores)]
+    scores, again_trees = crossed(CELLS, 60, xs, joins, parts, 1, jobs, is_even=True)
+    print("again %.4f" % ((np.concatenate(scores)[:, 0] > 0) == np.concatenate(joins))[known].mean())
     xs, heads = [], []
     for item, b, (cuts, p), r, rule in zip(items, bands, pieces, rows, rules):
         own = tables.rows_by([x == y for x, y in zip(r, r[1:])])
@@ -336,7 +343,7 @@ def fit_tables(items, model, jobs):
         for b, (cuts, p), s, rule in zip(bands, pieces, scores, rules)
     ]  # fmt: skip
     print(len(items), "tables:", score_tables([compared(g, b, i["table"]) for g, b, i in zip(grids, bands, items)]))
-    for name, forest in (("gaps", gap_trees), ("rows", row_trees), ("heads", head_trees)):
+    for name, forest in (("gaps", gap_trees), ("rows", row_trees), ("again", again_trees), ("heads", head_trees)):
         model.tensors |= forest.tensors(name)
 
 

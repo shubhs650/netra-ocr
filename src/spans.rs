@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Lets the cells of a table reach over several rows and columns, where the lines that are drawn in
-//! it say so. Tables without lines stay as they are.
+//! it say so. Without lines, only titles in the head reach over several columns.
 //!
 //! `train/netra/spans.py` is the plain version, and gives the same cells.
 
 use crate::document::{Cell, Grid};
 use crate::look::Rule;
 use crate::page::PageText;
+use crate::tables::median;
 
 /// What is known of a table besides its cells.
 pub struct Frame<'a> {
@@ -57,6 +58,7 @@ pub fn stretch(grid: &mut Grid, frame: &Frame) {
     }
     spans.find_levels();
     spans.widen();
+    spans.group();
     spans.lengthen();
     grid.cells = spans.cells;
     grid.cells.retain(|cell| !cell.words.is_empty());
@@ -152,7 +154,8 @@ impl Spans<'_> {
             }
             // Only a text in the middle of its cell has free places on its left.
             let (left, right) = (self.sides[first], self.sides[last]);
-            if (self.middle_of(i) - (left + right) / 2.0).abs() >= 0.1 * (right - left) {
+            let (from, to) = self.edges_of(i);
+            if ((from + to) / 2.0 - (left + right) / 2.0).abs() >= 0.1 * (right - left) {
                 first = old_first;
             }
             self.set_columns(i, first, last);
@@ -167,8 +170,8 @@ impl Spans<'_> {
         self.take(i);
     }
 
-    /// The middle of a cell's text.
-    fn middle_of(&self, i: usize) -> f64 {
+    /// The left and the right side of a cell's text.
+    fn edges_of(&self, i: usize) -> (f64, f64) {
         let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
         for &(line, from, to) in &self.cells[i].words {
             for word in &self.page.lines[line].words[from..to] {
@@ -176,7 +179,7 @@ impl Spans<'_> {
                 right = right.max(word.extent.1);
             }
         }
-        (left + right) / 2.0
+        (left, right)
     }
 
     /// Lets a cell reach as far as a line below it that covers some columns, but not all.
@@ -202,6 +205,81 @@ impl Spans<'_> {
                 self.set_columns(i, first, last);
             }
         }
+    }
+
+    /// Lets a title in a head reach over the free columns beside it, if it stands in the middle of
+    /// the texts below them all. The first column names the rows, so it is never one of them.
+    fn group(&mut self) {
+        let heads = self.count_heads();
+        if heads == 0 {
+            return;
+        }
+        let edges: Vec<(f64, f64)> = (0..self.cells.len()).map(|i| self.edges_of(i)).collect();
+        for r in 0..heads {
+            let usual = self.usual_edges(r, &edges);
+            for i in 0..self.cells.len() {
+                if self.cells[i].row == r {
+                    if let Some((first, last)) = self.title_columns(i, edges[i], &usual) {
+                        self.set_columns(i, first, last);
+                    }
+                }
+            }
+        }
+    }
+
+    /// How many rows are heads. They are all at the top.
+    fn count_heads(&self) -> usize {
+        self.cells.iter().filter(|cell| cell.is_head).map(|cell| cell.row + 1).max().unwrap_or(0)
+    }
+
+    /// For each column where its texts below a row usually start and end.
+    fn usual_edges(&self, row: usize, edges: &[(f64, f64)]) -> Vec<Option<(f64, f64)>> {
+        let mut below = vec![(Vec::new(), Vec::new()); self.middles.len()];
+        for (cell, &(from, to)) in self.cells.iter().zip(edges) {
+            if cell.row > row && cell.columns == 1 {
+                below[cell.column].0.push(from);
+                below[cell.column].1.push(to);
+            }
+        }
+        let usual = |(from, to): (Vec<f64>, Vec<f64>)| match from.len() {
+            0 => None,
+            _ => Some((median(from), median(to))),
+        };
+        below.into_iter().map(usual).collect()
+    }
+
+    /// The first column of a title, and the one after its last, if it reaches over more than now.
+    fn title_columns(
+        &self,
+        i: usize,
+        text: (f64, f64),
+        usual: &[Option<(f64, f64)>],
+    ) -> Option<(usize, usize)> {
+        let Cell { row, column: old_first, columns, .. } = self.cells[i];
+        let old_last = old_first + columns;
+        let is_free = |k: usize| self.cell(row, k).is_none() && usual[k].is_some();
+        let (mut low, mut high) = (old_first, old_last);
+        while low > 1 && is_free(low - 1) {
+            low -= 1;
+        }
+        while high < usual.len() && is_free(high) {
+            high += 1;
+        }
+        let off = |first: usize, last: usize| {
+            let (from, to) = (usual[first]?.0, usual[last - 1]?.1);
+            Some(((text.0 + text.1) / 2.0 - (from + to) / 2.0).abs())
+        };
+        let mut best = self.height.min(off(old_first, old_last)? - self.height);
+        let mut new = None;
+        for first in low..=old_first {
+            for last in old_last..=high {
+                if last - first > columns && off(first, last)? < best {
+                    best = off(first, last)?;
+                    new = Some((first, last));
+                }
+            }
+        }
+        new
     }
 
     /// For each row whether each column goes on from the row above, because the line between them
@@ -239,8 +317,7 @@ impl Spans<'_> {
             .filter(|&r| is_open[r].contains(&true) || !self.levels[r].is_empty())
             .count();
         let is_ruled = ruled as f64 >= 0.7 * (count - 1) as f64;
-        let heads = self.cells.iter().filter(|cell| cell.is_head).map(|cell| cell.row + 1).max();
-        let heads = heads.unwrap_or(0);
+        let heads = self.count_heads();
         // Whether a cell may go on in a row, which is the one after its last or its own.
         let takes = |cell: &Cell, r: usize| {
             let own = &is_open[r][cell.column..cell.column + cell.columns];
