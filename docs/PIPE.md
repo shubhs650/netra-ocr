@@ -1,0 +1,30 @@
+# Pages through the pipe
+
+The page source writes one message for each page to a pipe, and the engine reads them.
+`page-source/page_source.py` writes this format and `src/message.rs` reads it. All numbers are
+little-endian. A message is a header of 64 bytes and then its payload.
+
+| Offset | Type | Meaning |
+| --- | --- | --- |
+| 0 | 4 bytes | `NPG1` |
+| 4 | u16 | Version, 1 |
+| 6 | u16 | Kind: 1 grey pixels, 2 words, 3 failed, 4 end |
+| 8 | u32 | Turn: the page's place in the output, from 0. For the end, the number of pages. |
+| 12 | u32 | Page: its place in the document, from 0 |
+| 16 | u32 | Width in pixels, 1 to 20,000 |
+| 20 | u32 | Height in pixels, 1 to 20,000 |
+| 24 | u32 | Row length in bytes: the width and up to 4,096 more |
+| 28 | u32 | Dots per inch, 1 to 10,000 |
+| 32 | u64 | Payload length in bytes, at most 128 MiB |
+| 40 | 24 bytes | Zeros |
+
+Messages may come in any order, since several processes render pages, but each turn comes once and
+the end comes last. The engine then knows that no page is missing. A stream that breaks a rule is
+refused at that point, and the pages before it are still written.
+
+| Kind | Payload |
+| --- | --- |
+| Grey pixels | Height times row length bytes, where 0 is black |
+| Words | The page's text layer. For each word seven u32 (block, line, left, top, right, bottom, text length), then its text in UTF-8. Blocks and lines never go down, and boxes lie inside the page. The row length is 0. |
+| Failed | Why the page couldn't be opened, in UTF-8, at most 4,096 bytes. Sizes are 0. |
+| End | Nothing. Sizes are 0. |

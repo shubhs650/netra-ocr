@@ -2,14 +2,15 @@
 # usage: tools/test.sh
 #
 # Runs every test, from a fresh clone too: it installs the Rattle compiler if that is missing,
-# builds each test program, and runs it on the fixtures. If rustc is there, it also builds the
+# builds each test program, and runs it. If rustc is there, it also builds the
 # same source with rustc, and the two programs' outputs have to be identical.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/setup.sh
 mkdir -p build/tests
-tests=(parity malformed)
+tests=(parity malformed pipe)
 declare -A builds
+arguments() { if [ "$1" = pipe ]; then echo build/tests; else echo tests/fixtures/*.ntr; fi; }
 
 have_rustc=yes
 command -v rustc >/dev/null || have_rustc=no
@@ -29,9 +30,9 @@ if [ $failed = yes ]; then cat build/tests/*.log; exit 1; fi
 
 for t in "${tests[@]}"; do
   echo "== $t"
-  "build/tests/$t" tests/fixtures/*.ntr | tee "build/tests/$t.out"
+  "build/tests/$t" $(arguments "$t") | tee "build/tests/$t.out"
   if [ $have_rustc = yes ]; then
-    "build/tests/$t-rustc" tests/fixtures/*.ntr >"build/tests/$t-rustc.out"
+    "build/tests/$t-rustc" $(arguments "$t") >"build/tests/$t-rustc.out"
     diff "build/tests/$t.out" "build/tests/$t-rustc.out" >&2 ||
       { echo "FAILED: rattle and rustc disagree on $t"; exit 1; }
     echo "rattle and rustc agree"
@@ -39,4 +40,11 @@ for t in "${tests[@]}"; do
     echo "SKIPPED the comparison with rustc, which isn't installed"
   fi
 done
+if command -v python3 >/dev/null; then
+  python3 -c '
+import json, xml.dom.minidom
+json.load(open("build/tests/sample.json", encoding="utf-8"))
+xml.dom.minidom.parse("build/tests/sample.hocr")'
+  echo "the JSON and hOCR samples are well-formed"
+fi
 echo "all tests passed"
