@@ -996,6 +996,36 @@ Two more ideas for these images brought nothing, so they aren't in the engine:
 
 With `runs/finder-mean2`, the scale by the rows with text takes the errors from 7.87 to 5.93%.
 
+## 2026-12-24: indexes and columns on old scans (machine A)
+
+The benchmark of af68f87 showed that scans with columns had become worse than in v0.1. None of our own
+measurements looked at that, so `train/read_columns.py` now does, on pages of books that we train with:
+
+- 48 pages of indexes. When a line's first letter comes before that of the line above, the text may have
+  jumped to another column. In the right order, a page still has a few such steps back.
+- 149 pairs of pages side by side in one image. The text should be the same as from each page alone.
+
+| Program and finder | Steps back in 3,140 lines | Text that differs in pairs |
+| --- | --- | --- |
+| v0.1 (2aba969) with its own finder | 870 | |
+| v0.1 with the finder of PR 68 | 804 | 1.43% |
+| b8a0e09 with the finder of PR 68 | 849 | 1.37% |
+| with the rules for lists | **211** | 1.39% |
+
+Most indexes were taken for tables and read row by row, in v0.1 as well. What the pairs still have wrong is
+mostly the running heads, which come first for both pages.
+
+On modern PDFs, nothing changes: 298 of 11,700 pairs of lines come out torn (299 before), 18 in the wrong
+order (18), and of 107 real tables in 97 documents the same 57.9% have no mistake. Old books that are read
+whole have the same errors, 0.202%.
+
+Things that didn't help enough to stay:
+
+- Cutting a line at a narrow space where three of the rows around it show two columns. It cut 9 of 390 pages
+  rightly, and 8 titles and advertisements above real columns wrongly. With stricter rules, it did almost
+  nothing. The new finder does this better.
+- Straightening columns that lean, before looking for gutters: no difference on these pages.
+- The narrowest gap between columns: 0.1, 0.2, 0.3 or 0.5 heights give 214, 211, 213 and 228 steps back.
 ## 2026-12-24: pictures for Word and HTML, and whole folders
 
 Cutting a picture of 1,400 × 1,400 px in color out of its page and writing it as JPEG, one AVX2 core, best

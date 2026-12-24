@@ -13,6 +13,7 @@ use netra::heads::find_kinds;
 use netra::hyphens::{body_lines, gain, mark_joints};
 use netra::language::Language;
 use netra::lines::Lines;
+use netra::lists::Look;
 use netra::order::{Block, Box, Extent, order, split_lines};
 use netra::page::{GreyPage, Kind, Line};
 use netra::skew::{SLOPE_UNITS, Skew, find_turn};
@@ -38,6 +39,7 @@ fn main() {
     boxes(&mut out);
     maps(&mut out);
     two_columns(&mut out);
+    lists(&mut out);
     layouts(&mut out);
     head_rows(&mut out);
     joints(&mut out, &language);
@@ -323,7 +325,7 @@ fn maps(out: &mut String) {
             .map(|f| Box { x0: f.x0, x1: f.x1, y: f.y, height: f.height })
             .collect();
         out.push_str("order ");
-        show_order(out, &order(&boxes));
+        show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
     }
 }
 
@@ -371,12 +373,12 @@ fn two_columns(out: &mut String) {
     let mut boxes = [column(0.0, 380.0, 0..20), column(400.0, 780.0, 0..20)].concat();
     boxes.push(Box { x0: -40.0, x1: -28.0, y: 106.0, height: 12.0 });
     out.push_str("mark ");
-    show_order(out, &order(&boxes));
+    show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
 
     let side = [column(0.0, 300.0, 0..1), column(0.0, 160.0, 1..9)].concat();
     let boxes = [side, column(200.0, 480.0, 1..40), column(500.0, 780.0, 0..40)].concat();
     out.push_str("side ");
-    show_order(out, &order(&boxes));
+    show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
 
     let halves = [vec![(0.0, 180.0), (186.0, 380.0)], vec![(400.0, 590.0), (596.0, 780.0)]];
     let (mut boxes, mut words) = (Vec::new(), Vec::new());
@@ -397,6 +399,53 @@ fn two_columns(out: &mut String) {
         let words: Vec<Vec<Extent>> = (0..9).map(words_of).collect();
         out.push_str("aligned");
         show_pieces(out, &column(0.0, 780.0, 0..9), &words);
+    }
+}
+
+/// A line of an index, a list or a table. `place` goes up along the page, as the alphabet does.
+fn made_entry(kind: i64, m: i64, place: i64) -> String {
+    let letter = |k: i64| ('a' as u8 + (k % 26) as u8) as char;
+    let mut word = [letter(place / 26), letter(place), letter(m)];
+    if kind == 0 && m % 4 == 0 {
+        return format!("{}, {}.", m % 300, m % 90);
+    }
+    if kind == 2 || kind == 3 && m % 3 > 0 {
+        word = [letter(m), letter(m / 29), letter(m / 31)];
+    }
+    let [a, b, c] = word;
+    let large = a.to_ascii_uppercase();
+    match (kind, m / 5 % 2) {
+        (0, _) => format!("“{}{}{}, {}", large, b, c, m % 400),
+        (1, _) => format!("{}{}{} by, {}", a, b, c, m % 70),
+        (_, 0) => format!("{}{}{}", large, b, c),
+        _ => format!("{}", m % 50),
+    }
+}
+
+/// Two or three columns with an index, a list with numbers, a table, or something in between.
+fn lists(out: &mut String) {
+    for n in 0..40 {
+        let (kind, columns, rows) = (n % 4, 2 + n % 3 % 2, 4 + mix(n, 5) % 20);
+        let (mut boxes, mut looks) = (Vec::new(), Vec::new());
+        for c in 0..columns {
+            for r in 0..rows {
+                let m = mix(r * 10 + c, n);
+                if m % 13 == 0 {
+                    continue;
+                }
+                let (left, y) = (300.0 * c as f64, 15.0 * r as f64);
+                let x0 = left + (m / 7 % 2 * 12) as f64;
+                boxes.push(Box { x0, x1: left + (120 + m / 11 % 100) as f64, y, height: 12.0 });
+                looks.push(Look::new(&made_entry(kind, m, 3 * (c * rows + r))));
+                // In some lists, the numbers stand apart.
+                if n % 5 == 4 {
+                    boxes.push(Box { x0: left + 250.0, x1: left + 270.0, y, height: 12.0 });
+                    looks.push(Look::new(&format!("{}", m % 200)));
+                }
+            }
+        }
+        let _ = write!(out, "list {} ", n);
+        show_order(out, &order(&boxes, &looks));
     }
 }
 
@@ -447,7 +496,7 @@ fn layouts(out: &mut String) {
             y += 10 * (mix(zone, n + 3) % 4);
         }
         let _ = write!(out, "layout {} ", n);
-        show_order(out, &order(&boxes));
+        show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
         let (joined, words) = joined_lines(&boxes, n);
         out.push_str("pieces");
         show_pieces(out, &joined, &words);

@@ -169,11 +169,18 @@ lines of small print set close together would run into each other.
    free and have a word that starts within 0.3 heights of where the line goes on.
    For all of this and for the order, a line reaches from its first word to its last. The finder's
    box can be longer and then closes the gutter for the whole page.
+   A rule between two columns is sometimes read as a "|". It counts as part of the space around it,
+   and is left out at both ends of a line.
 2. Bands are groups of lines with a clear horizontal cut between them. A gutter is a gap from top to
-   bottom of at least half a line's height. The tallest stretch of bands with a gutter through all of
-   it comes first, and then the bands above and below it by the same rule. A running head doesn't
-   count, though it often has a gap.
-3. A stretch is cut where bands move apart, and each part with cells side by side is a table. It is
+   bottom of at least a fifth of a line's height. The tallest stretch of bands with a gutter through
+   all of it comes first, and then the bands above and below it by the same rule. A running head
+   doesn't count, though it often has a gap.
+3. The columns of a book's index or of another list have lines side by side, too, but each is read from
+   top to bottom. The text tells them from a table's (`src/lists.rs`): either the first letters of two
+   columns go up in the alphabet, from the end of the one to the start of the next as well, or two
+   columns have at least 5 rows each, and half of these go from a letter to a number at the end. A
+   column of only numbers belongs to the entries on its left.
+   Otherwise, a stretch is cut where bands move apart, and each part with cells side by side is a table. It is
    read row by row. Columns count as running text, and not as cells, if most of their rows reach
    about as far as the next column, from where most of its rows start. A table's wide head can hide
    gutters, so one of the columns may also have its cells side by side within itself.
@@ -184,7 +191,8 @@ lines of small print set close together would run into each other.
 6. An entry of a contents table becomes one line. A piece that ends in a row of four or more dots
    takes in the next one of its row, and a piece with such dots takes in a short number to its left.
 
-`train/read_order.py` compares the order with that of the text in real PDFs.
+`train/read_order.py` compares the order with that of the text in real PDFs. `train/read_columns.py`
+measures it on old scans: on pages of indexes, and on two pages side by side.
 
 ## Words that a line's end splits
 
