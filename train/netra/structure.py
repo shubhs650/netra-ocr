@@ -208,9 +208,11 @@ def frames(sheet: Sheet) -> list[tuple[float, float, list[float]]]:
     """Level rules that start and end at the same places, as those of a table do: their ends, and the
     heights at which they stand."""
     near = 0.7 * sheet.height
+    rules = [rule for is_level, rule in sheet.rules if is_level]
+    rules.sort(key=lambda rule: rule[2])
     out: list[tuple[float, float, list[float]]] = []
-    for is_level, (start, end, at) in sorted(sheet.rules, key=lambda rule: rule[1][2]):
-        if not is_level or end - start < 5 * sheet.height:
+    for start, end, at in rules:
+        if end - start < 5 * sheet.height:
             continue
         for a, b, places in out:
             if abs(a - start) < near and abs(b - end) < near:
@@ -219,6 +221,20 @@ def frames(sheet: Sheet) -> list[tuple[float, float, list[float]]]:
                 break
         else:
             out.append((start, end, [at]))
+    out = [frame for frame in out if len(frame[2]) > 1]
+    # Letters that touch a rule leave only pieces of it.
+    for a, b, places in out:
+        first = 0
+        for k, (start, end, at) in enumerate(rules):
+            if at - rules[first][2] > 0.15 * sheet.height:
+                first = k
+            row = [rule for rule in rules[first : k + 1] if rule[0] > a - near and rule[1] < b + near]
+            if not row or min(abs(at - place) for place in places) <= 0.5 * near:
+                continue
+            is_whole = min(rule[0] for rule in row) < a + near and max(rule[1] for rule in row) > b - near
+            if is_whole and sum(rule[1] - rule[0] for rule in row) > 0.5 * (b - a):
+                places.append(at)
+        places.sort()
     return out
 
 

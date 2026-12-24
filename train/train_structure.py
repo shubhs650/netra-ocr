@@ -342,7 +342,7 @@ def fit_tables(items, model, jobs):
     # The other rules learn from what the first one says.
     pieces = [tables.pieces_by(b, g, s[:, 0] > 0) for b, g, s in zip(bands, gaps, scores)]
     rules = [item["look"]["rules"] for item in items]
-    xs = [tables.row_features(b, p, len(cuts) + 1, r) for b, (cuts, p), r in zip(bands, pieces, rules)]
+    xs = looks = [tables.row_features(b, p, len(cuts) + 1, r) for b, (cuts, p), r in zip(bands, pieces, rules)]
     joins = [np.array([-1 if a < 0 or b < 0 else a == b for a, b in zip(r, r[1:])]) for r in rows]
     scores, row_trees = crossed(CELLS, 80, xs, joins, parts, 1, jobs, is_even=True)
     known = np.concatenate(joins) >= 0
@@ -363,8 +363,8 @@ def fit_tables(items, model, jobs):
     known = np.concatenate(heads) >= 0
     print("heads %.4f" % ((np.concatenate(head_scores)[:, 0] > 0) == np.concatenate(heads))[known].mean())
     grids = [
-        tables.grid_of(b, p, own := tables.rows_by(s[:, 0] > 0), [False] * len(own), cuts, rule)
-        for b, (cuts, p), s, rule in zip(bands, pieces, scores, rules)
+        tables.grid_of(b, p, own := tables.rows_by(tables.keep_apart(x, s[:, 0])), [False] * len(own), cuts, rule)
+        for b, (cuts, p), x, s, rule in zip(bands, pieces, looks, scores, rules)
     ]  # fmt: skip
     print(len(items), "tables:", score_tables([compared(g, b, i["table"]) for g, b, i in zip(grids, bands, items)]))
     for name, forest in (("gaps", gap_trees), ("rows", row_trees), ("again", again_trees), ("heads", head_trees)):

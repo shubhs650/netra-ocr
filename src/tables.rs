@@ -21,7 +21,7 @@ use crate::structure::NOTHING;
 use crate::weights::{Error, File};
 
 const GAP: usize = 22;
-const ROW: usize = 34;
+const ROW: usize = 39;
 /// What tells of a row is told again with eight scores.
 const AGAIN: usize = ROW + 8;
 const HEAD: usize = 15;
@@ -152,15 +152,34 @@ impl Tables {
         }
         let share = (ones as f64 / looks.len() as f64) as f32;
         let mut all = [0.0; AGAIN];
-        let mut out = Vec::new();
+        let mut again = Vec::with_capacity(looks.len());
         for (i, look) in looks.iter().enumerate() {
             all[..ROW].copy_from_slice(look);
             all[ROW..ROW + 5].copy_from_slice(&scores[i..i + 5]);
             all[ROW + 5..].copy_from_slice(&[share, most, least]);
-            out.push(self.again.says(&all));
+            again.push(self.again.scores(&all)[0]);
         }
-        out
+        keep_apart(&looks, &again)
     }
+}
+
+/// Between two numbers that stand below each other a row ends, and that is where it's most likely.
+fn keep_apart(looks: &[[f32; ROW]], scores: &[i32]) -> Vec<bool> {
+    let mut goes_on: Vec<bool> = scores.iter().map(|&score| score > 0).collect();
+    for (i, look) in looks.iter().enumerate() {
+        let (plain, back) = (look[ROW - 2], look[ROW - 1] as usize);
+        let first = (i + 1).saturating_sub(back);
+        if plain >= 0.5 && goes_on[first..i + 1].iter().all(|&is| is) {
+            let mut least = first;
+            for k in first..i + 1 {
+                if scores[k] < scores[least] {
+                    least = k;
+                }
+            }
+            goes_on[least] = false;
+        }
+    }
+    goes_on
 }
 
 fn row_cells(
@@ -609,6 +628,7 @@ impl<'a, 'b> Sheet<'a, 'b> {
             wraps += (room > 0.5) as usize;
             numbers += (has_digits(start.text) && has_digits(next.text)) as usize;
         }
+        let far = self.far(i, layout);
         let step = self.steps[i - 1];
         let against = |other: Option<&f64>| other.map_or(-1.0, |other| step / other.max(1e-3));
         let width = (self.right - self.left).max(1e-3);
@@ -648,8 +668,47 @@ impl<'a, 'b> Sheet<'a, 'b> {
             layout.ranks[i - 1] as f64 / (self.steps.len() - 1).max(1) as f64,
             against(if i > 1 { self.steps.get(i - 2) } else { None }),
             against(self.steps.get(i)),
+            far[0],
+            far[1],
+            far[2],
+            far[3],
+            far[4],
         ];
         all.map(|value| value as f32)
+    }
+
+    /// The next band above band `i` with something in the same columns: how far away it is, against
+    /// the usual height and the least step, in how many of these columns both have numbers or are
+    /// nothing but numbers, and how many bands away it is. Between them may stand the second line of a label, which says nothing
+    /// about the numbers beside it.
+    fn far(&self, i: usize, layout: &Layout) -> [f64; 5] {
+        const MOST: usize = 9;
+        let two = &self.bands[i];
+        for back in 1..i.min(MOST) + 1 {
+            let one = &self.bands[i - back];
+            let (mut shared, mut numbers, mut plain) = (0usize, 0usize, 0usize);
+            for (above, below) in layout.places[i - back].iter().zip(&layout.places[i]) {
+                if let (Some(above), Some(below)) = (above, below) {
+                    let has_numbers = has_digits(one.words[above.first].text)
+                        && has_digits(two.words[below.first].text);
+                    shared += 1;
+                    numbers += has_numbers as usize;
+                    plain += (is_plain(one, above) && is_plain(two, below)) as usize;
+                }
+            }
+            if shared > 0 {
+                let step = two.y - one.y;
+                let share = |count: usize| count as f64 / shared as f64;
+                return [
+                    step / self.height,
+                    step / self.least_step.max(1e-3),
+                    share(numbers),
+                    share(plain),
+                    back as f64,
+                ];
+            }
+        }
+        [-1.0, -1.0, -1.0, -1.0, 0.0]
     }
 
     fn row_looks(&self, pieces: &[Vec<Piece>], rows: &[Vec<usize>]) -> Vec<RowLook> {
@@ -750,6 +809,16 @@ pub fn median(mut values: Vec<f64>) -> f64 {
 
 fn has_digits(text: &str) -> bool {
     text.bytes().any(|byte| byte.is_ascii_digit())
+}
+
+/// Whether a piece is a whole number and nothing else. No cell has two of them below each other.
+fn is_plain(band: &Band, piece: &Piece) -> bool {
+    let text = band.words[piece.first].text;
+    // "2002-" goes on in the next line.
+    let is_whole = !text.ends_with(['.', ',', '-', '−']);
+    let is_number =
+        has_digits(text) && text.chars().all(|c| c.is_ascii_digit() || ".,<>=+-−%*".contains(c));
+    is_number && is_whole && piece.first == piece.last
 }
 
 fn flag(is: bool) -> f64 {
