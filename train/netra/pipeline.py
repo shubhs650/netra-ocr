@@ -22,6 +22,7 @@ from .hyphens import Joint, Split, find_joints
 from .language import Language, best_text, choose, find_steps, whole_scores
 from .lists import Look, are_numbers, find_lists, look
 from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, WIDER, Frame, Line, Page, halve, widen
+from .sideways import find_sideways, is_suspect
 
 # ---------------------------------------------------------------------------------------------
 # Which way is up, and how much the page is skewed
@@ -495,6 +496,8 @@ LARGEST_SPACE = 2.5  # between lines of one column, in heights
 # From one line of a column to the next, in usual steps. Typed letters have a lot of space between
 # their lines, and more between paragraphs.
 LARGEST_STEP = 2.0
+EVEN = 0.15  # steps differ from the usual one by less than this share of it
+EVEN_STEPS = 4  # that a typed letter has at least
 REACH = 0.35  # lines side by side overlap by this share of their height, to each side
 # From one row of a paragraph to the next, in heights, if the rows around keep the same step.
 LARGEST_EVEN_STEP = 3.5
@@ -507,6 +510,8 @@ SPLIT_ROWS = 4  # above and below a line, that can show a gutter in it
 ALIGNED_ROWS = 4  # show a gutter if the text goes on at the same place in all of them, as a column does
 ALIGNED = 0.3  # how far from that place, in heights
 ALIGNED_GUTTER = 0.8  # how wide such a gutter has to be in the line itself, in heights
+# The same, in usual spaces of the line. Typewriters make all spaces wide, and some line up by chance.
+ALIGNED_SPACES = 2.0
 SHORTEST_PART = 8.0  # of the line's parts on both sides of such a gutter, in heights
 
 
@@ -732,6 +737,8 @@ def _split_once(boxes: list[Box], words: list[list[tuple[float, float]]]) -> lis
     pieces = []
     for i, line in enumerate(boxes):
         first = 0
+        spaces = [b[0] - a[1] for a, b in zip(words[i], words[i][1:])]
+        usual_space = median(spaces) if spaces else 0.0
         for k in range(1, len(words[i])):
             gap = (words[i][k - 1][1], words[i][k][0])
             if gap[1] - gap[0] < SMALLEST_GUTTER * line.height:
@@ -739,7 +746,7 @@ def _split_once(boxes: list[Box], words: list[list[tuple[float, float]]]) -> lis
             above, below = count_shown(i, gap, -1), count_shown(i, gap, 1)
             shortest = min(gap[0] - line.x0, line.x1 - gap[1])
             is_aligned = (
-                gap[1] - gap[0] > ALIGNED_GUTTER * line.height
+                gap[1] - gap[0] > max(ALIGNED_GUTTER * line.height, ALIGNED_SPACES * usual_space)
                 and shortest > SHORTEST_PART * line.height
                 and above[1] + below[1] >= ALIGNED_ROWS
             )
@@ -750,8 +757,8 @@ def _split_once(boxes: list[Box], words: list[list[tuple[float, float]]]) -> lis
     return pieces
 
 
-def _usual_step(boxes, which):
-    """The usual way down from a line to the next one below it, or 0 if no line is below another."""
+def _steps(boxes, which):
+    """The way down from each line to the next one below it, if there is one."""
     steps = []
     for i in which:
         line = boxes[i]
@@ -762,6 +769,12 @@ def _usual_step(boxes, which):
         ]
         if below:
             steps.append(min(below))
+    return steps
+
+
+def _usual_step(boxes, which):
+    """The usual one of them, or 0 if no line is below another."""
+    steps = _steps(boxes, which)
     return median(steps) if steps else 0.0
 
 
@@ -773,7 +786,7 @@ class _Bands:
         self.bands = _bands(boxes, which)
         self.usual = median([boxes[i].height for i in which])
         self.least = SMALLEST_GAP * self.usual
-        self.largest = LARGEST_STEP * _usual_step(boxes, which) - 2 * REACH * self.usual
+        self.step = _usual_step(boxes, which)
         self.tops = [min(boxes[i].y - REACH * boxes[i].height for i in b) for b in self.bands]
         self.bottoms = [max(boxes[i].y + REACH * boxes[i].height for i in b) for b in self.bands]
 
@@ -809,17 +822,37 @@ class _Bands:
     def is_inside(self, k, a, b):
         """Whether the space above band k may be one within columns, of which the bands a to b are a
         part."""
-        return self.space(k) < LARGEST_SPACE * self.usual or (
-            self.space(k) < self.largest and sum(_are_prose(self.boxes, self.columns(a, b))) >= 2
-        )
+        if self.space(k) < LARGEST_SPACE * self.usual:
+            return True
+        columns = self.columns(a, b)
+        step = max(self.even_step(columns) or 0.0, self.step)
+        largest = LARGEST_STEP * step - 2 * REACH * self.usual
+        return self.space(k) < largest and sum(_are_prose(self.boxes, columns)) >= 2
+
+    def even_step(self, columns):
+        """The largest of the columns' usual steps, if all of them could be typed letters: running
+        text with mostly even steps. Those of a table can be of any size."""
+        largest = 0.0
+        for column in columns:
+            usual = _usual_step(self.boxes, column)
+            even = sum(abs(step - usual) < EVEN * usual for step in _steps(self.boxes, column))
+            if even < EVEN_STEPS or 2 * even < len(column):
+                return None
+            largest = max(largest, usual)
+        return largest if all(_are_prose(self.boxes, columns)) else None
 
     def tallest(self, a, b):
         """The tallest stretch of the bands a to b with a gutter through all of it."""
         best = None
         for seed in range(a, b):
-            if not self.gutters(seed, seed + 1):
-                continue
             c, d = seed, seed + 1
+            # The lines of two typed letters can stand at different heights, all of them. If only some
+            # do, the search from the others finds the columns.
+            is_in_turn = not self.gutters(c, d)
+            if is_in_turn:
+                if d == b or self.space(d) >= LARGEST_SPACE * self.usual or not self.gutters(c, d + 1):
+                    continue
+                d += 1
             while d < b and self.is_inside(d, c, d) and self.gutters(c, d + 1):
                 d += 1
             while c > a and self.is_inside(c, c, d) and self.gutters(c - 1, d):
@@ -829,6 +862,10 @@ class _Bands:
             if d - c >= 3 and self.is_running(d - 1, self.space(d - 1), self.space(d - 2)):
                 d -= 1
             if not self.gutters(c, d) or len(self.rows(c, d)) < 3:
+                continue
+            if is_in_turn and any(self.gutters(k, k + 1) for k in range(c, d)):
+                continue
+            if is_in_turn and self.even_step(self.columns(c, d)) is None:
                 continue
             height = self.bottoms[d - 1] - self.tops[c]
             if best is None or height > best[0]:
@@ -1237,6 +1274,13 @@ class Models:
 
         words = [split_words(readings[i].chars, readings[i].crop) for i in range(len(fits))]
         kept = [i for i in range(len(fits)) if words[i] and readings[i].is_text() and not readings[i].has_only_dashes()]
+        text = ["".join(char.char for char in reading.chars) for reading in (readings[i] for i in kept)]
+        suspects = [
+            i for i, chars in zip(kept, text) if is_suspect(chars, readings[i].certainty / max(readings[i].count, 1))
+        ]
+        found = find_sideways(page.levels[0], [places[i] for i in suspects])
+        sideways = {i for i, is_found in zip(suspects, found) if is_found}
+        kept = [i for i in kept if i not in sideways]
         whole = [upright_box(fits[i], attempt.is_flipped) for i in kept]
         spans = [word_spans(words[i], box, places[i]) for i, box in zip(kept, whole)]
 

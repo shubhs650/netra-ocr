@@ -1136,3 +1136,49 @@ Tried and left out:
   that is 30% of modern print. Rules that also use all doubtful characters, how unusual the letters
   around them are, and a model of boosted trees on 21 such numbers need 25% for the same errors, or 20%
   for 1% more of them. That is 3 to 4% of a page's time, too little for another rule.
+
+## 2026-12-24: two typed letters whose lines stand at different heights (machine A)
+
+`train/read_columns.py` now also makes 120 pairs of typewritten letters in one image. Each letter has its
+own space between lines, starts at its own height, and may end early. With the finder of PR 73:
+
+| Text that differs | v0.1 | v0.2 | now |
+| --- | --- | --- | --- |
+| 120 pairs of made letters | 2.76% | 1.16% | **0.53%** |
+| 80 pairs of pages with wide line spacing | not measured | 1.93% | **1.55%** |
+| 98 pairs of pages side by side | not measured | 2.36% | 2.36% |
+| 120 made lists | not measured | 1.85% | 1.85% |
+| Steps back on 48 index pages | not measured | 208 | 208 |
+
+- **Bands whose lines stand in turn can start a stretch of columns.** If all lines of the left letter stand
+  between those of the right one, no band has two lines, and so none has a gutter of its own.
+- **The space within columns depends on each column's own usual step**, not on the one of the whole page.
+  One letter can have twice the step of the other.
+- **On a typewriter, a wide space is no gutter.** All its spaces are wide, and some line up by chance.
+
+The first two hold only for columns of running text with mostly even steps. Without that condition, they
+put running feet at the end of the left column, and fewer of 230 tables in papers were found whole: 45.2
+instead of 48.3%. With it, it is 48.3% as before. Modern PDFs: 305 of 11,711 pairs of lines torn and 16 in
+the wrong order, as before.
+
+## 2026-12-24: letters of sideways text (machine A)
+
+30 of our 33 test papers from arXiv had stray letters on their first page: the finder takes a few letters
+of the stamp in the margin for lines, and the readers see an O, an N or a bracket in them. They landed in
+the middle of the abstract. v0.1 and v0.2 have this. On 569 pages of our 187 test PDFs:
+
+| | v0.2 | now |
+| --- | --- | --- |
+| Lines of up to three characters on sideways text | 125 | **25** |
+| arXiv papers with such lines | 30 | **2** |
+| Other lines left out | | 5, all of them in pictures or on text that is drawn as a picture |
+
+- **The ink above and below gives such a line away**: it goes on in letters as wide as this one, close to
+  each other, and the paper beside them is empty. `docs/PIPELINE.md` has the details.
+- **Lines with a digit stay**, and half of the spaces between the letters have to be narrower than 0.15 of
+  the line's length. With 0.2 and digits, a narrow column of a table lost two of its numbers.
+- Another draw of 875 pages of the same PDFs loses 48 lines, of which 41 are on sideways text and 7 in
+  pictures, one of them a part of a logo. 700 pages of old books lose none of their 21,502 lines.
+
+The time is the same: 2,317 and 2,345 ms for a paper of 15 pages, 6,472 and 6,504 ms for one of 33 (unproved
+builds, best of four). Sideways text itself still isn't read.

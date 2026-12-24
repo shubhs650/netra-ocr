@@ -16,6 +16,7 @@ use crate::margin::without_line_numbers;
 use crate::net::{Net, Workspace};
 use crate::order::{Box, Extent, LONGEST_LABEL, Piece, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
+use crate::sideways::{find_sideways, is_suspect};
 use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
 use crate::tensor::{Plane, Tensor};
 use crate::weights::{Error, File};
@@ -473,7 +474,19 @@ fn read_whole(
     let is_kept = |reading: &Reading| {
         reading.is_text() && (known.is_some() || !has_only_dashes(&reading.chars))
     };
-    let kept: Vec<usize> = (0..fits.len()).filter(|&i| is_kept(&readings[i])).collect();
+    let mut kept: Vec<usize> = (0..fits.len()).filter(|&i| is_kept(&readings[i])).collect();
+    if known.is_none() {
+        let is_suspect = |i: &usize| {
+            let reading = &readings[*i];
+            is_suspect(&reading.chars, reading.certainty / reading.count.max(1) as f32)
+        };
+        let suspects: Vec<usize> = kept.iter().copied().filter(is_suspect).collect();
+        let suspected: Vec<Place> = suspects.iter().map(|&i| places[i]).collect();
+        let sheet = share.0.sheet.read().unwrap_or_else(PoisonError::into_inner);
+        let found = find_sideways(&sheet.ink.levels[0], &suspected);
+        let sideways = suspects.iter().zip(found).filter(|(_, is_found)| *is_found);
+        sideways.for_each(|(i, _)| kept.retain(|k| k != i));
+    }
     let boxes: Vec<Box> = kept.iter().map(|&i| upright_box(&fits[i], is_flipped)).collect();
     let extents: Vec<Vec<Extent>> =
         kept.iter().zip(&boxes).map(|(&i, b)| extents(&readings[i].words, b, &places[i])).collect();

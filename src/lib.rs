@@ -50,6 +50,7 @@ pub mod reference;
 pub mod resample;
 pub mod serve;
 pub mod shape;
+pub mod sideways;
 pub mod skew;
 pub mod spans;
 pub mod stem;
