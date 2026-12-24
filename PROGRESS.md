@@ -41,7 +41,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up |
 | M4 | 85% scaling | Yes: no loss measurable on 4 virtual cores. Not measured on more. |
 | M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. Netra is 4.6 times as fast as Indra Tiny with AVX2, and misses both accuracy targets: 0.075 on OmniDocBench (0.058) and 6.4% on BHL (6.2%) |
-| M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 309 to 367. |
+| M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 261 to 370. Both now include scaling, adding and storing, and the proof covers those too. |
 | M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
 | M6 | Accuracy loss under 0.1 points | Yes: -0.02 points on 48 clean made pages and 0.02 on 48 damaged ones, without training for 8 bits |
 | M6 | 250 ms a page on one core | Yes: 106 ms for a page of 42 full lines, and since then 83 ms for one of 50 lines on a faster machine, or 50 ms with AVX-512 VNNI |
@@ -64,10 +64,9 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - **New weights:** train in `f32`, then run `train/quantize.py` to put 8-bit ones in `models/`. It
   takes half a minute. `train/run_all.sh` does this at its end. Compare both kinds with
   `train/read_pages.py`, because the loss was measured with the first two sets of weights only.
-- **Speed:** reading lines takes two thirds of a page's time with AVX2, almost all of it in the int8
-  kernel. With AVX-512 VNNI it takes half, and there `quantize` and `store` in `src/quant.rs` cost
-  almost half as much as the kernel. No faster way in plain Rattle turned up, so the next step is an
-  `asm fn` for each.
+- **Speed:** reading lines takes 70% of a page's time with AVX2, almost all of it in the int8 kernel,
+  and 55% with AVX-512 VNNI. A kernel call that does a whole tile, not 6 rows, could save about 5% of
+  that with VNNI and 1.5% with AVX2. More than that needs a smaller reader.
 
 ## Known problems
 

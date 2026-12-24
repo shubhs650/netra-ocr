@@ -1,13 +1,17 @@
 -- SPDX-License-Identifier: Apache-2.0
 
--- `add_products` in AVX2.
+-- `fill` in AVX2.
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
 from RattleAssembly.Body use Body
+from RattleAssembly.Floats use from_integer, fused, greatest, roles132, sum
 from RattleAssembly.Notation use
-    Instruction, above_or_equal, add, at, below, cmp, imm, jcc, label, r8, r9, rcx, rdi, reg,
-    ret, rsi, size16, size32, vaddress, vmov, vpadd, vpbroadcast, vpcmpeq, vpmaddubsw, vpmaddwd,
-    vpsrl, vpsub, vreg, vstore, vzeroupper
+    Instruction, above_or_equal, add, at, below, cmp, imm, jcc, label, mem, mov, of_floats,
+    on_floats, r8, r9, rax, rcx, rdi, rdx, reg, ret, rsi, rsp, size16, size32, vaddress, vmov,
+    vpadd, vpbroadcast, vpcmpeq, vpmaddubsw, vpmaddwd, vpsrl, vpsub, vreg, vstore, vzeroupper
+from RattleAssembly.Operands use width32
+from RattleAssembly.State use Register
+from std.Bool use false
 from std.List use List, [], ◌∷◌
 
 abbrev pub blocks : ℕ
@@ -17,18 +21,15 @@ abbrev pub finish : ℕ
 finish = 1
 
 -- Vectors 0 to 11 hold the sums, two for each row, and 14 holds weights. In 15, each number of 16
--- bits is 1. 12 is for work.
+-- bits is 1. 12 is for work. At the end, 12 to 15 hold the scales, the biases and `least`.
 abbrev pub clear : (vector : ℕ) → Instruction
 clear v = vpsub size32 v v (vreg v)
-
-abbrev pub store_sums : (vector : ℕ) → Instruction
-store_sums v = vstore (at rdi (32 * v)) v
 
 -- Four inputs of row `r` times the weights in 14: the first four of the block or the last, by `q`.
 -- `vpmaddubsw` adds two products in 16 bits, and `vpmaddwd` two of those sums in 32.
 abbrev pub row : (q h r : ℕ) → List Instruction → List Instruction
 row q h r rest =
-    vpbroadcast size32 12 (vaddress (at rsi (8 * r + 4 * q)))
+    vpbroadcast size32 12 (vaddress (at rdx (8 * r + 4 * q)))
     ∷ vpmaddubsw 12 12 (vreg 14)
     ∷ vpmaddwd 12 12 (vreg 15)
     ∷ vpadd size32 (2 * r + h) (2 * r + h) (vreg 12)
@@ -38,11 +39,33 @@ row q h r rest =
 -- up to 8% slower.
 abbrev pub half : (q h : ℕ) → List Instruction → List Instruction
 half q h rest =
-    vmov 14 (vaddress (at r8 (64 * q + 32 * h)))
+    vmov 14 (vaddress (at r9 (64 * q + 32 * h)))
     ∷ row q h 0 (row q h 1 (row q h 2 (row q h 3 (row q h 4 (row q h 5 rest)))))
 
--- `sums` is in rdi, `x` in rsi and rdx, `stride` in rcx, and `w` in r8 and r9. rsi and r8 move on
--- to the next block of eight inputs, until r8 comes to the end of the weights, which r9 holds.
+-- Block `h` of row `r`: its sums as floats, scaled, and added to the other image.
+abbrev pub finish_block : (h : ℕ) (out other : Register) (r : ℕ)
+    → List Instruction
+    → List Instruction
+finish_block h out other r rest =
+    let v = 2 * r + h in
+    of_floats from_integer width32 v (vreg v)
+    ∷ on_floats (fused false false roles132) width32 v 13 (vreg 12)
+    ∷ on_floats greatest width32 v v (vreg 14)
+    ∷ on_floats sum width32 v v (vaddress (at other (32 * r)))
+    ∷ on_floats greatest width32 v v (vreg 15)
+    ∷ vstore (at out (32 * r)) v
+    ∷ rest
+
+abbrev pub finish_half : (h : ℕ) (out other : Register) → List Instruction → List Instruction
+finish_half h out other rest =
+    let block = finish_block h out other in
+    vmov 12 (vaddress (at rax (32 * h)))
+    ∷ vmov 13 (vaddress (at rax (64 + 32 * h)))
+    ∷ block 0 (block 1 (block 2 (block 3 (block 4 (block 5 rest)))))
+
+-- `out0` and `out1` are in rdi and rsi, `x` in rdx and rcx, `stride` in r8, and `w` in r9 and then
+-- on the stack. There, `scales`, `least`, `other0` and `other1` follow. rdx and r9 move on to the
+-- next block of eight inputs, until r9 comes to the end of the weights, which rcx holds.
 abbrev pub code : List Instruction
 code =
     clear 0
@@ -59,31 +82,27 @@ code =
     ∷ clear 11
     ∷ vpcmpeq size16 15 15 (vreg 15)
     ∷ vpsrl size16 15 15 15
-    ∷ add r9 (reg r8)
-    ∷ cmp r8 (reg r9)
+    ∷ mov rcx (mem (at rsp 8))
+    ∷ add rcx (reg r9)
+    ∷ cmp r9 (reg rcx)
     ∷ jcc above_or_equal finish
     ∷ label blocks
     ∷ half 0 0 (half 0 1 (half 1 0 (half 1 1 (
-        add rsi (reg rcx)
-        ∷ add r8 (imm 128)
-        ∷ cmp r8 (reg r9)
+        add rdx (reg r8)
+        ∷ add r9 (imm 128)
+        ∷ cmp r9 (reg rcx)
         ∷ jcc below blocks
         ∷ label finish
-        ∷ store_sums 0
-        ∷ store_sums 1
-        ∷ store_sums 2
-        ∷ store_sums 3
-        ∷ store_sums 4
-        ∷ store_sums 5
-        ∷ store_sums 6
-        ∷ store_sums 7
-        ∷ store_sums 8
-        ∷ store_sums 9
-        ∷ store_sums 10
-        ∷ store_sums 11
-        ∷ vzeroupper
-        ∷ ret
-        ∷ []))))
+        ∷ mov rax (mem (at rsp 24))
+        ∷ vpbroadcast size32 14 (vaddress (at rax 0))
+        ∷ vpbroadcast size32 15 (vaddress (at rax 4))
+        ∷ mov rax (mem (at rsp 16))
+        ∷ mov rdx (mem (at rsp 32))
+        ∷ mov rcx (mem (at rsp 40))
+        ∷ finish_half 0 rdi rdx (finish_half 1 rsi rcx (
+          vzeroupper
+          ∷ ret
+          ∷ []))))))
 
 abbrev pub body : Body
 body = record { code = code; Claims = Unit }

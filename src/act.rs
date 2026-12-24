@@ -37,6 +37,15 @@ impl Act {
         }
     }
 
+    /// The lower bound, if that is all there is to it.
+    pub fn least(self) -> Option<f32> {
+        match self {
+            Act::None => Some(f32::NEG_INFINITY),
+            Act::Relu => Some(0.0),
+            _ => None,
+        }
+    }
+
     /// Puts the activation of `value(i)` in each place `i` of `out`. It chooses the function once,
     /// and not for each vector.
     #[inline(always)]

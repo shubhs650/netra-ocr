@@ -1,0 +1,63 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `numbers::round` in AVX-512, for processors with VBMI.
+
+from Prim.Native.Nat use ℕ, ◌*◌
+from RattleAssembly.Body use Body
+from RattleAssembly.Floats use fused, greatest, least, roles132
+from RattleAssembly.Notation use
+    Instruction, above_or_equal, add, at, below, cmp, imm, jcc, label, mov, on_floats, r8, r9, rax,
+    rdi, rdx, reg, ret, rsi, size32, vaddress, vinsert, vmov, vreg, vstore, vzeroupper
+from RattleAssembly.Operands use width32
+from RattleAssembly.State use size8
+from RattleAssembly.WideNotation use vpbroadcast_general, vpermt2, wide
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+
+abbrev pub rows : ℕ
+rows = 0
+
+abbrev pub finish : ℕ
+finish = 1
+
+-- Two rows become numbers, each in the lowest byte of its lane. Vector 12 holds the steps, 13 what
+-- 0 becomes, and 14 what 255 does.
+abbrev pub two_rows : (v : ℕ) → List Instruction → List Instruction
+two_rows v rest =
+    wide (vmov v (vaddress (at rdx (64 * v))))
+    ∷ wide (on_floats (fused false false roles132) width32 v 13 (vreg 12))
+    ∷ wide (on_floats greatest width32 v v (vreg 13))
+    ∷ wide (on_floats least width32 v v (vreg 14))
+    ∷ rest
+
+-- `out` is in rdi and rsi, `x` in rdx and rcx, `step` in r8 and `places` in r9. rdi and rdx move on
+-- to the next eight rows, until rdi comes to the end, which rsi holds.
+abbrev pub code : List Instruction
+code =
+    vmov 12 (vaddress (at r8 0))
+    ∷ wide (vinsert 12 12 12)
+    ∷ mov rax (imm 0x4b000000)
+    ∷ vpbroadcast_general size32 13 rax
+    ∷ mov rax (imm 0x4b0000ff)
+    ∷ vpbroadcast_general size32 14 rax
+    ∷ wide (vmov 15 (vaddress (at r9 0)))
+    ∷ add rsi (reg rdi)
+    ∷ cmp rdi (reg rsi)
+    ∷ jcc above_or_equal finish
+    ∷ label rows
+    ∷ two_rows 0 (two_rows 1 (two_rows 2 (two_rows 3 (
+        vpermt2 size8 0 15 (vreg 1)
+        ∷ vpermt2 size8 2 15 (vreg 3)
+        ∷ vstore (at rdi 0) 0
+        ∷ vstore (at rdi 32) 2
+        ∷ add rdx (imm 256)
+        ∷ add rdi (imm 64)
+        ∷ cmp rdi (reg rsi)
+        ∷ jcc below rows
+        ∷ label finish
+        ∷ vzeroupper
+        ∷ ret
+        ∷ []))))
+
+abbrev pub body : Body
+body = record { code = code; Claims = Unit }

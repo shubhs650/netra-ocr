@@ -3,14 +3,22 @@
 -- What the kernel computes, as a plain sum of products in the mathematical integers.
 
 pub mod Kernel
+pub mod Rounding
 pub mod Wide
 pub from Kernel use body as in_avx2
+pub from Rounding use body as rounds_in_avx512
 pub from Wide use body as in_avx512
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleIeee.Arithmetic use add, mul_add
+from RattleIeee.Compare use lt
+from RattleIeee.Convert use of_int
+from RattleIeee.Bits use to_bits
+from RattleIeee.Float use Float, binary32, canonical_nan, fin
 from RattleIntegers.Integer use magnitude, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
 from native.List use get_or, length
-from std.List use List
+from std.Bool use cond, false
+from std.List use List, []
 from std.Path use ◌≡◌
 
 -- Input `i` of row `r`.
@@ -27,14 +35,68 @@ dot outputs x w stride r o zero = pos 0
 dot outputs x w stride r o (suc i) =
     dot outputs x w stride r o i +ℤ pos (input x stride r i) *ℤ weight outputs w o i
 
--- The sums of 6 rows. Each input of a row has one weight for each output.
-abbrev pub AddsProducts : (outputs : ℕ)
-    (x : List ℕ) (stride : ℕ) (w : List ℤ) (sums : List ℤ) → Type 0
-AddsProducts outputs x stride w sums =
-    (slot : ℕ)
-    → slot < 6 * outputs
-    → get_or sums slot (pos 0)
-      ≡ dot outputs x w stride (slot / outputs) (slot % outputs) (length w / outputs)
+-- ## What becomes of a sum
+
+abbrev pub float_at : List Float → ℕ → Float
+float_at all i = get_or all i canonical_nan
+
+-- The first number is what a NaN becomes.
+abbrev pub at_least : (least x : Float) → Float
+at_least least x = cond (lt least x) x least
+
+-- `sum * scale + bias`, rounded once, plus another number. Each step gives at least so much.
+unfoldable pub finished : (sum : ℤ) (scale bias least other last : Float) → Float
+finished sum scale bias least other last =
+    at_least last
+      (add binary32 (at_least least (mul_add binary32 (of_int binary32 sum) scale bias)) other)
+
+-- Output `8 * block + k` of row `r`. `scales` has the scale of each output and then the biases.
+abbrev pub given_at : (outputs : ℕ) (x : List ℕ) (stride : ℕ) (w : List ℤ)
+    (scales least : List Float) (r block : ℕ) (other : List Float) (k : ℕ) → Float
+given_at outputs x stride w scales least r block other k =
+    let o = 8 * block + k in
+    finished (dot outputs x w stride r o (length w / outputs)) (float_at scales o)
+      (float_at scales (outputs + o)) (float_at least 0) (float_at other k) (float_at least 1)
+
+abbrev pub GivesEight : (outputs : ℕ) (x : List ℕ) (stride : ℕ) (w : List ℤ)
+    (scales least : List Float) (r block : ℕ) (other out : List Float) → Type 0
+GivesEight outputs x stride w scales least r block other out =
+    (k : ℕ) → k < 8 → float_at out k ≡ given_at outputs x stride w scales least r block other k
+
+-- The same for six rows.
+abbrev pub Gives : (outputs : ℕ) (x : List ℕ) (stride : ℕ) (w : List ℤ) (scales least : List Float)
+    (block : ℕ) (other out : List (List Float)) → Type 0
+Gives outputs x stride w scales least block other out =
+    (r : ℕ)
+    → r < 6
+    → GivesEight outputs x stride w scales least r block (get_or other r []) (get_or out r [])
+
+-- ## The number of an input
+
+-- What 0 and 255 become when 2 ^ 23 is added.
+abbrev pub ZERO : Float
+ZERO = fin false 1 (pos 23)
+
+abbrev pub MOST : Float
+MOST = fin false 8388863 (pos 0)
+
+abbrev pub at_most : (most x : Float) → Float
+at_most most x = cond (lt x most) x most
+
+-- `x * step` as a whole number from 0 to 255.
+unfoldable pub number : (x step : Float) → ℕ
+number x step =
+    to_bits binary32 (at_most MOST (at_least ZERO (mul_add binary32 x step ZERO))) % 256
+
+abbrev pub AreNumbers : (x : List (List Float)) (step : List Float) (out : List ℕ) → Type 0
+AreNumbers x step out =
+    (i : ℕ)
+    → i < 8 * length x
+    → get_or out i 0 ≡ number (float_at (get_or x (i / 8) []) (i % 8)) (float_at step (i % 8))
+
+-- Where the lowest bytes of 32 floats are.
+abbrev pub ArePlaces : List ℕ → Type 0
+ArePlaces places = (i : ℕ) → i < 32 → get_or places i 0 ≡ 4 * i
 
 -- ## What it asks for
 
