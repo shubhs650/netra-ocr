@@ -18,8 +18,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "train"))
 
-from netra.forest import Forest  # noqa: E402
-from netra.format import read_tensors  # noqa: E402
+from netra.forest import load_forests  # noqa: E402
 from netra.pictures import with_pictures  # noqa: E402
 from netra.structure import Sheet, find_units  # noqa: E402
 from netra.tables import find_grid, split_title  # noqa: E402
@@ -96,9 +95,7 @@ def main():
         text = "".join(map(write_page, pages))
     else:
         text = zlib.decompress(FILE.read_bytes()).decode().split("\nanswers\n")[0] + "\n"
-    tensors = read_tensors(ROOT / "models/structure.ntr")
-    names = {name.split(".")[0] for name in tensors}
-    forests = {name: Forest.read(tensors, name, len(KINDS) if name in ("first", "second") else 1) for name in names}
+    forests = load_forests(ROOT / "models/structure.ntr")
     found = "".join(answers(look, forests) for look in read_pages(text))
     FILE.write_bytes(zlib.compress(f"{text}answers\n{found}".encode(), 9))
     print(text.count("\nline "), "lines,", found.count("part "), "parts,", found.count("grid "), "tables,", FILE.stat().st_size, "bytes")

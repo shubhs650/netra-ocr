@@ -12,6 +12,8 @@ import numpy as np
 from .forest import relative
 
 FAR = 9.0  # stands for a neighbor or a rule that isn't there
+NOTHING = 1e9  # stands for a score that isn't there
+NEAREST = 12  # lines on each side whose places are compared
 CAPTIONS = ("fig", "figure", "table", "chart", "plate", "scheme", "box", "map", "image", "graph", "exhibit", "source")
 TITLES = (
     "abstract", "introduction", "background", "methods", "materials", "results", "discussion", "conclusion", "conclusions",
@@ -342,23 +344,86 @@ def pair_features(sheet: Sheet, own: np.ndarray, guesses: np.ndarray) -> np.ndar
     return np.hstack([beside, own[a][:, PAIR_SHARED], own[b][:, PAIR_SHARED], guesses[a], guesses[b]])
 
 
+def parts_of(scores) -> tuple[np.ndarray, np.ndarray]:
+    """For each body line the first and the last one of its unit, by the scores of the pairs."""
+    n = len(scores) + 1
+    ends = np.flatnonzero(scores <= 0)
+    first, last = np.zeros(n, int), np.full(n, n - 1)
+    first[ends + 1], last[ends] = ends + 1, ends
+    return np.maximum.accumulate(first), np.minimum.accumulate(last[::-1])[::-1]
+
+
+def around_features(sheet: Sheet, guesses: np.ndarray, scores: np.ndarray) -> np.ndarray:
+    """For each two body lines that follow each other what is known of the units that end and start there,
+    if the units are parted by these scores. Where the lines are in one unit, its two pieces count."""
+    n = len(scores) + 1
+    scores = scores.astype(float)
+    body, at = sheet.body, np.arange(n - 1)
+    first, last = parts_of(scores)
+    a, d = first[:-1], last[1:]  # the pieces are a to at, and at + 1 to d
+    more = np.concatenate([[NOTHING] * 2, scores, [NOTHING] * 2])
+    weakest = [[scores[i:j].min() if i < j else NOTHING for i, j in zip(*ends)] for ends in ((a, at), (at + 1, d))]
+    x0, x1, y = sheet.x0[body], sheet.x1[body], sheet.y[body]
+    wide = max(sheet.height, 1e-3)
+    beside = np.zeros((n - 1, 5))
+    for p in at:
+        one, two = slice(a[p], p + 1), slice(p + 1, d[p] + 1)
+        left, right, other_left, other_right = x0[one].min(), x1[one].max(), x0[two].min(), x1[two].max()
+        one, two = slice(max(a[p], p - NEAREST + 1), p + 1), slice(p + 1, min(d[p], p + NEAREST) + 1)
+        off = [np.abs(v[two][:, None] - v[one]).min(1) for v in (x0, x1, (x0 + x1) / 2)]
+        beside[p] = (
+            (other_left - left) / wide, (other_right - right) / wide, (other_right - other_left) / max(right - left, wide),
+            (y[p + 1] - y[a[p] : p + 1].max()) / wide, (np.min(off, axis=0) < 0.4 * wide).mean(),
+        )  # fmt: skip
+    sums = np.vstack([np.zeros((1, guesses.shape[1]), int), np.cumsum(guesses[body], axis=0)])
+
+    def mean(i, j, there):
+        """The mean guess of the lines i to j."""
+        out = (sums[j + 1] - sums[i]) / (j - i + 1)[:, None]
+        return np.where(there[:, None], out, NOTHING)
+
+    before, after = np.maximum(a - 1, 0), np.minimum(d + 1, n - 1)
+    always = np.ones(n - 1, bool)
+    return np.hstack([
+        np.stack([more[k : k + n - 1] for k in range(5)] + [more[a + 1], more[d + 2], *weakest, at - a + 1, d - at], axis=1), beside,
+        mean(a, at, always), mean(at + 1, d, always), mean(first[before], before, a > 0), mean(after, last[after], d < n - 1),
+    ])  # fmt: skip
+
+
 def find_units(sheet: Sheet, forests: dict) -> list[tuple[int, list[int]]]:
     """The units of a page as the number of their kind and their lines, in reading order."""
     return units_of(sheet, features(sheet), forests)
 
 
+def unit_features(sheet: Sheet, own: np.ndarray, guesses: np.ndarray, units: list[list[int]]) -> np.ndarray:
+    """What tells the kind of each unit: the mean guesses for its lines and for those of the two units before
+    and after it, its first line, and its size."""
+    means = np.array([guesses[unit].sum(0) / len(unit) for unit in units])
+    none = np.full((2, means.shape[1]), NOTHING)
+    means = np.vstack([none, means, none])
+    height = max(sheet.height, 1e-3)
+    sizes = [
+        (len(unit), (sheet.x1[unit].max() - sheet.x0[unit].min()) / height, (sheet.y[unit].max() - sheet.y[unit].min()) / height)
+        for unit in units
+    ]  # fmt: skip
+    return np.hstack([*(means[k : k + len(units)] for k in range(5)), own[[unit[0] for unit in units]], sizes])
+
+
+def split(body: np.ndarray, scores: np.ndarray) -> list[list[int]]:
+    """The units, where a score above 0 says that a line goes on with the one before."""
+    return [unit.tolist() for unit in np.split(body, np.flatnonzero(scores <= 0) + 1)]
+
+
 def units_of(sheet: Sheet, own: np.ndarray, forests: dict) -> list[tuple[int, list[int]]]:
-    body = sheet.body
-    if not body.size:
+    if not sheet.body.size:
         return []
     first = relative(forests["first"].scores(with_neighbors(own, sheet.links)))
     second = relative(forests["second"].scores(with_neighbors(own, sheet.links, first)))
-    units = [[int(body[0])]]
-    if len(body) > 1:
-        goes_on = forests["pairs"].scores(pair_features(sheet, own, second))[:, 0] > 0
-        for i, is_same in zip(body[1:], goes_on):
-            if is_same:
-                units[-1].append(int(i))
-            else:
-                units.append([int(i)])
-    return [(int(second[unit].sum(0).argmax()), unit) for unit in units]
+    scores = np.zeros(0, int)
+    if len(sheet.body) > 1:
+        pairs = pair_features(sheet, own, second)
+        scores = forests["pairs"].scores(pairs)[:, 0]
+        scores = forests["units"].scores(np.hstack([pairs, around_features(sheet, second, scores)]))[:, 0]
+    units = split(sheet.body, scores)
+    kinds = forests["kinds"].scores(unit_features(sheet, own, second, units)).argmax(1)
+    return list(zip(kinds.tolist(), units))

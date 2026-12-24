@@ -12,6 +12,9 @@ from dataclasses import dataclass
 import numba
 import numpy as np
 
+from .format import read_tensors
+from .truth import KINDS
+
 LEAF = 255
 UNIT = 1024  # one, in the leaves' values
 FLOOR = -8 * UNIT  # the least that `relative` gives
@@ -102,3 +105,10 @@ class Forest:
 def relative(scores: np.ndarray) -> np.ndarray:
     """How far each class is behind the best one."""
     return np.maximum(scores - scores.max(1, keepdims=True), FLOOR)
+
+
+def load_forests(path) -> dict[str, Forest]:
+    """All trees of `models/structure.ntr` by their names."""
+    tensors = read_tensors(path)
+    names = {name.split(".")[0] for name in tensors}
+    return {name: Forest.read(tensors, name, len(KINDS) if name in ("first", "second", "kinds") else 1) for name in names}

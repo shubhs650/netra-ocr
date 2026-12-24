@@ -26,9 +26,9 @@ import pypdfium2
 
 from netra import cells, jats, labels, tables
 from netra.damage import damage
-from netra.forest import UNIT, Forest, relative
-from netra.format import ModelFile, read_tensors
-from netra.structure import Sheet, features, pair_features, slim, units_of, with_neighbors
+from netra.forest import UNIT, Forest, load_forests, relative
+from netra.format import ModelFile
+from netra.structure import Sheet, around_features, features, pair_features, slim, split, unit_features, units_of, with_neighbors
 from netra.truth import KINDS, settle
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -155,11 +155,12 @@ def learn(settings, rounds, x, y, classes, weight=None):
     return Forest.of(lgb.train(settings, lgb.Dataset(x, y, weight=weight), rounds), classes)
 
 
-def crossed(settings, rounds, xs, ys, parts, classes, jobs, is_even=False):
+def crossed(settings, rounds, xs, ys, parts, classes, jobs, is_even=False, weights=None):
     """Scores for each item from trees that never saw its document, and trees that saw all. With
-    `is_even`, a long item counts less for each of its rows than a short one."""
+    `is_even`, a long item counts less for each of its rows than a short one. `weights` says what each row counts."""
     x, y = np.vstack(xs).astype(np.float32), np.concatenate(ys)
     weight = np.repeat([max(len(one), 1) ** (-0.5 if is_even else 0.0) for one in ys], [len(one) for one in ys])
+    weight = weight if weights is None else np.concatenate(weights)
     part = np.repeat(parts, [len(one) for one in ys])
     settings = settings | {"num_threads": jobs}
     out = np.zeros((len(y), classes), np.int64)
@@ -212,6 +213,12 @@ def doubt(pages, jobs: int) -> None:
     print("of the tagged PDFs, %d of %d kinds and %d of %d joints are left out" % tuple(counts))
 
 
+def most_common(kinds) -> int:
+    """The kind of most lines whose kind is known, or -1."""
+    counts = np.bincount(kinds[kinds >= 0], minlength=1)
+    return int(counts.argmax()) if counts.any() else -1
+
+
 def fit(data: Path, jobs: int):
     with open(data / "labels.pkl", "rb") as f:
         pages, grids = pickle.load(f)
@@ -234,7 +241,19 @@ def fit(data: Path, jobs: int):
     scores, pairs = crossed(PAIRS, 80, xs, joins, parts, 1, jobs)
     known = np.concatenate(joins) >= 0
     print("pairs %.4f" % ((np.concatenate(scores)[:, 0] > 0) == np.concatenate(joins))[known].mean())
-    for name, forest in (("first", first), ("second", second), ("pairs", pairs)):
+    xs = [np.hstack([x, around_features(p["sheet"], g, s[:, 0])]) for p, x, g, s in zip(pages, xs, guesses, scores)]
+    scores, units = crossed(PAIRS, 60, xs, joins, parts, 1, jobs)
+    print("units %.4f" % ((np.concatenate(scores)[:, 0] > 0) == np.concatenate(joins))[known].mean())
+    # A unit is of the kind that most of its lines are. Long ones count more, or large tables get lost.
+    some = [i for i, p in enumerate(pages) if len(p["sheet"].body)]
+    found = [split(pages[i]["sheet"].body, scores[i][:, 0]) for i in some]
+    ys = [np.array([most_common(pages[i]["kinds"][unit]) for unit in own]) for i, own in zip(some, found)]
+    xs = [unit_features(pages[i]["sheet"], pages[i]["own"], guesses[i], own) for i, own in zip(some, found)]
+    weights = [np.array([len(unit) ** 0.25 for unit in own]) for own in found]
+    scores, kinds = crossed(LINES, 40, xs, ys, parts[some], len(KINDS), jobs, weights=weights)
+    known = np.concatenate(ys) >= 0
+    print("kinds %.4f" % (np.concatenate(scores).argmax(1) == np.concatenate(ys))[known].mean())
+    for name, forest in (("first", first), ("second", second), ("pairs", pairs), ("units", units), ("kinds", kinds)):
         model.tensors |= forest.tensors(name)
     fit_tables([g for g in grids if g["split"] == "train"], model, jobs)
     model.texts["kinds"] = " ".join(KINDS)
@@ -347,14 +366,8 @@ def fit_tables(items, model, jobs):
         model.tensors |= forest.tensors(name)
 
 
-def load_forests(path) -> dict[str, Forest]:
-    tensors = read_tensors(path)
-    names = {name.split(".")[0] for name in tensors}
-    return {name: Forest.read(tensors, name, len(KINDS) if name in ("first", "second") else 1) for name in names}
-
-
 def score_units(pages, results) -> None:
-    """How many units have exactly their lines and their kind."""
+    """How many units have exactly their lines and their kind. Lines without a known kind don't count."""
     said, true, both = (collections.Counter() for _ in range(3))
     right = count = 0
     for page, units in zip(pages, results):
@@ -364,11 +377,12 @@ def score_units(pages, results) -> None:
         for i in sorted(body):
             if of[i] >= 0 and kinds[i] >= 0:
                 truth[of[i]].append(i)
-        found = {tuple(unit): kind for kind, unit in units}
+        found = {}
         for kind, unit in units:
             known = kinds[unit][kinds[unit] >= 0]
             right, count = right + (known == kind).sum(), count + len(known)
-            said[kind] += len(known) == len(unit)
+            said[kind] += len(known) > 0
+            found[tuple(i for i in unit if kinds[i] >= 0)] = kind
         for unit in truth.values():
             kind = collections.Counter(kinds[unit].tolist()).most_common(1)[0][0]
             true[kind] += 1

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from . import spans
-from .structure import is_caption
+from .structure import NOTHING, is_caption
 
 
 @dataclass
@@ -226,7 +226,6 @@ def pieces_of(band: Band, border_after: list[bool], cuts: list[float]) -> list[P
     return pieces
 
 
-NOTHING = 1e9  # in place of a score, where there is no band
 ROW_NAMES = [
     "step", "usual step", "rule", "shared", "only above", "only below", "first above", "first below", "small starts", "digits", "digits above",
     "ends open", "share", "height", "weight", "weight above", "band", "bands", "columns", "step below", "wide", "capital first", "whole rule", "bracket",
