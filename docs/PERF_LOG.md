@@ -337,3 +337,65 @@ turns:
 
 Text error on 60 made pages went from 2.03% to 1.51%, and on 100 others, two of which nobody could
 read, from 5.36% to 5.28%.
+
+## 2026-12-24: the layers around the int8 kernels (machine B)
+
+Before is commit 1671e86, and after is the commit that added this section. Both give the same bits.
+Programs were run in turns, and each number is the best of all runs. `f32` kernels, from
+`bench/run.sh kernels` with the new `bench/kernels.rs` for both, in G multiply-adds/s on one thread:
+
+| Kernel | Before | After |
+| --- | --- | --- |
+| First layer, 3x3 step 2, 16 outputs, 32x416 | 27.1 | 40.0 |
+| First layer, 3x3 step 2, 24 outputs, 16x560 | 22.3 | 39.2 |
+| Depthwise 3x3, 32 channels, 24x400 | 30.4 | 35.4 |
+| Depthwise 3x3, 128 channels, 24x100 | 24.8 | 32.5 |
+| Depthwise 5x5, 64 channels, 24x100 | 29.4 | 45.8 |
+| Depthwise 1x7, 192 channels, 1x256 | 35.9 | 45.4 |
+| Matrix 32x8, 300 rows | 24.8 | 38.9 |
+
+Whole models on one thread: `build/network-proved` and `-wide` from `tools/prove.sh bench`, best
+of 6.
+
+| Model and image | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| Reader, 32x1120 | 1.204 → 1.125 ms | 0.631 → 0.564 ms |
+| Finder, 1168x832 | 17.6 → 14.2 ms | 13.5 → 10.2 ms |
+
+By steps, from an earlier base (477d5d1), with the same two images:
+
+| Change | Reader, AVX2 | Reader, VNNI | Finder, AVX2 | Finder, VNNI |
+| --- | --- | --- | --- | --- |
+| Before | 1.230 | 0.635 | 18.5 | 14.5 |
+| Layers joined, and new depthwise kernel | 1.176 | 0.590 | 15.1 | 11.4 |
+| New kernels for the first layer and for 8 outputs | 1.152 | 0.552 | 14.4 | 10.7 |
+
+Page 2 of "Attention Is All You Need" at 200 dpi, 50 lines, `build/page-proved` and `-wide`, best of
+15 in each of 3 rounds:
+
+| Step | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| Find lines | 14.5 → 11.2 ms | 11.5 → 8.2 ms |
+| Read lines | 59.9 → 56.0 ms | 31.0 → 26.8 ms |
+| Whole page | 89.6 → 82.5 ms | 58.0 → 50.1 ms |
+
+All 15 pages of the paper, with `--cores N --stats`, best of 3, in pages/s:
+
+| Workers | AVX2 | AVX-512 VNNI |
+| --- | --- | --- |
+| 1 | 14.3 → 15.8 | 20.7 → 24.7 |
+| 2 | 27.8 → 30.7 | 39.6 → 46.6 |
+| 4 | 51.5 → 56.8 | 71.2 → 83.7 |
+
+Tried, and not kept:
+
+| Trial | Result |
+| --- | --- |
+| Other ways to turn `f32` into bytes (now 2.7 ns for 4 vectors) | 2.9 and 5.1 ns |
+| Other ways to turn sums into `f32` (now 22 to 24 ns for 24 vectors) | 27 to 77 ns. `rustc` gets 12 from the same source, because Rattle converts through an array in memory. |
+| Tiles of 24 or 32 KB, not 16 | Within 1.5% either way. They would leave no room for weights in a 32 KB first-level cache. |
+| First layer with 6 pixels by 16 outputs, not 5 | 62 µs against 57 in the same loop, since one of the sums had to go through memory. Unrolling the loop then gave 46. |
+
+With VNNI, the reader now spends 9% of its time in the first layer and 13% in the depthwise layer
+and the convolution with `f32` weights that follow it. Its int8 layers reach about 215 G/s with all
+their steps, against 309 to 367 for their kernel alone.

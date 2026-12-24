@@ -34,6 +34,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
 | M3 | Bit-stable output | Yes: 482 results are the same bits from Python and both compilers, and 400 odd pages give the same text from both compilers and in repeated runs |
 | M3 | Text error within 0.1 points of the PyTorch pipeline | Yes: 1.51% and 1.51% on 60 made pages, many of them badly damaged, with the same text in 3,940 of 3,964 lines (`train/read_pages.py`, 8-bit weights of commit fce212a) |
+| M3 | Errors on real scans (no gate) | 0.39% of characters on 95 pages of old books that no training uses, median page 0.17%. At most 0.9% of the text is missed, and most of that is text that isn't on the page (`train/read_scans.py --page 1`) |
 | M4 | No crash on 1,000 malformed inputs | Yes: 3,000 damaged page streams, and 1,000 damaged PDFs |
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up |
@@ -41,7 +42,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 309 to 367. |
 | M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
 | M6 | Accuracy loss under 0.1 points | Yes: -0.02 points on 48 clean made pages and 0.02 on 48 damaged ones, without training for 8 bits |
-| M6 | 250 ms a page on one core | Yes: 106 ms for a page of 42 full lines |
+| M6 | 250 ms a page on one core | Yes: 106 ms for a page of 42 full lines, and since then 83 ms for one of 50 lines on a faster machine, or 50 ms with AVX-512 VNNI |
 | M6 | Page-message reader and weights loader can't go out of bounds | Yes as part of the whole engine: `tools/prove.sh engine` proves it memory safe. Damaged input can still end in a panic, as far as the proof goes. |
 
 [docs/PERF_LOG.md](docs/PERF_LOG.md) has the machine and the commands. The damaged PDFs are
@@ -52,16 +53,16 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - **M2:** `train/netra/graph.py` describes a model once and gives both its PyTorch module and its
   weights file. `train/netra/models.py` has draft models of the planned size to start from.
 - **M3:** with new weights, run `train/read_pages.py --name test` to compare the engine with
-  PyTorch, and check `SURE`, `LEAST_CERTAIN`, `DOUBTFUL` and the language model's weight again.
+  PyTorch and `train/read_scans.py` for real scans, and check `SURE`, `LEAST_CERTAIN`, `DOUBTFUL` and the language model's weight again.
   `bench/run.sh page MODELS IMAGE.pgm` shows a page's text or the time of each step.
 - **M4:** measure scaling on a machine with more cores, and speed on scans from a scanner.
 - **New weights:** train in `f32`, then run `train/quantize.py` to put 8-bit ones in `models/`. It
   takes half a minute. `train/run_all.sh` does this at its end. Compare both kinds with
   `train/read_pages.py`, because the loss was measured with the first two sets of weights only.
-- **Speed:** reading lines still takes 60% of a page's time. The int8 layers there reach 76 G/s
-  against the kernel's 100, and depthwise layers, additions and the first layer take a sixth of a
-  line's time. With AVX-512 VNNI the layers reach about 250 G/s against the kernel's 340, so the
-  steps around the kernel, `quantize` and `store` in `src/quant.rs`, matter more there.
+- **Speed:** reading lines takes two thirds of a page's time with AVX2, almost all of it in the int8
+  kernel. With AVX-512 VNNI it takes half, and there `quantize` and `store` in `src/quant.rs` cost
+  almost half as much as the kernel. No faster way in plain Rattle turned up, so the next step is an
+  `asm fn` for each. Decoding takes 6 ms of the page's 50, and nobody has tuned it yet.
 
 ## Known problems
 

@@ -103,7 +103,9 @@ class FinderTraining(Training):
             both, either = both + (truth & found).sum(), either + (truth | found).sum()
             cells = truth.any(0)
             inside, off = inside + cells.sum(), off + np.abs(maps[2] - size)[cells].sum()
-        return {"core_iou": 100 * both / either, "height_off_percent": 100 * (2 ** (off / inside) - 1)}
+        # Plain numbers, because a checkpoint with NumPy's doesn't load again.
+        return {"core_iou": round(float(100 * both / either), 3),
+                "height_off_percent": round(float(100 * (2 ** (off / inside) - 1)), 3)}
 
     texts = {"model": "finder"}
 
