@@ -179,6 +179,7 @@ const SECOND: usize = FIRST + (1 + NEIGHBORS) * KINDS;
 const BESIDE: usize = 7;
 const PAIR: usize = BESIDE + 2 * PAIR_SHARED.len() + 2 * KINDS;
 const UNIT: usize = PAIR + 16 + 4 * KINDS;
+const KIND: usize = 5 * KINDS + is::COUNT + 3;
 /// Stands for a score that isn't there.
 pub const NOTHING: f32 = 1e9;
 /// Lines on each side whose places are compared.
@@ -190,6 +191,7 @@ pub struct Structure {
     second: Forest,
     pairs: Forest,
     units: Forest,
+    kinds: Forest,
     tables: Tables,
 }
 
@@ -204,6 +206,7 @@ impl Structure {
             second: Forest::new(file, "second", SECOND, KINDS)?,
             pairs: Forest::new(file, "pairs", PAIR, 1)?,
             units: Forest::new(file, "units", UNIT, 1)?,
+            kinds: Forest::new(file, "kinds", KIND, KINDS)?,
             tables: Tables::new(file)?,
         })
     }
@@ -238,28 +241,24 @@ impl Structure {
         let mut pairs: Vec<Vec<f32>> =
             body.windows(2).map(|two| sheet.pair(&own, &second, two[0], two[1])).collect();
         let scores: Vec<i32> = pairs.iter().map(|pair| self.pairs.scores(pair)[0]).collect();
-        let around = Around::new(&sheet, &body, &second, &scores);
-        let mut goes_on = vec![false];
+        let first_look = Around::new(&sheet, &body, &second, &scores);
+        let mut scores = Vec::with_capacity(pairs.len());
         for (at, pair) in pairs.iter_mut().enumerate() {
-            around.add(at, pair);
-            goes_on.push(self.units.says(pair));
+            first_look.add(at, pair);
+            scores.push(self.units.scores(pair)[0]);
         }
-        let mut parts: Vec<Part> = Vec::new();
-        for (&i, goes_on) in body.iter().zip(goes_on) {
-            match parts.last_mut().filter(|_| goes_on) {
-                Some(part) => part.lines.push(i),
-                None => parts.push(Part { lines: vec![i], ..Part::default() }),
-            }
+        let around = Around::new(&sheet, &body, &second, &scores);
+        let mut pieces = vec![around.units[0]];
+        while let Some(&next) = around.units.get(pieces[pieces.len() - 1].last + 1) {
+            pieces.push(next);
         }
-        for part in &mut parts {
-            let mut sums = [0i64; KINDS];
-            for &i in &part.lines {
-                for (sum, &score) in sums.iter_mut().zip(&second[i]) {
-                    *sum += score as i64;
-                }
-            }
-            let best = (0..KINDS).rev().max_by_key(|&kind| sums[kind]).unwrap_or(0);
-            part.role = ROLES[best];
+        let mut parts = Vec::with_capacity(pieces.len());
+        for (at, piece) in pieces.iter().enumerate() {
+            let look = around.look(&pieces, at, &own);
+            let scores = self.kinds.scores(&look);
+            let best = (0..KINDS).rev().max_by_key(|&kind| scores[kind]).unwrap_or(0);
+            let lines = body[piece.first..piece.last + 1].to_vec();
+            parts.push(Part { role: ROLES[best], lines, ..Part::default() });
         }
         parts
     }
@@ -910,6 +909,28 @@ impl<'a> Around<'a> {
             shared as f64 / count as f64,
         ];
         all.extend(places.iter().map(|&value| value as f32));
+    }
+
+    /// What tells the kind of a unit: the mean guesses for its lines and for those of the two units
+    /// before and after it, its first line, and its size.
+    fn look(&self, units: &[Piece], at: usize, own: &[Features]) -> Vec<f32> {
+        let mut all = Vec::with_capacity(KIND);
+        for near in 0..5 {
+            let place = (at + near).checked_sub(2);
+            self.add_guess(place.and_then(|place| units.get(place).copied()), &mut all);
+        }
+        let unit = units[at];
+        all.extend(own[self.body[unit.first]].iter().map(|&value| value as f32));
+        let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+        let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
+        for line in self.lines(unit) {
+            (left, right) = (left.min(line.x0), right.max(line.x1));
+            (top, bottom) = (top.min(line.y), bottom.max(line.y));
+        }
+        let height = self.sheet.height.max(1e-3);
+        all.push((unit.last - unit.first + 1) as f32);
+        all.extend([((right - left) / height) as f32, ((bottom - top) / height) as f32]);
+        all
     }
 
     /// Adds the mean guess of a piece for each kind.

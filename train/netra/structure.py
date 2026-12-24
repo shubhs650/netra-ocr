@@ -395,20 +395,35 @@ def find_units(sheet: Sheet, forests: dict) -> list[tuple[int, list[int]]]:
     return units_of(sheet, features(sheet), forests)
 
 
+def unit_features(sheet: Sheet, own: np.ndarray, guesses: np.ndarray, units: list[list[int]]) -> np.ndarray:
+    """What tells the kind of each unit: the mean guesses for its lines and for those of the two units before
+    and after it, its first line, and its size."""
+    means = np.array([guesses[unit].sum(0) / len(unit) for unit in units])
+    none = np.full((2, means.shape[1]), NOTHING)
+    means = np.vstack([none, means, none])
+    height = max(sheet.height, 1e-3)
+    sizes = [
+        (len(unit), (sheet.x1[unit].max() - sheet.x0[unit].min()) / height, (sheet.y[unit].max() - sheet.y[unit].min()) / height)
+        for unit in units
+    ]  # fmt: skip
+    return np.hstack([*(means[k : k + len(units)] for k in range(5)), own[[unit[0] for unit in units]], sizes])
+
+
+def split(body: np.ndarray, scores: np.ndarray) -> list[list[int]]:
+    """The units, where a score above 0 says that a line goes on with the one before."""
+    return [unit.tolist() for unit in np.split(body, np.flatnonzero(scores <= 0) + 1)]
+
+
 def units_of(sheet: Sheet, own: np.ndarray, forests: dict) -> list[tuple[int, list[int]]]:
-    body = sheet.body
-    if not body.size:
+    if not sheet.body.size:
         return []
     first = relative(forests["first"].scores(with_neighbors(own, sheet.links)))
     second = relative(forests["second"].scores(with_neighbors(own, sheet.links, first)))
-    units = [[int(body[0])]]
-    if len(body) > 1:
+    scores = np.zeros(0, int)
+    if len(sheet.body) > 1:
         pairs = pair_features(sheet, own, second)
         scores = forests["pairs"].scores(pairs)[:, 0]
-        goes_on = forests["units"].scores(np.hstack([pairs, around_features(sheet, second, scores)]))[:, 0] > 0
-        for i, is_same in zip(body[1:], goes_on):
-            if is_same:
-                units[-1].append(int(i))
-            else:
-                units.append([int(i)])
-    return [(int(second[unit].sum(0).argmax()), unit) for unit in units]
+        scores = forests["units"].scores(np.hstack([pairs, around_features(sheet, second, scores)]))[:, 0]
+    units = split(sheet.body, scores)
+    kinds = forests["kinds"].scores(unit_features(sheet, own, second, units)).argmax(1)
+    return list(zip(kinds.tolist(), units))

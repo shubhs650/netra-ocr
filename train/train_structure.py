@@ -26,9 +26,9 @@ import pypdfium2
 
 from netra import cells, jats, labels, tables
 from netra.damage import damage
-from netra.forest import UNIT, Forest, relative
-from netra.format import ModelFile, read_tensors
-from netra.structure import Sheet, around_features, features, pair_features, slim, units_of, with_neighbors
+from netra.forest import UNIT, Forest, load_forests, relative
+from netra.format import ModelFile
+from netra.structure import Sheet, around_features, features, pair_features, slim, split, unit_features, units_of, with_neighbors
 from netra.truth import KINDS, settle
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -212,6 +212,12 @@ def doubt(pages, jobs: int) -> None:
     print("of the tagged PDFs, %d of %d kinds and %d of %d joints are left out" % tuple(counts))
 
 
+def most_common(kinds) -> int:
+    """The kind of most lines whose kind is known, or -1."""
+    counts = np.bincount(kinds[kinds >= 0], minlength=1)
+    return int(counts.argmax()) if counts.any() else -1
+
+
 def fit(data: Path, jobs: int):
     with open(data / "labels.pkl", "rb") as f:
         pages, grids = pickle.load(f)
@@ -237,7 +243,15 @@ def fit(data: Path, jobs: int):
     xs = [np.hstack([x, around_features(p["sheet"], g, s[:, 0])]) for p, x, g, s in zip(pages, xs, guesses, scores)]
     scores, units = crossed(PAIRS, 60, xs, joins, parts, 1, jobs)
     print("units %.4f" % ((np.concatenate(scores)[:, 0] > 0) == np.concatenate(joins))[known].mean())
-    for name, forest in (("first", first), ("second", second), ("pairs", pairs), ("units", units)):
+    # A unit is of the kind that most of its lines are.
+    some = [i for i, p in enumerate(pages) if len(p["sheet"].body)]
+    found = [split(pages[i]["sheet"].body, scores[i][:, 0]) for i in some]
+    ys = [np.array([most_common(pages[i]["kinds"][unit]) for unit in own]) for i, own in zip(some, found)]
+    xs = [unit_features(pages[i]["sheet"], pages[i]["own"], guesses[i], own) for i, own in zip(some, found)]
+    scores, kinds = crossed(LINES, 40, xs, ys, parts[some], len(KINDS), jobs)
+    known = np.concatenate(ys) >= 0
+    print("kinds %.4f" % (np.concatenate(scores).argmax(1) == np.concatenate(ys))[known].mean())
+    for name, forest in (("first", first), ("second", second), ("pairs", pairs), ("units", units), ("kinds", kinds)):
         model.tensors |= forest.tensors(name)
     fit_tables([g for g in grids if g["split"] == "train"], model, jobs)
     model.texts["kinds"] = " ".join(KINDS)
@@ -348,12 +362,6 @@ def fit_tables(items, model, jobs):
     print(len(items), "tables:", score_tables([compared(g, b, i["table"]) for g, b, i in zip(grids, bands, items)]))
     for name, forest in (("gaps", gap_trees), ("rows", row_trees), ("again", again_trees), ("heads", head_trees)):
         model.tensors |= forest.tensors(name)
-
-
-def load_forests(path) -> dict[str, Forest]:
-    tensors = read_tensors(path)
-    names = {name.split(".")[0] for name in tensors}
-    return {name: Forest.read(tensors, name, len(KINDS) if name in ("first", "second") else 1) for name in names}
 
 
 def score_units(pages, results) -> None:
