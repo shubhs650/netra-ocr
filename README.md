@@ -4,8 +4,8 @@ A CPU-only OCR engine for printed English in PDFs, written from first principles
 [Rattle](https://github.com/anthropics/rattle) language. Code and weights are to be Apache 2.0.
 
 **Status: early.** It reads a full page from its image in 106 ms on one core of a 2.1 GHz
-Xeon. The first weights still make many mistakes: on a digital paper of 15 pages, 91% of the words in
-the PDF's own text also came out of the image. No public benchmark has been run yet.
+Xeon. The first weights still make many mistakes: on the 12 text pages of a digital paper, 95% of the words
+in the PDF's own text also came out of the image. No public benchmark has been run yet.
 [PROGRESS.md](PROGRESS.md) says what is done and what comes next.
 
 ## Try it

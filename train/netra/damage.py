@@ -90,14 +90,14 @@ def paper(x: np.ndarray, rng: random.Random, level: float) -> np.ndarray:
         ground = ground + gy * rng.uniform(-15, 15) * (1 + level) + gx * rng.uniform(-30, 30) * (1 + level)
     if u() < 0.05 + 0.4 * level:  # stains and grain
         ground = ground + smooth(rng, h, w, rng.choice((2, 5, 20, 80))) * rng.uniform(1, 4 + 8 * level)
-    if u() < 0.2 * level:  # the print on the other side shows through
+    if u() < 0.3 * level:  # the print on the other side shows through
         back = blur(np.roll(x[:, ::-1], (rng.randrange(-h, h), rng.randrange(-w, w)), (0, 1)), rng.uniform(0.8, 2.5))
         ground = ground - np.ascontiguousarray(back) * rng.uniform(8, 25 + 45 * level)
     out = ground + (black - ground) * x
     if u() < 0.15 + 0.55 * level:
         out = out + noise(rng, h, w) * rng.uniform(1, 5 + 20 * level**1.5)
-    if u() < 0.25 * level:  # specks of dirt and holes in the ink
-        n = int(h * w * rng.uniform(0.0002, 0.004 * level + 0.0003)) + 1
+    if u() < 0.4 * level:  # specks of dirt and holes in the ink
+        n = int(h * w * rng.uniform(0.01, 1) ** 2 * (0.0005 + 0.007 * level)) + 1
         ys = np.fromiter((rng.randrange(h) for _ in range(n)), np.int64, n)
         xs = np.fromiter((rng.randrange(w) for _ in range(n)), np.int64, n)
         spots = np.zeros((h, w), np.uint8)

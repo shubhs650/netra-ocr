@@ -30,6 +30,7 @@ class Style:
     space: float = 1.0  # width of a space, in the font's
     emphasis: Font | None = None  # some words are in this font
     raise_digits: bool = False  # draw raised digits from plain ones, as typesetters do
+    shake: float = 0.0  # how far letters are off their place, in ems, as from a typewriter
 
     @property
     def top(self):
@@ -50,6 +51,8 @@ def random_style(fonts: Fonts, rng: random.Random, size: float, categories=CATEG
     if rng.random() < 0.12:
         style.emphasis = fonts.sibling(rng, font)
     style.raise_digits = rng.random() < 0.6
+    if rng.random() < {"Monospace": 0.45, "Serif": 0.08}.get(font.category, 0.02):
+        style.shake = rng.uniform(0.01, 0.045)
     return style
 
 
@@ -64,9 +67,12 @@ class Pen:
     def _run(self, x, y, text, font, size, style, tone):
         """One word or a part of it. Returns where the next one starts."""
         face = font.at(size, style.engine)
-        if style.tracking:
+        if style.tracking or style.shake:
+            r, off = self.rng, style.shake * size
             for c in text:
-                self.draw.text((x, y), c, font=face, fill=tone, anchor="ls")
+                at = (x + r.gauss(0, off), y + r.gauss(0, off)) if off else (x, y)
+                shade = int(tone * r.uniform(1 - 8 * style.shake, 1)) if off else tone
+                self.draw.text(at, c, font=face, fill=shade, anchor="ls")
                 x += face.getlength(c) + style.tracking
             return x
         self.draw.text((x, y), text, font=face, fill=tone, anchor="ls")
@@ -101,6 +107,8 @@ class Pen:
         for i, word in enumerate(text.split(" ")):
             if i:
                 x += gap if gaps is None else gaps[i - 1]
+                if i == 1 and text[0] in "•■□✓–*" and len(text) > 2 and text[1] == " ":
+                    x += self.rng.choice((0, self.rng.uniform(0.3, 3.0))) * style.size
             font = style.font
             if style.emphasis is not None and self.rng.random() < 0.3:
                 font = style.emphasis
@@ -218,6 +226,8 @@ class LineMaker:
                 ink = cv2.resize(ink, None, fx=by, fy=1, interpolation=cv2.INTER_AREA)
                 box = (box[0] * by, box[1] * by, *box[2:])
             grey = damage(ink, r, random_level(r) if level is None else level)
+            if likeness(ink, grey, box) < UNREADABLE:
+                continue
             if r.random() < 0.03:
                 grey = 255 - grey
             return grey, box, text
@@ -230,6 +240,17 @@ class LineMaker:
             # Some fonts are so narrow that there is less than a column for each letter.
             if crop.shape[1] // 4 >= fewest_columns(text) and crop.shape[1] <= 2048:
                 return np.round(crop * 255).astype(np.uint8), text
+
+
+UNREADABLE = 0.5  # nobody can read most lines that are less like their print than this
+
+
+def likeness(ink, grey, box) -> float:
+    """How much of the print is left after the damage: 1 is all, and 0 is nothing."""
+    x0, x1, top, bottom = (int(v) for v in box)
+    area = slice(max(top, 0), bottom), slice(x0, x1)
+    a, b = (cv2.GaussianBlur(i[area], (0, 0), 1) for i in (ink, 255 - grey))
+    return float(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED)[0, 0])
 
 
 def fewest_columns(text: str) -> int:

@@ -199,13 +199,19 @@ best of 3:
 | 2 | 22.2 | 98% |
 | 4 | 39.5 | 88% |
 
-Accuracy, through the engine, on 48 clean and 48 damaged made pages of fonts that training never saw.
-It is the share of wrong characters:
+Accuracy, through the engine. The made pages are 48 clean and 48 damaged ones, with fonts that
+training never saw, and the numbers are the share of wrong characters. "Earlier" and "current" are
+the first weights before and after the change that `docs/MODELS.md` describes:
 
-| Pages | `f32` | 8 bits |
-| --- | --- | --- |
-| Clean | 1.472% | 1.527% |
-| Damaged | 4.757% | 4.763% |
+| Pages | Earlier, `f32` | Earlier, 8 bits | Current, `f32` | Current, 8 bits |
+| --- | --- | --- | --- | --- |
+| Clean | 1.472% | 1.527% | 1.257% | 1.238% |
+| Damaged | 4.757% | 4.763% | 3.291% | 3.313% |
+
+Of the 5,680 words in the PDF's own text of the paper's first 12 pages, the current weights got 95.05%
+as `f32` and 95.25% in 8 bits. The last three pages are charts with text in two directions. There the
+engine reads one direction, and the two kinds of weights chose differently on two pages. Over all 15
+pages this makes 91.7% as `f32` and 89.7% in 8 bits.
 
 The two weights files went from 2.23 MB to 0.67 MB.
 
