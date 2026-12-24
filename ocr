@@ -42,11 +42,10 @@ engine() {
   is_fresh "$program" || program="$root/build/netra"
   if ! is_fresh "$program"; then
     echo "ocr: building the engine first" >&2
-    "$root/tools/setup.sh" </dev/null >&2
-    mkdir -p "$root/build"
     # Another run may be building too, or using the old one.
-    "$root/tools/rattle-build.sh" "$program.$$" programs/netra.rs -O3 </dev/null 2>/dev/null >&2
-    mv "$program.$$" "$program"
+    "$root/tools/setup.sh" </dev/null >&2 && mkdir -p "$root/build" &&
+      "$root/tools/rattle-build.sh" "$program.$$" programs/netra.rs -O3 </dev/null 2>/dev/null >&2 &&
+      mv "$program.$$" "$program" || { echo "ocr: the engine doesn't build" >&2; exit 1; }
   fi
   exec "$program" --models "$models" --cores "$cores" "${engine[@]}"
 }
