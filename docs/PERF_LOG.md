@@ -1160,3 +1160,25 @@ The first two hold only for columns of running text with mostly even steps. With
 put running feet at the end of the left column, and fewer of 230 tables in papers were found whole: 45.2
 instead of 48.3%. With it, it is 48.3% as before. Modern PDFs: 305 of 11,711 pairs of lines torn and 16 in
 the wrong order, as before.
+
+## 2026-12-24: letters of sideways text (machine A)
+
+30 of our 33 test papers from arXiv had stray letters on their first page: the finder takes a few letters
+of the stamp in the margin for lines, and the readers see an O, an N or a bracket in them. They landed in
+the middle of the abstract. v0.1 and v0.2 have this. On 569 pages of our 187 test PDFs:
+
+| | v0.2 | now |
+| --- | --- | --- |
+| Lines of up to three characters on sideways text | 125 | **25** |
+| arXiv papers with such lines | 30 | **2** |
+| Other lines left out | | 5, all of them in pictures or on text that is drawn as a picture |
+
+- **The ink above and below gives such a line away**: it goes on in letters as wide as this one, close to
+  each other, and the paper beside them is empty. `docs/PIPELINE.md` has the details.
+- **Lines with a digit stay**, and half of the spaces between the letters have to be narrower than 0.15 of
+  the line's length. With 0.2 and digits, a narrow column of a table lost two of its numbers.
+- Another draw of 875 pages of the same PDFs loses 48 lines, of which 41 are on sideways text and 7 in
+  pictures, one of them a part of a logo. 700 pages of old books lose none of their 21,502 lines.
+
+The time is the same: 2,317 and 2,345 ms for a paper of 15 pages, 6,472 and 6,504 ms for one of 33 (unproved
+builds, best of four). Sideways text itself still isn't read.

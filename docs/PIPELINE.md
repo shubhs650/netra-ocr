@@ -158,6 +158,11 @@ lines of small print set close together would run into each other.
    choose](LANGUAGE.md#choosing-between-several-readings) together.
 6. A line whose mean confidence was below 0.6 before the language model's help is left out. Most of these are
    specks, pictures, or print that shines through from the other side.
+7. Text that runs up or down the page, such as the stamp in the margin of an arXiv paper, isn't read. But
+   the finder takes some of its letters for lines, which then read as an O or a bracket.
+   `src/sideways.rs` leaves out lines of up to three characters without a digit, whose mean confidence is
+   below 0.99, if the ink goes on above and below them in letters of the same width, close to each other
+   and with empty paper on both sides. Then other such lines further up or down go too.
 
 ## Reading order
 
