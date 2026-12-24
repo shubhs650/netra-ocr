@@ -31,8 +31,13 @@ python="${NETRA_PYTHON:-python3}"
   echo "ocr: $python lacks pypdfium2. Install it with: $python -m pip install pypdfium2" >&2
   exit 2
 }
-program="$root/build/netra"
-if [ ! -x "$program" ] || [ -n "$(find "$root/src" "$root/programs" -newer "$program" -print -quit)" ]; then
+is_fresh() {
+  [ -x "$1" ] && [ -z "$(find "$root/src" "$root/programs" "$root/int8" -newer "$1" -print -quit)" ]
+}
+# The proved engine is faster, but `tools/prove.sh engine` takes minutes to build it.
+program="$root/build/netra-proved"
+is_fresh "$program" || program="$root/build/netra"
+if ! is_fresh "$program"; then
   echo "ocr: building the engine first" >&2
   "$root/tools/setup.sh" >&2
   mkdir -p "$root/build"

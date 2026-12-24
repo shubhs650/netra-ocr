@@ -15,16 +15,18 @@
 use crate::act::Act;
 use crate::gemm::{PANEL, ROWS, Runs, RunsMut};
 #[cfg(not(feature = "int8"))]
-use crate::pairs::{Number, Panel};
+pub use crate::pairs::Number;
+#[cfg(not(feature = "int8"))]
+use crate::pairs::Panel;
 use crate::tensor::{LANES, V, blocks, zero};
 #[cfg(feature = "int8")]
 use int8::Panel;
-use std::simd::StdFloat;
 use std::simd::num::SimdFloat;
+use std::simd::{Simd, StdFloat, ToBytes, simd_swizzle, u32x8};
 
 /// An input as the kernel takes it.
 #[cfg(feature = "int8")]
-type Number = u8;
+pub type Number = u8;
 
 /// The inputs of one tile fill at most this many bytes, as in `gemm`.
 const TILE_BYTES: usize = 16 * 1024;
@@ -32,26 +34,14 @@ const TILE_BYTES: usize = 16 * 1024;
 const SUMS: usize = ROWS * PANEL;
 /// Floats from 2^23 to 2^24 are whole numbers. So adding this one rounds, and the number is then in
 /// the float's lowest bits.
-const ROUNDS: f32 = 8_388_608.0;
+const ZERO: f32 = 8_388_608.0;
+const MOST: f32 = ZERO + 255.0;
 
 /// Sixteen outputs.
 struct Outputs {
     kernel: Panel,
     scale: [V; 2],
     bias: [V; 2],
-}
-
-/// Memory that `Quantized` reuses from call to call.
-#[derive(Default)]
-pub struct Buffers {
-    floats: Vec<[f32; LANES]>,
-    inputs: Vec<Number>,
-}
-
-impl Buffers {
-    pub fn bytes(&self) -> usize {
-        self.floats.capacity() * size_of::<V>() + self.inputs.capacity() * size_of::<Number>()
-    }
 }
 
 pub struct Quantized {
@@ -108,7 +98,7 @@ impl Quantized {
     }
 
     /// Multiplies `n` rows and stores them in `out`.
-    pub fn run(&self, x: Runs, n: usize, act: Act, out: &mut RunsMut, buffers: &mut Buffers) {
+    pub fn run(&self, x: Runs, n: usize, act: Act, out: &mut RunsMut, inputs: &mut Vec<Number>) {
         assert!(
             x.data.len() >= self.steps.len() * x.stride && x.first + n <= x.stride,
             "quant: input"
@@ -119,39 +109,71 @@ impl Quantized {
             let len = self.tile.min(n - first);
             // The kernel always takes 6 rows. Sums of those past the last are not used.
             let rows = len.next_multiple_of(ROWS);
-            self.quantize(x, first, len, rows, buffers);
+            self.quantize(x, first, len, rows, inputs);
             for (panel, pair) in self.panels.iter().zip(out.data.chunks_mut(2 * out.stride)) {
                 let start = out.first + first;
                 let (low, high) = pair.split_at_mut(out.stride);
                 let low = &mut low[start..start + len];
                 let high = if high.is_empty() { high } else { &mut high[start..start + len] };
-                panel.run(&buffers.inputs, rows * LANES, act, low, high);
+                panel.run(inputs, rows * LANES, act, low, high);
             }
             first += len;
         }
     }
 
     /// Fills `inputs` with the numbers of `len` rows, as if they were `rows`.
-    fn quantize(&self, x: Runs, first: usize, len: usize, rows: usize, buffers: &mut Buffers) {
-        let (zero, most) = (V::splat(ROUNDS), V::splat(ROUNDS + 255.0));
-        let Buffers { floats, inputs } = buffers;
-        let count = rows * self.steps.len();
-        if inputs.len() < count * LANES {
-            floats.resize(count, [0.0; LANES]);
-            inputs.resize(count * LANES, 0);
+    fn quantize(&self, x: Runs, first: usize, len: usize, rows: usize, inputs: &mut Vec<Number>) {
+        let count = rows * self.steps.len() * LANES;
+        if inputs.len() < count {
+            inputs.resize(count, 0);
         }
         for (b, &step) in self.steps.iter().enumerate() {
             let start = b * x.stride + x.first + first;
-            let floats = &mut floats[..len];
-            for (o, &x) in floats.iter_mut().zip(&x.data[start..start + len]) {
-                *o = x.mul_add(step, zero).simd_max(zero).simd_min(most).to_array();
-            }
+            let x = &x.data[start..start + len];
             let inputs = &mut inputs[b * rows * LANES..][..len * LANES];
-            for (o, &x) in inputs.iter_mut().zip(floats.as_flattened()) {
-                *o = x.to_bits() as u8 as Number;
+            let (fours, rest) = x.as_chunks::<4>();
+            let (outs, out) = inputs.as_chunks_mut::<{ 4 * LANES }>();
+            for (out, x) in outs.iter_mut().zip(fours) {
+                store_numbers(out, x, step);
+            }
+            if !rest.is_empty() {
+                let mut last = [V::splat(0.0); 4];
+                last[..rest.len()].copy_from_slice(rest);
+                let mut numbers = [0; 4 * LANES];
+                store_numbers(&mut numbers, &last, step);
+                out.copy_from_slice(&numbers[..rest.len() * LANES]);
             }
         }
     }
+}
+
+/// The numbers of 4 rows and 8 channels.
+#[inline(always)]
+fn store_numbers(out: &mut [Number; 4 * LANES], x: &[V; 4], step: V) {
+    // Four floats have their numbers in the lowest bytes. Those move into one vector, whose bytes
+    // then are in the order of the rows for each channel. They have to be the other way around.
+    let mixed = number(x[0], step) & u32x8::splat(255)
+        | number(x[1], step) << u32x8::splat(8)
+        | number(x[2], step) << u32x8::splat(16)
+        | number(x[3], step) << u32x8::splat(24);
+    #[rustfmt::skip]
+    let rows = simd_swizzle!(mixed.to_le_bytes(), [
+        0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15,
+        16, 20, 24, 28, 17, 21, 25, 29, 18, 22, 26, 30, 19, 23, 27, 31,
+    ]);
+    let halves = u32x8::from_le_bytes(rows);
+    let rows = simd_swizzle!(halves, [0, 4, 1, 5, 2, 6, 3, 7]).to_le_bytes().to_array();
+    for (o, number) in out.iter_mut().zip(rows) {
+        *o = number as Number;
+    }
+}
+
+/// The bits of a float whose lowest byte is the number.
+#[inline(always)]
+fn number(x: V, step: V) -> u32x8 {
+    let zero = V::splat(ZERO);
+    let x = x.mul_add(step, zero).simd_max(zero).simd_min(V::splat(MOST));
+    Simd::from_array(x.to_array().map(|x| x.to_bits()))
 }
 
 impl Outputs {
@@ -160,6 +182,7 @@ impl Outputs {
         let (mut sums, mut floats) = ([0; SUMS], [0.0; SUMS]);
         for (i, low) in low.chunks_mut(ROWS).enumerate() {
             self.kernel.multiply(&inputs[i * ROWS * LANES..], stride, &mut sums);
+            // As one loop over all of them, this becomes vector instructions.
             for (float, &sum) in floats.iter_mut().zip(&sums) {
                 *float = sum as f32;
             }

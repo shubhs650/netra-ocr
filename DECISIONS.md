@@ -37,3 +37,8 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Its inputs have all 8 bits | With 7 bits, one instruction could serve two groups of inputs, but a trial in C was only about 11% faster |
 | 2026-12-24 | `int8::Panel` checks weights and biases once, when a model is loaded | The kernel's contract needs those limits, and then code without contracts can call it |
 | 2026-12-24 | Proof builds use Rattle's own Bazel rules, from the prebuilt toolchain's source | They hold the steps that lead to a verdict, and need no setup but Bazel itself |
+| 2026-12-24 | Only the matrix layers have 8-bit weights; images stay in `f32` between layers | Each such layer stands alone, so the other layers and their tests don't change. Going to bytes and back takes about a quarter of such a layer's time |
+| 2026-12-24 | Weights are turned into 8 bits after training, with 48 made pages to find the ranges | Errors rose by 0.03 points on 96 made pages, where 0.1 is allowed, so training with 8 bits in mind isn't needed yet |
+| 2026-12-24 | Layers with fewer than 32 inputs or 9 outputs keep `f32` weights | There, going to bytes and back takes as long as the kernel saves |
+| 2026-12-24 | One weights file for all builds, and a 16-bit kernel where the proved one can't run | Two files could drift apart. The 16-bit kernel takes a page from 141 to 126 ms, and the proved one to 106 |
+| 2026-12-24 | No AVX-512 for now | Unproved Rattle builds can't use it. With `rustc` and `f32` it took a page from 137 to 97 ms, so a proved AVX-512 kernel is worth a try later |

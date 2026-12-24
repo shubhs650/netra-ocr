@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 # The few pixels above this share are cut off. It keeps the steps between numbers small.
 SHARE = 0.9999
+# In smaller layers, going to 8 bits and back takes as long as the kernel saves.
+LEAST_INPUTS, LEAST_OUTPUTS = 32, 9
 _state = {}
 
 
@@ -27,7 +29,7 @@ def limits_of(job) -> list[dict]:
 
     from netra.pagegen import PageMaker
     from netra.pipeline import Models
-    from netra.quant import watch
+    from netra.quant import candidates, watch
 
     finder, reader, i = job
     torch.set_num_threads(1)
@@ -36,7 +38,8 @@ def limits_of(job) -> list[dict]:
         _state.update(models=Models(finder, reader), maker=PageMaker("train", 0))
     models, maker = _state["models"], _state["maker"]
     maker.rng.seed(f"quantize {i}")
-    with watch(models.finder, SHARE) as first, watch(models.reader, SHARE) as second:
+    layers = [candidates(net, LEAST_INPUTS, LEAST_OUTPUTS) for net in (models.finder, models.reader)]
+    with watch(models.finder, layers[0], SHARE) as first, watch(models.reader, layers[1], SHARE) as second:
         models.read(maker.make().grey)
     return [first, second]
 

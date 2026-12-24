@@ -5,7 +5,7 @@
 
 use crate::act::Act;
 use crate::gemm::{Packed, Runs, RunsMut};
-use crate::quant::{Buffers, Quantized};
+use crate::quant::{Number, Quantized};
 use crate::shape::Window;
 use crate::tensor::{LANES, Tensor, V, blocks, spread, zero};
 use std::ops::Range;
@@ -16,7 +16,8 @@ pub struct Scratch {
     windows: Vec<V>,
     pub(crate) lines: Vec<f32>,
     zeros: Vec<V>,
-    buffers: Buffers,
+    /// The inputs of a tile, for 8-bit weights.
+    numbers: Vec<Number>,
 }
 
 impl Scratch {
@@ -43,7 +44,7 @@ impl Scratch {
     pub fn bytes(&self) -> usize {
         (self.windows.capacity() + self.zeros.capacity()) * size_of::<V>()
             + self.lines.capacity() * size_of::<f32>()
-            + self.buffers.bytes()
+            + self.numbers.capacity() * size_of::<Number>()
     }
 }
 
@@ -80,10 +81,10 @@ impl Kernel {
         }
     }
 
-    fn run(&self, x: Runs, n: usize, act: Act, out: &mut RunsMut, buffers: &mut Buffers) {
+    fn run(&self, x: Runs, n: usize, act: Act, out: &mut RunsMut, numbers: &mut Vec<Number>) {
         match self {
             Kernel::Float(kernel) => kernel.run(x, n, act, out),
-            Kernel::Small(kernel) => kernel.run(x, n, act, out, buffers),
+            Kernel::Small(kernel) => kernel.run(x, n, act, out, numbers),
         }
     }
 }
@@ -149,7 +150,7 @@ impl Conv {
         if w.is_one_by_one() {
             for y in rows {
                 let runs = Runs { data: x.row(y), stride: x.stride, first: x.margin };
-                self.kernel.run(runs, x.w, act, &mut output(out, y, 0), &mut scratch.buffers);
+                self.kernel.run(runs, x.w, act, &mut output(out, y, 0), &mut scratch.numbers);
             }
             return;
         }
@@ -182,7 +183,7 @@ impl Conv {
                     }
                 }
                 let runs = Runs { data: &scratch.windows, stride, first: 0 };
-                self.kernel.run(runs, n, act, &mut output(out, y, first), &mut scratch.buffers);
+                self.kernel.run(runs, n, act, &mut output(out, y, first), &mut scratch.numbers);
                 first += n;
             }
         }

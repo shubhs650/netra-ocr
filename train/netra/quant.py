@@ -11,6 +11,7 @@ of products are exact, and an output is `sum * scale + bias`. Everything between
 stays in floats, and so do depthwise layers and the first one, which cost little.
 """
 
+import math
 from contextlib import contextmanager
 
 import torch
@@ -56,9 +57,9 @@ class QuantConv(nn.Module):
         return sums * self.scales[None, :, None, None] + self.bias[None, :, None, None]
 
 
-def candidates(net) -> list[int]:
+def candidates(net, least_inputs: int = 1, least_outputs: int = 1) -> list[int]:
     """The layers to turn into 8-bit ones: those that mix channels and never read a negative
-    number, so that a relu comes before them."""
+    number, so that a relu comes before them. Leaves out those of fewer inputs or outputs."""
     is_positive, found = [False], []
     for i, node in enumerate(net.graph.nodes):
         a = is_positive[node.in0]
@@ -66,13 +67,15 @@ def candidates(net) -> list[int]:
         keeps_sign = node.op not in ("conv", "depthwise") and a and b
         is_positive.append(node.act in NOT_NEGATIVE or (keeps_sign and node.act == "none"))
         if node.op == "conv" and a:
-            found.append(i)
+            outputs, *taps = net.convs[str(i)].weight.shape
+            if math.prod(taps) >= least_inputs and outputs >= least_outputs:
+                found.append(i)
     return found
 
 
 @contextmanager
-def watch(net, share: float = 1.0):
-    """Gives, once the network has run on some images, the largest input to each of these layers and
+def watch(net, layers: list[int], share: float = 1.0):
+    """Gives, once the network has run on some images, the largest input to each of the `layers` and
     each of its channels. With a `share` below 1, that share of an image's pixels lies below what
     counts as its largest."""
     limits = {}
@@ -85,14 +88,14 @@ def watch(net, share: float = 1.0):
 
         return hook
 
-    hooks = [net.convs[str(i)].register_forward_pre_hook(hook_of(i)) for i in candidates(net)]
+    hooks = [net.convs[str(i)].register_forward_pre_hook(hook_of(i)) for i in layers]
     yield limits
     for hook in hooks:
         hook.remove()
 
 
 def ranges(net, images) -> dict[int, torch.Tensor]:
-    with watch(net) as limits, torch.no_grad():
+    with watch(net, candidates(net)) as limits, torch.no_grad():
         for image in images:
             net(torch.as_tensor(image)[None, None])
     return limits

@@ -21,3 +21,19 @@ rattle_binary(
         "@rattle//library/std",
     ],
 )
+
+# Two of the benchmarks with the proved kernel, for `tools/prove.sh bench`.
+[
+    rattle_binary(
+        name = "bench_" + name,
+        const_eval = True,
+        srcs = ["bench/%s.rs" % name],
+        o3 = True,
+        root = "bench/%s.rs" % name,
+        deps = [
+            ":netra",
+            "@rattle//library/std",
+        ],
+    )
+    for name in ("network", "page")
+]
