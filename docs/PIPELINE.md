@@ -125,6 +125,8 @@ lines of small print set close together would run into each other.
   70th to the 80th hundredth, times 1.27, is the usual height of a line's box. On 200 made pages, half
   of these were within 4% of the truth, and nine in ten within 15%. Two stretches are enough: on
   images of a few lines with 4 to 7 of them, nine in ten were within 15%, too.
+- An image of a digit or a short word has fewer. Then the height is that of all rows with text, from
+  the first to the last, again times 1.27. On a page that is a large number, which changes nothing.
 - If that is less than 13 px at 100 dpi, the finder's image gets larger, up to 2.5 times, so that it
   is 14 px.
 - If it is more than 20 px, the image gets smaller. The page must not have small text then, so the
