@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Reads test pages with the engine and with the plain Python version, and compares both with the
+true text.
+
+    python train/make_pages.py --name test --split test --images --pages 100
+    python train/read_pages.py --name test --models models
+
+Each read line counts for the true line whose box holds its center. Text of true lines that nobody
+read, and of read lines where there is no true one, counts as errors too.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from netra import pipeline  # noqa: E402
+from netra.fastpage import FastPage  # noqa: E402
+from netra.paths import DATA  # noqa: E402
+from netra.score import distance, error_rates  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+_models = {}
+
+
+def with_engine(program: str, folder: str, image: str) -> list[tuple[float, float, str]]:
+    """The center and the text of each line."""
+    run = subprocess.run([program, folder, image, "200", "0"], capture_output=True, text=True)
+    if run.returncode != 0:
+        raise RuntimeError(f"{image}: {run.stdout}{run.stderr}")
+    lines = []
+    for line in run.stdout.splitlines():
+        _, _, bounds, text = line.split("\t", 3)
+        x0, y0, x1, y1 = json.loads(bounds)
+        lines.append(((x0 + x1) / 2, (y0 + y1) / 2, text))
+    return lines
+
+
+def with_python(folder: str, grey: np.ndarray) -> list[tuple[float, float, str]]:
+    if folder not in _models:
+        _models[folder] = pipeline.Models(f"{folder}/finder.ntr", f"{folder}/reader.ntr")
+    lines = _models[folder].read(grey, 200)
+    return [(line.place.cx, line.place.cy, line.text) for line in lines]
+
+
+def pairs(truth: list[dict], read: list[tuple[float, float, str]]) -> tuple[list, int]:
+    """Pairs of true and read text, and how many read lines are in the reader's order."""
+    parts: list[list[tuple[float, str]]] = [[] for _ in truth]
+    found, extra = [], []
+    for x, y, text in read:
+        best = None
+        for k, line in enumerate(truth):
+            dx, dy = x - line["cx"], y - line["cy"]
+            along = abs(dx * line["ux"] + dy * line["uy"])
+            across = abs(dy * line["ux"] - dx * line["uy"])
+            if along < line["length"] / 2 and across < line["height"] * 0.6:
+                if best is None or across < best[0]:
+                    best = (across, k, dx * line["ux"] + dy * line["uy"])
+        if best is None:
+            extra.append(("", text))
+            continue
+        parts[best[1]].append((best[2], text))
+        found.append(best[1])
+    joined = [(line["text"], " ".join(text for _, text in sorted(part)))
+              for line, part in zip(truth, parts)]
+    breaks = sum(b not in (a, a + 1) for a, b in zip(found, found[1:]))
+    return joined + extra, breaks
+
+
+def one(job):
+    path, folder, program = job
+    cv2.setNumThreads(1)
+    grey = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    truth = json.loads(path.with_suffix(".json").read_text())["lines"]
+    with tempfile.NamedTemporaryFile(suffix=".pgm") as file:
+        cv2.imwrite(file.name, grey)
+        engine = with_engine(program, folder, file.name)
+    python = with_python(folder, grey)
+    return path.stem, pairs(truth, engine), pairs(truth, python), engine, python
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--name", required=True)
+    p.add_argument("--models", default=str(ROOT / "models"))
+    p.add_argument("--pages", type=int, default=1000)
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--worst", type=int, default=0, help="also show this many of the worst lines")
+    p.add_argument("--plain-program", help="a program built before, instead of building one")
+    a = p.parse_args()
+    program = a.plain_program or str(ROOT / "build/bench-page")
+    if not a.plain_program:
+        subprocess.run([ROOT / "tools/rattle-build.sh", program, "bench/page.rs", "-O3"],
+                       cwd=ROOT, check=True, capture_output=True)
+    pipeline.Page = FastPage  # the same bits, sooner
+    pages = sorted((DATA / "page-images" / a.name).glob("*.png"))[: a.pages]
+    totals = {"engine": [], "python": []}
+    breaks = {"engine": 0, "python": 0}
+    lines = same = 0
+    per_page = []
+    with ProcessPoolExecutor(a.workers) as pool:
+        for name, engine, python, e, q in pool.map(one, [(p, a.models, program) for p in pages]):
+            totals["engine"] += engine[0]
+            totals["python"] += python[0]
+            breaks["engine"] += engine[1]
+            breaks["python"] += python[1]
+            lines += max(len(e), len(q))
+            same += sum(x[2] == y[2] for x, y in zip(e, q))
+            per_page.append((error_rates(engine[0])["exact"], name))
+    print(f"{len(pages)} pages, {len(totals['engine'])} lines")
+    print(f"{same} of {lines} lines have the same text from the engine and from Python")
+    for name, each in totals.items():
+        rates = error_rates(each)
+        missed = sum(read == "" for _, read in each)
+        extra = sum(truth == "" for truth, _ in each)
+        print(f"{name}: {rates['exact']:.3f}% character error, {rates['plain']:.3f}% plain, "
+              f"{rates['lines_right']:.1f}% of lines right, {missed} missed, {extra} extra, "
+              f"{breaks[name]} not after the line before")
+    print("worst pages:", " ".join(f"{name}:{rate:.1f}%" for rate, name in sorted(per_page)[-8:]))
+    wrong = sorted(totals["engine"], key=lambda pair: -distance(*pair))
+    for truth, read in wrong[: a.worst]:
+        print(f"  true: {truth}\n  read: {read}")
+
+
+if __name__ == "__main__":
+    main()
