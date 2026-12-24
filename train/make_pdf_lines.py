@@ -11,6 +11,12 @@ pdf-short and pdf-short-test, which only have lines of up to 5 characters, such 
 The text of a PDF can be wrong: its fonts may name the wrong characters. So a reader that was
 trained before reads each clean line first, and lines or fonts that it reads as something else
 altogether are left out.
+
+    python train/make_pdf_lines.py --languages --reader models/reader.ntr
+
+makes DATA/lines/latin-pdf from the documents of fetch_languages.py, for the reader of all languages. The
+reader that checks them may not know their accents, so those don't count. But some old fonts say that a
+"ő" is an "õ", so lines with letters that the document's language doesn't have are left out.
 """
 
 import argparse
@@ -18,6 +24,7 @@ import csv
 import random
 import sys
 import time
+import unicodedata
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -25,9 +32,11 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+from fetch_languages import LIST as LANGUAGE_LIST  # noqa: E402
 from fetch_pdfs import LIST, PDFS  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
-from netra.charset import plain  # noqa: E402
+from netra.charset import plain, to_charset  # noqa: E402
+from netra.languages import LANGUAGES, RISE  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 
 MOST_LINES = 260  # of one document
@@ -36,7 +45,24 @@ MOST_READ = 320  # of its lines are checked
 MOST_WRONG = 0.25  # of a line's characters, or else its text may not be what is printed
 MOST_WRONG_FONT = 0.12
 SHORT = 5  # characters
+LOOSE_MARKS = frozenset("´`¨ˆ˜¸ˇ˘˚˝˛˙¯^")  # some fonts print a letter and its mark one after the other
+UNMARKED = {"ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ø": "o", "Ø": "O", "ı": "i", "ħ": "h", "Ħ": "H", "þ": "p", "Þ": "P", "ð": "d",
+            "ß": "B", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "¿": "?", "¡": "!", "ª": "a"}
+MOST_FOREIGN = 0.004  # of a document's characters, or else its fonts are wrong
 _state = {}
+
+
+def folded(text: str) -> str:
+    """Without accents, for a reader that doesn't know them."""
+    text = "".join(UNMARKED.get(c, c) for c in plain(text))
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+def is_foreign(text: str, language: str) -> bool:
+    """Whether it has a letter with a mark that the language doesn't use."""
+    own = LANGUAGES[language].letters
+    own = to_charset(own + own.upper())
+    return any(c.isalpha() and "\u00c0" <= c <= "\u024f" and c not in own for c in text)
 
 
 def cut(maker, page, line, level):
@@ -73,12 +99,13 @@ def document(job):
     from netra.render import LineMaker
     from netra.score import best_path, distance
 
-    name, reader, seed, clean, is_short = job
+    name, reader, seed, clean, is_short, language = job
     if not _state:
         cv2.setNumThreads(1)
         torch.set_num_threads(1)
         _state.update(maker=LineMaker("train", 0), net=load(reader)[0])
     maker, net = _state["maker"], _state["net"]
+    maker.rise = RISE if language else 0.0
     rng = maker.rng
     rng.seed(f"{name} {seed}")
     path = PDFS / f"{name}.pdf"
@@ -112,10 +139,12 @@ def document(job):
             if len(line.text) < 4 and short > 12 and not is_short:
                 continue
             crop = cut(maker, page, line, -1)
+            if language and any(a.text in LOOSE_MARKS for a in line.letters):
+                continue
             if crop is None or crop.max() < 100:
                 continue
             read = best_path(run(net, crop.astype(np.float32) / 255)[:, 0].T)
-            wrong = distance(plain(read), plain(line.text))
+            wrong = distance(folded(read), folded(line.text)) if language else distance(plain(read), plain(line.text))
             found.append((page, line, read, wrong))
     letters, errors = defaultdict(int), defaultdict(int)
     for _, line, _, wrong in found:
@@ -124,6 +153,11 @@ def document(job):
     # A font with few letters is often one of signs, which its PDF calls letters.
     bad = {f for f in letters if errors[f] > (5 if letters[f] > 40 else 0) and errors[f] > MOST_WRONG_FONT * letters[f]}
     good = [f for f in found if f[1].font not in bad and f[3] <= max(1, MOST_WRONG * len(f[1].text))]
+    if language:
+        foreign = sum(is_foreign(f[1].text, language) for f in good)
+        if foreign > max(3, MOST_FOREIGN * sum(len(f[1].text) for f in good)):
+            return name, [], f"{foreign} lines with letters of other languages"
+        good = [f for f in good if not is_foreign(f[1].text, language)] if foreign > 3 else good
     if is_short:
         # A reader may be wrong about them, so only their fonts count.
         good = [f for f in found if len(f[1].text) <= SHORT and f[1].font not in bad and letters[f[1].font] > 40]
@@ -155,16 +189,19 @@ def main():
     p.add_argument("--clean", action="store_true", help="no damage")
     p.add_argument("--short", action="store_true", help="only lines of a few characters")
     p.add_argument("--documents", type=int, default=None)
+    p.add_argument("--languages", nargs="*", help="documents in these languages, or in all")
     p.add_argument("--show", action="store_true", help="print the lines that read differently")
     a = p.parse_args()
-    out = DATA / "lines" / (a.name or "pdf" + "-short" * a.short + {"train": "", "test": "-test"}[a.split])
+    kind = "pdf" if a.languages is None else "latin-pdf"
+    out = DATA / "lines" / (a.name or kind + "-short" * a.short + {"train": "", "test": "-test"}[a.split])
     out.mkdir(parents=True, exist_ok=True)
-    with open(LIST) as f:
-        names = [r["name"] for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split and a.source in (None, r["source"])]
-    names = [n for n in names if (PDFS / f"{n}.pdf").exists()]
+    with open(LIST if a.languages is None else LANGUAGE_LIST) as f:
+        rows = [r for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split and a.source in (None, r["source"])]
+    languages = {r["name"]: r.get("language") for r in rows if not a.languages or r["language"] in a.languages}
+    names = [n for n in languages if (PDFS / f"{n}.pdf").exists()]
     rng = random.Random(a.round)
     rng.shuffle(names)
-    jobs = [(n, a.reader, a.round, a.clean, a.short) for n in names[: a.documents]]
+    jobs = [(n, a.reader, a.round, a.clean, a.short, languages[n]) for n in names[: a.documents]]
     start, waiting, shard, total = time.time(), [], 0, 0
 
     def flush(count):

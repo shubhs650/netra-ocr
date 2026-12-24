@@ -11,7 +11,7 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
 from PIL import ImageFont
 
-from .charset import CHARSET
+from .charset import CHARSET, VARIANTS
 from .paths import DATA, SOURCES
 
 # How often each kind of font is used, and how often each style of a family.
@@ -37,7 +37,7 @@ class Font:
     category: str
     split: str
     style: str
-    chars: frozenset  # those of CHARSET that it can draw
+    chars: frozenset  # those of CHARSET and VARIANTS that it can draw
     top: float  # of a "d" above the baseline, for a size of 1
     bottom: float  # of a "p" below the baseline
 
@@ -54,7 +54,7 @@ def _facts(file):
     font = TTFont(DATA / "fonts" / file, lazy=True)
     glyphs, cmap, em = font.getGlyphSet(), font.getBestCmap(), font["head"].unitsPerEm
     chars, bounds = [], {}
-    for c in CHARSET:
+    for c in CHARSET + VARIANTS:
         if ord(c) not in cmap:
             continue
         pen = BoundsPen(glyphs)

@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The characters that the reader knows. Class 0 is CTC's blank, and class i is CHARSET[i - 1]."""
+"""The characters that the readers know. Class 0 is CTC's blank, and class i is CHARSET[i - 1].
+
+The reader of English knows those of ENGLISH, which come first, and the reader of all other
+languages in Latin letters knows all of them."""
 
 import re
+import unicodedata
 
-CHARSET = (
+ENGLISH = (
     "".join(chr(c) for c in range(32, 127))
     + "‘’“”„–—…•·′″†‡§¶©®™«»£€¥¢"
     + "°±×÷≤≥≠≈∞√µ∆∑∫∂→←↑↓‰½¼¾⅛⅜⅝⅞"
@@ -12,8 +16,18 @@ CHARSET = (
     + "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝßàáâãäåæçèéêëìíîïñòóôõöøùúûüýÿŒœŠšŽžČčĆćŁł"
     + "■□✓♂♀"
 )
+# Beyond these, Polish, Czech and Slovak, Hungarian, Romanian, Turkish, Croatian, the Baltic languages,
+# Icelandic, Maltese and Spanish need a few more. Letters that nobody can tell apart in print are one
+# character here, and the language decides: Ş is Ș in Romanian, Ţ is Ț, Đ is Ð in Icelandic, and ° is º
+# after a number in Spanish, Portuguese and Italian.
+CHARSET = ENGLISH + (
+    "¿¡ªĄąĘęŃńŚśŹźŻżĚěŘřŮůĎďŤťŇňĹĺĽľŔŕŐőŰűĂăŞşŢţĞğİıĐđ"
+    + "ĀāĒēĢģĪīĶķĻļŅņŪūĖėĮįŲųÞþðĊċĠġĦħ"
+)
+# What a letter that ENGLISH lacks looks like among those that it has.
+BASES = {"¿": "?", "¡": "!", "ª": "a", "Đ": "D", "đ": "d", "ı": "i", "Þ": "P", "þ": "p", "ð": "d", "Ħ": "H", "ħ": "h"}
+BASES |= {c: unicodedata.normalize("NFD", c)[0] for c in CHARSET[len(ENGLISH) :] if c not in BASES}
 CLASS = {c: i + 1 for i, c in enumerate(CHARSET)}
-CLASSES = len(CHARSET) + 1
 
 # Characters that look the same as one of the set, or that print as two of it.
 SAME = {
@@ -22,8 +36,12 @@ SAME = {
     "\u201a": ",", "\u2032": "′", "\u2033": "″", "\u00b4": "’", "\u02bc": "’",
     "\u03bc": "µ", "\u2126": "Ω", "Δ": "∆", "Σ": "∑", "º": "°", "\u02da": "°", "⌀": "Ø", "∅": "Ø",
     "ﬁ": "fi", "ﬂ": "fl", "ﬀ": "ff", "ﬃ": "ffi", "ﬄ": "ffl", "Ĳ": "IJ", "ĳ": "ij",
+    "Ș": "Ş", "ș": "ş", "Ț": "Ţ", "ț": "ţ", "Ð": "Đ", "Ŀ": "L·", "ŀ": "l·",
     "\u2219": "·", "\u22c5": "·", "●": "•", "▪": "■", "\u2044": "/", "‹": "<", "›": ">",
 }
+
+# Of these, print shows which one it is, or the language does. Made lines are drawn from them.
+VARIANTS = "ȘșȚțÐº"
 
 # What scoring treats as equal, for every engine: marks that ground truths write in many ways.
 _PLAIN = str.maketrans(
@@ -37,9 +55,10 @@ _PLAIN = str.maketrans(
 )
 
 
-def to_charset(text: str) -> str:
-    """The text in the characters of the set. What the set can't write is left as it is."""
-    return "".join(SAME.get(c, c) for c in text)
+def to_charset(text: str, keep: str = "") -> str:
+    """The text in the characters of the set, but for those to `keep`. What the set can't write is left
+    as it is."""
+    return "".join(c if c in keep else SAME.get(c, c) for c in text)
 
 
 def short_leaders(text: str) -> str:

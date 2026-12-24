@@ -5,6 +5,10 @@
 
 A run that was stopped goes on from its last checkpoint with the same command. It uses a GPU if
 there is one.
+
+With --languages, it is the reader of all languages in Latin letters. It learns from the lines of
+`make_lines.py --languages` and `make_pdf_lines.py --languages`, and still from English ones. It can start
+from a reader of English, and then each new letter starts as the plain one that it looks like.
 """
 
 import sys
@@ -17,8 +21,9 @@ from torch.nn import functional as F
 sys.path.insert(0, str(Path(__file__).parent))
 from make_lines import read  # noqa: E402
 from netra import models  # noqa: E402
-from netra.charset import CHARSET, CLASSES  # noqa: E402
-from netra.data import Lines  # noqa: E402
+from netra.charset import BASES, CHARSET, CLASS, ENGLISH  # noqa: E402
+from netra.data import Lines, lower  # noqa: E402
+from netra.languages import RISE  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 from netra.score import best_path, error_rates  # noqa: E402
 from netra.training import Training, ahead  # noqa: E402
@@ -34,16 +39,44 @@ def steps_of(scores: torch.Tensor, classes: int) -> torch.Tensor:
     return scores.reshape(n, k, classes, w).permute(0, 3, 1, 2).reshape(n, w * k, classes)
 
 
-def prepare(net):
+def prepare(net, classes: int):
     with torch.no_grad():  # most columns are blank, so start from there
-        net.convs[str(len(net.graph.nodes) - 1)].bias[::CLASSES] = BLANK_BIAS
+        net.convs[str(len(net.graph.nodes) - 1)].bias[::classes] = BLANK_BIAS
+
+
+def with_more_letters(weights: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """A reader of English as one of all languages. A new letter gets the scores of the plain one, less a
+    bit."""
+    last = max((k for k in weights if k.startswith("convs.")), key=lambda k: int(k.split(".")[1])).split(".")[1]
+    like = torch.tensor([CLASS[BASES[c]] for c in CHARSET[len(ENGLISH) :]])
+    out = dict(weights)
+    for kind, less in ("weight", 0.0), ("bias", 2.0):
+        old = weights[f"convs.{last}.{kind}"]
+        out[f"convs.{last}.{kind}"] = torch.cat([old, old[like] - less])
+    return out
 
 
 class ReaderTraining(Training):
-    texts = {"model": "reader", "charset": CHARSET}
+    def __init__(self, a):
+        self.charset = ENGLISH if a.languages is None else CHARSET
+        self.classes = len(self.charset) + 1
+        self.texts = {"model": "reader", "charset": self.charset}
+        if a.languages is not None:
+            self.texts["rise"] = str(RISE)
+        super().__init__(a, models.READERS[a.arch](self.classes), lambda net: prepare(net, self.classes))
+
+    def started(self, weights):
+        few = len(ENGLISH) + 1
+        is_english = any(v.ndim == 4 and v.shape[0] == few for k, v in weights.items() if k.startswith("convs."))
+        return with_more_letters(weights) if is_english and self.classes > few else weights
 
     def batches(self):
         lines, a = DATA / "lines", self.a
+        if a.languages is not None:
+            counts = {lines / a.data: SHARDS - a.real - a.modern - a.languages, lines / "latin-pdf": a.languages,
+                      lines / "real": a.real, lines / "pdf": a.modern, lines / "short": a.short, lines / "latin-pdf-short": a.short}
+            lowered = {lines / name: RISE for name in ("real", "pdf", "short")}
+            return ahead(iter(Lines(counts, self.step + a.seed, self.a.columns, lowered)))
         counts = {lines / a.data: SHARDS - a.real - a.modern, lines / "real": a.real, lines / "pdf": a.modern,
                   lines / "short": (a.short + 1) // 2, lines / "pdf-short": a.short // 2}
         return ahead(iter(Lines(counts, self.step + a.seed, self.a.columns)))
@@ -61,7 +94,7 @@ class ReaderTraining(Training):
         x = self.vary(images.to(self.device, non_blocking=True).float().div_(255))
         with self.precision():
             scores = self.net(x.contiguous(memory_format=torch.channels_last))
-        logs = steps_of(scores.float(), CLASSES).log_softmax(-1).transpose(0, 1)
+        logs = steps_of(scores.float(), self.classes).log_softmax(-1).transpose(0, 1)
         columns = torch.full((len(images),), logs.shape[0], dtype=torch.long)
         loss = F.ctc_loss(logs, labels.to(self.device), columns, lengths, reduction="sum", zero_infinity=True)
         return loss / lengths.sum(), len(images)
@@ -70,13 +103,15 @@ class ReaderTraining(Training):
         result = {}
         for name in self.a.check:
             lines = read(DATA / "lines" / name / "00000.npz")[: self.a.check_lines]
-            rates = error_rates(read_lines(self.net, lines, self.device))
+            if self.a.languages is not None and not name.startswith("latin"):
+                lines = lower(lines, RISE)
+            rates = error_rates(read_lines(self.net, lines, self.device, self.classes))
             result[name] = {k: round(v, 3) for k, v in rates.items()}
         return result
 
 
 @torch.no_grad()
-def read_lines(net, lines, device="cpu"):
+def read_lines(net, lines, device="cpu", classes=len(ENGLISH) + 1):
     """Pairs of the true text and what the model reads, a few lines of like width at a time."""
     order = sorted(range(len(lines)), key=lambda i: lines[i][0].shape[1])
     pairs = [None] * len(lines)
@@ -86,7 +121,7 @@ def read_lines(net, lines, device="cpu"):
         x = np.zeros((len(some), 1, 32, width), np.float32)
         for row, j in zip(x, some):
             row[0, :, : lines[j][0].shape[1]] = lines[j][0] / np.float32(255)
-        scores = steps_of(net(torch.from_numpy(x).to(device)).float(), CLASSES).cpu().numpy()
+        scores = steps_of(net(torch.from_numpy(x).to(device)).float(), classes).cpu().numpy()
         for row, j in zip(scores, some):
             steps = scores.shape[1] * lines[j][0].shape[1] // width
             pairs[j] = (lines[j][1], best_path(row[:steps]))
@@ -99,11 +134,12 @@ def main():
     p.add_argument("--real", type=int, default=0, help="of the 8 shards in use at once, how many are from old books")
     p.add_argument("--modern", type=int, default=0, help="and how many are from modern PDFs")
     p.add_argument("--short", type=int, default=0, help="and how many more have only a number or a word on each line")
+    p.add_argument("--languages", type=int, help="the reader of all languages; how many of the shards are from their PDFs")
     p.add_argument("--check", nargs="*", default=["val-clean", "val-mixed"])
     p.add_argument("--check-lines", type=int, default=2000)
     p.set_defaults(data="train", steps=20000, rate=3e-3, every=2000)
     a = p.parse_args()
-    ReaderTraining(a, models.READERS[a.arch](CLASSES), prepare).run()
+    ReaderTraining(a).run()
 
 
 if __name__ == "__main__":

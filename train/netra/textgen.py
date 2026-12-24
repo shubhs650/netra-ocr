@@ -4,7 +4,7 @@
 import random
 import re
 
-from .charset import CLASS, to_charset
+from .charset import ENGLISH, to_charset
 from .paths import DATA
 
 UNITS = (
@@ -46,8 +46,8 @@ FRACTIONS = "½ ¼ ¾ ⅛ ⅜ ⅝ ⅞".split()
 SIGNS = "°±×÷≤≥≠≈∞√µ∆∑∫∂→←↑↓‰§¶†‡©®™•·′″«»„…–—£€¥¢½¼¾⅛⅜⅝⅞²³¹⁰⁴⁵⁶⁷⁸⁹⁺⁻ⁿ₀₁₂₃₄₅₆₇₈₉■□✓♂♀"
 RAISED = str.maketrans("0123456789+-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ")
 LOWERED = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
-GREEK = [c for c in CLASS if "α" <= c <= "ω" or "Γ" <= c <= "Ω"]
-ACCENTED = [c for c in CLASS if "À" <= c <= "ž"]
+GREEK = [c for c in ENGLISH if "α" <= c <= "ω" or "Γ" <= c <= "Ω"]
+ACCENTED = [c for c in ENGLISH if "À" <= c <= "ž"]
 ACCENTS = {"a": "àâäáãåæ", "e": "éèêëéé", "i": "îïíì", "o": "ôöóòõøœ", "u": "ûüùú", "c": "ç", "n": "ñ", "s": "šß",
            "y": "ýÿ", "z": "ž", "A": "ÀÂÄÁÅÆ", "E": "ÉÈÊË", "O": "ÔÖÓØŒ", "U": "ÜÛÚ", "C": "ÇČ"}
 ASCII = [chr(c) for c in range(33, 127)]
@@ -59,6 +59,10 @@ SOURCES = {"general": 17, "nature": 15, "articles": 20, "technical": 15, "scienc
 class Text:
     """Lines of text for one split. Each has the characters of the set only."""
 
+    known = frozenset(ENGLISH)
+    keep = ""  # variants of characters that stay as they are
+    accented = ACCENTED
+
     def __init__(self, split: str, rng: random.Random, sources: dict[str, int] = SOURCES):
         self.rng = rng
         self.sources = sources
@@ -66,6 +70,17 @@ class Text:
         for kind in sources:
             lines = (DATA / "text" / f"{split}-{kind}.txt").read_text().splitlines()
             self.paragraphs[kind] = lines
+
+    def to_charset(self, text: str) -> str:
+        return to_charset(text, self.keep)
+
+    def letters_of(self, text: str) -> str:
+        """The letters that have to come from the line's own font. In English, single ones may be taken
+        from another, as word processors do."""
+        return ""
+
+    def upper(self, text: str) -> str:
+        return text.upper()
 
     def paragraph(self) -> str:
         """A paragraph, in one of its printed forms."""
@@ -84,7 +99,7 @@ class Text:
             p = p.replace("—", " – ")
         elif r.random() < 0.1:
             p = p.replace("—", "-")
-        return " ".join("".join(c for c in p if c in CLASS).split())
+        return " ".join("".join(c for c in p if c in self.known).split())
 
     def prose(self, length: int) -> str:
         """Words from the middle of a paragraph, about `length` characters."""
@@ -255,7 +270,7 @@ class Text:
         """Characters in no order, so that each is seen often enough."""
         r = self.rng
         x = r.random()
-        pool = ASCII if x < 0.55 else SIGNS if x < 0.8 else GREEK if x < 0.88 else ACCENTED
+        pool = ASCII if x < 0.55 else SIGNS if x < 0.8 else GREEK if x < 0.88 else self.accented
         words = []
         for _ in range(r.randint(1, 4)):
             words.append("".join(r.choice(pool) for _ in range(r.randint(1, 7))))
@@ -283,7 +298,7 @@ class Text:
             glue = r.choice([" ", " ", ", ", "; ", " / ", " | ", " (", " - "])
             more = r.choice([lambda: self.prose(r.randint(5, 25)), r.choices(makers, weights)[0]])()
             out += glue + more + (")" if glue == " (" else "")
-        return to_charset(out)
+        return self.to_charset(out)
 
     def short(self) -> str:
         """What stands alone: a page number, a cell of a table, the number of a heading or an item.
@@ -308,7 +323,7 @@ class Text:
             lambda: self.prose(r.randint(1, 5)): 5,
         }
         for _ in range(20):
-            text = " ".join("".join(c for c in to_charset(r.choices([*makers], [*makers.values()])[0]()) if c in CLASS).split())
+            text = " ".join("".join(c for c in self.to_charset(r.choices([*makers], [*makers.values()])[0]()) if c in self.known).split())
             if text:
                 return text[:9].strip()
         return "0"
@@ -320,10 +335,10 @@ class Text:
             x = r.random()
             text = self.prose(length) if x < 0.62 else self.technical(length)
             if x < 0.03:
-                text = text.upper()
+                text = self.upper(text)
             elif x < 0.05:
                 text = text.title()
-            text = " ".join("".join(c for c in to_charset(text) if c in CLASS).split())
+            text = " ".join("".join(c for c in self.to_charset(text) if c in self.known).split())
             if text and (len(text) <= length * 1.6 or length < 12):
                 return text[: max(length * 2, 16)].strip()
         return "0"
