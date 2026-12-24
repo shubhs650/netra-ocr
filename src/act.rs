@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Activations, applied as a kernel stores its results.
+
+use crate::tensor::V;
+use std::simd::num::SimdFloat;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Act {
+    None,
+    Relu,
+    Relu6,
+    HardSwish,
+    HardSigmoid,
+}
+
+impl Act {
+    pub fn from_code(code: u32) -> Option<Act> {
+        match code {
+            0 => Some(Act::None),
+            1 => Some(Act::Relu),
+            2 => Some(Act::Relu6),
+            3 => Some(Act::HardSwish),
+            4 => Some(Act::HardSigmoid),
+            _ => None,
+        }
+    }
+
+    #[inline(always)]
+    pub fn apply(self, x: V) -> V {
+        match self {
+            Act::None => x,
+            Act::Relu => x.simd_max(V::splat(0.0)),
+            Act::Relu6 => x.simd_max(V::splat(0.0)).simd_min(V::splat(6.0)),
+            Act::HardSwish => x * gate(x),
+            Act::HardSigmoid => gate(x),
+        }
+    }
+
+    /// The same for one number, for the reference.
+    pub fn apply_one(self, x: f32) -> f32 {
+        let gate = ((x + 3.0) / 6.0).max(0.0).min(1.0);
+        match self {
+            Act::None => x,
+            Act::Relu => x.max(0.0),
+            Act::Relu6 => x.max(0.0).min(6.0),
+            Act::HardSwish => x * gate,
+            Act::HardSigmoid => gate,
+        }
+    }
+}
+
+#[inline(always)]
+fn gate(x: V) -> V {
+    let sixth = V::splat(1.0 / 6.0);
+    ((x + V::splat(3.0)) * sixth).simd_max(V::splat(0.0)).simd_min(V::splat(1.0))
+}

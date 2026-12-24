@@ -1,0 +1,18 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/rattle-toolchain
+          key: rattle-90d6f508b55c
+      - run: rustc --version && grep -m1 'model name' /proc/cpuinfo
+      - run: tools/test.sh
