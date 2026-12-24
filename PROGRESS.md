@@ -7,7 +7,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | --- | --- |
 | M0. Foundation | Done |
 | M1. Compute core | Done |
-| M2. Data and models | Data done; first weights in `models/`, training goes on |
+| M2. Data and models | Done but for one gate: clean lines have 1.29% errors, not under 1%. [docs/MODELS.md](docs/MODELS.md) has the results |
 | M3. Reading a page | Done with the first weights |
 | M4. PDF to text at full speed | Done |
 | M5. Public benchmark | Done with the first weights: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
@@ -32,10 +32,12 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M1 | Every layer within 1e-4 of PyTorch | Yes: 30 fixtures, worst error 5.7e-7 |
 | M1 | Both compilers agree | Yes: identical bits on all fixtures |
 | M1 | Packed 1x1 kernel at 35 G multiply-adds/s per core | 41 to 47, depending on the layer's size |
+| M2 | Under 1% character errors on unseen fonts, clean at 200 dpi | Not yet: 1.29% on 2,000 lines, where Tesseract has 4.37%. Half of the 83 font families have less than 0.55%, and four odd ones hold 47% of the errors. The larger second reader isn't in this number |
+| M2 | Fewer errors than Tesseract on the damaged set | Yes: 3.98% and 9.41% on 2,000 lines, and 3.04% and 7.78% on 40 pages |
 | M3 | Bit-stable output | Yes: 927 results are the same bits from Python and both compilers, and 400 odd pages give the same text from both compilers and in repeated runs |
 | M3 | Text error within 0.1 points of the PyTorch pipeline | Yes: 1.48% and 1.49% on 60 made pages, many of them badly damaged, with the same text in 3,945 of 3,971 lines (`train/read_pages.py`, 8-bit weights of commit fce212a) |
-| M3 | Errors on real scans (no gate) | 0.37% of characters on 95 pages of old books that no training uses, median page 0.16%. At most 0.8% of the text is missed, and most of that is text that isn't on the page (`train/read_scans.py --page 1`) |
-| M3 | Errors on real modern pages (no gate) | 0.77% of characters on 125 pages of journals, the Federal Register and government reports, with 0.53% missed (`train/read_pdfs.py --first 2`). Some of these errors are in the PDFs' own text, where they use fonts of signs. Most of what is missed are single dashes in cells of tables |
+| M3 | Errors on real scans (no gate) | 0.23% of characters on 95 pages of old books that no training uses, median page 0.05%. At most 1.4% of the text is missed, and most of that is text that isn't on the page (`train/read_scans.py --page 1`) |
+| M3 | Errors on real modern pages (no gate) | 0.61% of characters on 125 pages of journals, the Federal Register and government reports, with 0.55% missed (`train/read_pdfs.py --first 2`). Some of these errors are in the PDFs' own text, where they use fonts of signs. Most of what is missed are single dashes in cells of tables |
 | M3 | Light text on dark boxes (no gate) | 5.6% of 394 characters wrong on the 11 pages that have some among 251 of the test documents, where it was 27%, and 1.2% of 12,477 on the pages used for tuning, where it was 8.7% (`train/read_light.py`) |
 | M3 | Running heads, footers and page numbers are told from the body (no gate) | 89% of them are found on 218 pages of 109 modern PDFs that the rule wasn't made with, and 94% on 93 pages of old books, whose other pages it was made with. It takes 0.14% of the body's characters for one (`train/fit_heads.py --test`), and part of that is mistakes in the test itself |
 | M3 | Words that a line's end splits are joined rightly, with a hyphen or without (no gate) | 98.1% of 2,387 on pages of the test documents, and 98.5% of 11,107 on those that the rule was made with. Dropping every hyphen would be right in 92% (`train/test_hyphens.py`) |
@@ -55,8 +57,9 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 
 ## Next
 
-- **M2:** `train/netra/graph.py` describes a model once and gives both its PyTorch module and its
-  weights file. `train/netra/models.py` has draft models of the planned size to start from.
+- **M2:** measure `train/evaluate.py lines` again once the larger second reader is in `models/`.
+  More steps don't help the first reader, so better results need other data or a larger design.
+  `train/run_all.sh full` is the whole training in one command that can be stopped and repeated.
 - **M3:** with new weights, run `train/read_pages.py --name test` to compare the engine with
   PyTorch and `train/read_scans.py` and `train/read_pdfs.py` for real pages, and check `SURE`, `LEAST_CERTAIN`, `DOUBTFUL` and the language model's weight again.
   `bench/run.sh page MODELS IMAGE.pgm` shows a page's text or the time of each step.
@@ -76,7 +79,6 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 
 ## Known problems
 
-- The reader drops the last letter or two before a row of dots that leads to a page number.
 - In a table whose cells have several lines, each line is read across the whole row.
 - A page with text in two directions is read in one of them. If they are about equal, a tiny change
   decides which, as on pages 14 and 15 of the paper in `docs/PERF_LOG.md`.

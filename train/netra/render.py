@@ -278,7 +278,7 @@ class LineMaker:
         r = self.rng
         while True:
             text = self.text.line(self.length())
-            style = random_style(self.fonts, r, self.size(), self.categories)
+            style = self.style = random_style(self.fonts, r, self.size(), self.categories)
             capitals = None
             if r.random() < 0.06:
                 text, capitals = self.capitals(text)

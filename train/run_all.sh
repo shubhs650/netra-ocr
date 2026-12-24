@@ -68,6 +68,6 @@ python train/train_reader.py --run "$size-reader" --arch "${ARCH:-tall}" --real 
 # The engine runs most layers with 8-bit weights. The runs' own folders keep the floats.
 python train/quantize.py --finder "$data/runs/$size-finder/finder.ntr" \
   --reader "$data/runs/$size-reader/reader.ntr" --out models --workers "$cores"
-python train/evaluate.py lines --reader models/reader.ntr
+python train/evaluate.py lines --finder models/finder.ntr --reader models/reader.ntr
 python train/evaluate.py pages --finder models/finder.ntr --reader models/reader.ntr
 echo "Done. The new models are in models/."
