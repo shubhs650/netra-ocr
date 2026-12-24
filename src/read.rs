@@ -3,15 +3,16 @@
 //! Reads a page: from grey pixels to text in reading order. docs/PIPELINE.md explains the steps.
 
 use crate::choose::Chooser;
-use crate::clean::{Image, Ink, halve};
+use crate::clean::{halve, Image, Ink};
 use crate::ctc::{Char, Decoder, Span};
-use crate::cut::{Cutter, LINE_HEIGHT, Place, finder_scale};
+use crate::cut::{finder_scale, Cutter, Frame, Place, LINE_HEIGHT};
+use crate::heads::find_kinds;
 use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
 use crate::net::{Net, Workspace};
-use crate::order::{Box, Extent, order, split_lines};
-use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
-use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
+use crate::order::{order, split_lines, Box, Extent};
+use crate::page::{join, Bounds, GreyPage, Line, PageText, Word};
+use crate::skew::{find_turn, Skew, Turn, SLOPE_UNITS};
 use crate::tensor::Plane;
 use crate::weights::{Error, File};
 use std::ops::Range;
@@ -54,7 +55,11 @@ pub struct Models {
 }
 
 fn check(holds: bool, message: &'static str) -> Result<(), Error> {
-    if holds { Ok(()) } else { Err(Error(message)) }
+    if holds {
+        Ok(())
+    } else {
+        Err(Error(message))
+    }
 }
 
 /// A reader whose steps have a score for the blank and for each of the characters.
@@ -349,16 +354,16 @@ fn read_whole(
     watch.lap(&mut work.nanos, 1);
 
     let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
-    let side = page.width.max(page.height) as f64;
-    let mut attempt = try_turn(models, &share, turn, (dpi, side), work, call, &mut watch);
+    let size = [page.width as f64, page.height as f64];
+    let mut attempt = try_turn(models, &share, turn, (dpi, size), work, call, &mut watch);
     if let Some(other) = other.filter(|_| !attempt.is_sure) {
-        let second = try_turn(models, &share, other, (dpi, side), work, call, &mut watch);
+        let second = try_turn(models, &share, other, (dpi, size), work, call, &mut watch);
         if second.certainty > attempt.certainty {
             attempt = second;
         }
     }
 
-    let Attempt { fits, places, sequence, probed, is_flipped, .. } = attempt;
+    let Attempt { fits, places, sequence, probed, is_flipped, ends, .. } = attempt;
     let others = sequence[probed.len()..].iter().map(|&i| places[i]).collect();
     let others = read_lines(models, &share, others, work, call, &mut watch);
     let mut readings: Vec<Reading> = Vec::new();
@@ -383,11 +388,23 @@ fn read_whole(
             part_of_box(&fits[kept[piece.line]], is_flipped, span)
         });
     }
+    let texts: Vec<String> = pieces
+        .iter()
+        .map(|piece| {
+            let reading = &readings[kept[piece.line]];
+            let words = &reading.words[piece.from..piece.to];
+            words.iter().map(|word| text_of(reading, word)).collect::<Vec<String>>().join(" ")
+        })
+        .collect();
+    let shown: Vec<&str> = texts.iter().map(|text| text.as_str()).collect();
+    let kinds = find_kinds(&parts, &shown, ends[0], ends[1]);
     let limits = [text.width as i32, text.height as i32];
     for (number, block) in order(&parts).iter().enumerate() {
         for &k in block.iter().flatten() {
             let (i, words) = (kept[pieces[k].line], pieces[k].from..pieces[k].to);
-            text.lines.push(line(&readings[i], words, &places[i], number, times, limits));
+            let mut line = line(&readings[i], words, &places[i], number, times, limits);
+            line.kind = kinds[k];
+            text.lines.push(line);
         }
     }
     watch.lap(&mut work.nanos, 8);
@@ -403,6 +420,8 @@ struct Attempt {
     is_flipped: bool,
     certainty: f32,
     is_sure: bool,
+    /// The top and the bottom of the upright page, in the units of `fits`.
+    ends: [f64; 2],
 }
 
 /// Finds the page's lines after a turn, and reads a few of them, also upside down if need be.
@@ -410,14 +429,14 @@ fn try_turn(
     models: &Models,
     share: &Share,
     turn: Turn,
-    (dpi, side): (f64, f64),
+    (dpi, size): (f64, [f64; 2]),
     work: &mut PageWork,
     call: &impl Fn(&Share),
     watch: &mut Watch,
 ) -> Attempt {
     // A tenth of a degree isn't worth sampling the whole page at an angle.
     let slope = if turn.slope.abs() < 2 { 0.0 } else { turn.slope as f64 / SLOPE_UNITS };
-    let scale = finder_scale(dpi, side, &turn);
+    let scale = finder_scale(dpi, size[0].max(size[1]), &turn);
     let sheet = share.0.sheet.read().unwrap_or_else(PoisonError::into_inner);
     let plane = &mut work.plane;
     let frame = work.cutter.finder_input(&sheet.ink, scale, turn.turns, slope, false, plane);
@@ -468,7 +487,8 @@ fn try_turn(
     let is_sure = mean >= SURE;
     // The other turn may have read fewer lines.
     let (certainty, _) = sum_up(&probed[..PROBES.min(probed.len())]);
-    Attempt { fits, places, sequence, probed, is_flipped, certainty, is_sure }
+    let ends = page_ends(&frame, size, is_flipped);
+    Attempt { fits, places, sequence, probed, is_flipped, certainty, is_sure, ends }
 }
 
 fn read_line(
@@ -550,6 +570,24 @@ fn part_of_box(fit: &Fit, is_flipped: bool, (x0, x1): Extent) -> Box {
     }
 }
 
+/// Where the page starts and ends from top to bottom, after it is turned upright.
+fn page_ends(frame: &Frame, [w, h]: [f64; 2], is_flipped: bool) -> [f64; 2] {
+    let size = frame.ux * frame.ux + frame.uy * frame.uy;
+    let down = |x: f64, y: f64| ((y - frame.oy) * frame.ux - (x - frame.ox) * frame.uy) / size;
+    let corners = [down(0.0, 0.0), down(w, 0.0), down(0.0, h), down(w, h)];
+    let low = corners.iter().fold(f64::INFINITY, |a, &b| a.min(b));
+    let high = corners.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
+    if is_flipped {
+        [-high, -low]
+    } else {
+        [low, high]
+    }
+}
+
+fn text_of(reading: &Reading, word: &Span) -> String {
+    reading.chars[word.from..word.to].iter().map(|char| char.char).collect()
+}
+
 /// Where the words start and end in the line's box.
 fn extents(words: &[Span], line: &Box, place: &Place) -> Vec<Extent> {
     let step = place.height * crate::cut::LINE_ROOM / LINE_HEIGHT as f64;
@@ -572,7 +610,7 @@ fn line(
     let mut line = Line { block, ..Line::default() };
     let mut sum = 0.0;
     for span in &reading.words[words] {
-        let text: String = reading.chars[span.from..span.to].iter().map(|char| char.char).collect();
+        let text = text_of(reading, span);
         let bounds = bounds(place, span, times, limits);
         if line.words.is_empty() {
             line.bounds = bounds;

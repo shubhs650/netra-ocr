@@ -579,3 +579,43 @@ Tried, and not kept:
 What is left with VNNI: each call of the kernel for 6 rows costs about 10 ns of 75 before and after
 its loop. One call for a whole tile would save most of that, by estimate 5% of a line with VNNI and
 1.5% with AVX2.
+
+## 2026-12-24: from PDF to text, a cheaper page source (machine B)
+
+Before is commit 800684b, and after is the commit that added this section. The time of the whole
+`./ocr FILE.pdf --ocr-all`, in seconds, with starting it, best of 7 runs in turns. "One CPU" is
+`taskset -c 1 ./ocr ... --cores 1`, which keeps all processes on one CPU. `ocr` ran
+`build/netra-proved-wide`, the engine for AVX-512 VNNI.
+
+| File | One CPU | `--cores 4` |
+| --- | --- | --- |
+| Digital paper, 15 pages | 1.068 → 0.920 | 0.489 → 0.329 |
+| The same without `--ocr-all`, so from its text layer | 0.352 → 0.210 | 0.346 → 0.112 |
+| Page 2 of it | 0.212 → 0.114 | 0.175 → 0.072 |
+| Scan in color, JPEG, 300 dpi, 15 pages | 1.923 → 1.461 | 1.310 → 0.457 |
+| Scan in grey, JPEG, 200 dpi, 15 pages | 1.320 → 0.843 | 0.716 → 0.259 |
+| Fax, CCITT, 300 dpi, 15 pages | 1.012 → 0.873 | 0.408 → 0.281 |
+| Book from archive.org, JPEG 2000 in color, 20 pages | 2.079 → 1.920 | 1.613 → 0.599 |
+| Book from archive.org, JPEG 2000 in grey, 20 pages | 2.124 → 1.710 | 1.745 → 0.583 |
+
+The paper is "Attention Is All You Need". The first three scans are its pages, drawn and packed into
+PDFs like those of an office scanner. The books are pages 41 to 60 of `serpentstooth00crok.pdf` and
+`brandtaleofflath00brodrich_bw.pdf`.
+
+What changed:
+
+- PDFium draws into a grey image without `FPDF_GRAYSCALE`. With that flag it turns each color of an
+  image to grey one by one. A 200 dpi grey scan took 30 ms a page to draw, and now takes 9. A color
+  one at 300 dpi took 66 and takes 47. The pixels are the same, or differ by 1 or 2 of 255 in under
+  0.4% of them.
+- With `--cores 4`, only one process drew. That is enough for digital pages, but a scan takes longer
+  to draw than to read. Now there are as many as the engine can use, up to `--cores`. The first one
+  starts alone, and another is added whenever the engine has read all that was sent. Starting 2 or 4
+  at once was not faster beyond the noise.
+- Starting takes about 0.1 s less. The check for `pypdfium2`, which imported it once more, is gone.
+  `pdfium.py` declares the 24 functions that we need in 3 ms, where importing the package takes 35.
+  `multiprocessing` and `argparse` took 15. The engine is chosen while the PDF already opens.
+- The process that counted the pages now also draws them.
+
+What drawing still takes, per page: 4 ms for plain digital text, 9 for the grey scan, 13 for the fax,
+47 for the color scan, and 60 to 70 for the books, of which decoding JPEG 2000 is more than half.

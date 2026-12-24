@@ -7,12 +7,13 @@ use netra::choose::Chooser;
 use netra::clean::Ink;
 use netra::crc::Crc;
 use netra::ctc::{Char, Decoder};
-use netra::cut::{Cutter, Frame, Place, finder_scale};
+use netra::cut::{finder_scale, Cutter, Frame, Place};
+use netra::heads::find_kinds;
 use netra::language::Language;
 use netra::lines::Lines;
-use netra::order::{Block, Box, Extent, order, split_lines};
-use netra::page::GreyPage;
-use netra::skew::{SLOPE_UNITS, Skew, find_turn};
+use netra::order::{order, split_lines, Block, Box, Extent};
+use netra::page::{GreyPage, Kind};
+use netra::skew::{find_turn, Skew, SLOPE_UNITS};
 use netra::tensor::{Plane, Tensor};
 use std::fmt::Write;
 
@@ -34,6 +35,7 @@ fn main() {
     pages(&mut out);
     maps(&mut out);
     layouts(&mut out);
+    head_rows(&mut out);
     scores(&mut out, &language);
 
     let (mut failures, mut count) = (0, 0);
@@ -104,7 +106,11 @@ impl Made {
         if x > w - 30 && y < h / 2 {
             grey = 20;
         }
-        if self.flip { 255 - grey as u8 } else { grey as u8 }
+        if self.flip {
+            255 - grey as u8
+        } else {
+            grey as u8
+        }
     }
 }
 
@@ -389,7 +395,14 @@ fn scores(out: &mut String, language: &Language) {
 }
 
 /// Each step has a favorite, which often stays for the next step or is the blank.
-fn made_scores(steps: i64, per_column: i64, classes: i64, noise: i64, n: i64, extra: f32) -> Tensor {
+fn made_scores(
+    steps: i64,
+    per_column: i64,
+    classes: i64,
+    noise: i64,
+    n: i64,
+    extra: f32,
+) -> Tensor {
     let mut scores = Tensor::default();
     scores.reshape(1, steps as usize, (classes * per_column) as usize, 0);
     for t in 0..steps * per_column {
@@ -416,5 +429,66 @@ fn show_chars(out: &mut String, decoder: &mut Decoder, crop: &Plane) {
         let text: String = decoder.chars[word.from..word.to].iter().map(|c| c.char).collect();
         let thousandths = (word.confidence * 1000.0).round();
         let _ = writeln!(out, "word {} {} {} {}", text, word.x0, word.x1, thousandths);
+    }
+}
+
+const HEADS: [&str; 24] = [
+    "12",
+    "– 7 –",
+    "(iv)",
+    "Page 3 of 12",
+    "3 of 12",
+    "THE HISTORY OF PUMPS. 45",
+    "46 A Short History",
+    "Vol. 12, No. 3",
+    "https://example.org/a",
+    "© 2026 The Authors",
+    "Journal of Pumps",
+    "119",
+    "chapter two",
+    "and so it went on for a long while, until the water was gone.",
+    "Fig. 2. A valve",
+    "Table 4",
+    "It was the best of pumps, and it was the worst of pumps in the whole of that town",
+    "which",
+    "2019.",
+    "Émile ÉTÉ",
+    "• 5 kg",
+    "²³ Id.",
+    "",
+    "The valve is shut before the pump starts, or it",
+];
+
+/// Pages of made-up lines with heads and feet of all kinds.
+fn head_rows(out: &mut String) {
+    for n in 0..60 {
+        let (mut boxes, mut texts) = (Vec::new(), Vec::new());
+        let mut y = 20.0 + (mix(n, 1) % 60) as f64;
+        let count = 4 + mix(n, 2) % 30;
+        for r in 0..count {
+            let is_edge = r < 3 || r + 3 >= count || mix(r, n) % 12 == 0;
+            let mut x = if is_edge { 10.0 * (mix(r, n + 3) % 20) as f64 } else { 20.0 };
+            for k in 0..1 + mix(r, n + 5) % 3 / 2 {
+                let which = if is_edge { mix(9 * r + k, n + 7) as usize % HEADS.len() } else { 23 };
+                let text = HEADS[which];
+                let height = 14.0 + (mix(r + k, n + 9) % 5) as f64;
+                let width = 0.45 * height * text.chars().count() as f64;
+                boxes.push(Box { x0: x, x1: x + width, y: y + k as f64, height });
+                texts.push(text);
+                x += width + 30.0;
+            }
+            y += 18.0 + if is_edge { 8.0 * (mix(r, n + 11) % 6) as f64 } else { 0.0 };
+        }
+        let kinds = find_kinds(&boxes, &texts, 0.0, y + (mix(n, 13) % 60) as f64);
+        let _ = write!(out, "heads {}", boxes.len());
+        for kind in kinds {
+            out.push_str(match kind {
+                Kind::Body => " b",
+                Kind::Header => " h",
+                Kind::Footer => " f",
+                Kind::PageNumber => " p",
+            });
+        }
+        out.push('\n');
     }
 }
