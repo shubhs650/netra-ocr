@@ -96,6 +96,10 @@ down if it reads better so by more than 1. A single word that isn't clear stays 
 If the page isn't sure either way, the second quarter turn is tried in the same way. The one whose
 first six lines have the higher sum wins.
 
+A turned line, read as it stands, may give nothing but one clear O. So if the first lines have fewer
+than ten characters, the second turn is tried even if they are clear, and then wins only if its sum
+is higher by more than 1.
+
 ## Large letters
 
 The finder knows lines of up to about 100 px at 200 dpi. Of larger letters, as in the title of a

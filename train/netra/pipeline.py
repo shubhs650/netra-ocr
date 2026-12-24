@@ -1097,10 +1097,12 @@ class Models:
         """Finds the page's lines after the turn that reads best."""
         turn, *others = find_turns(page)
         first = self.try_turn(page, turn)
-        if not others or first.is_sure:
+        # A single O that reads well may be a letter of a line that is turned.
+        if not others or first.is_sure and first.read >= FEW:
             return first
         second = self.try_turn(page, others[0])
-        return second if second.certainty > first.certainty else first
+        more = FLIPPED if first.is_sure else 0.0
+        return second if second.certainty > first.certainty + more else first
 
     def read(self, grey: np.ndarray, dpi: float = 200) -> list[TextLine]:
         """Reads a page whose sides are at most 16,000 pixels. The engine halves larger ones."""

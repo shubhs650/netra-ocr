@@ -474,10 +474,14 @@ impl Attempt {
         let mut heights: Vec<f64> = self.places.iter().map(|place| place.height).collect();
         heights.sort_by(|a, b| a.total_cmp(b));
         let height = heights.get(heights.len() / 2).copied().unwrap_or(0.0);
-        let read: usize = self.probed.iter().map(|reading| reading.count).sum();
         height * USUAL_DPI as f64 > LARGE * dpi.max(USUAL_DPI) as f64
-            || read < FEW
+            || self.count() < FEW
             || !self.is_sure && heights.len() < MANY
+    }
+
+    /// The characters in the probes.
+    fn count(&self) -> usize {
+        self.probed.iter().map(|reading| reading.count).sum()
     }
 }
 
@@ -501,9 +505,12 @@ fn try_page(
     let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
     let size = [page.width as f64, page.height as f64];
     let first = try_turn(models, share, turn, (dpi, size), work, call, watch);
-    let Some(other) = other.filter(|_| !first.is_sure) else { return first };
+    // A single O that reads well may be a letter of a line that is turned.
+    let is_certain = first.is_sure && first.count() >= FEW;
+    let Some(other) = other.filter(|_| !is_certain) else { return first };
     let second = try_turn(models, share, other, (dpi, size), work, call, watch);
-    if second.certainty > first.certainty { second } else { first }
+    let more = if first.is_sure { FLIPPED } else { 0.0 };
+    if second.certainty > first.certainty + more { second } else { first }
 }
 
 /// Finds the page's lines after a turn, and reads a few of them, also upside down if need be.

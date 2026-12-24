@@ -124,12 +124,13 @@ def show_fonts(name, engine, families, pairs):
     rates = {family: error_rates(some)["plain"] for family, some in groups.items()}
     chars = {family: sum(len(plain(truth)) for truth, _ in some) for family, some in groups.items()}
     wrong = {family: rates[family] * chars[family] for family in groups}
-    worst = sorted(wrong, key=wrong.get, reverse=True)[:6]
+    ranked = sorted(wrong, key=wrong.get, reverse=True)
+    worst, others = ranked[:6], ranked[6:]
     print(json.dumps({
         "set": name, "engine": engine, "font families": len(groups),
         "median family": round(float(np.median([*rates.values()])), 2),
         "most errors": {f: {"plain": round(rates[f], 1), "share of errors": round(100 * wrong[f] / sum(wrong.values()))} for f in worst},
-        "without these": round(sum(w for f, w in wrong.items() if f not in worst) / sum(c for f, c in chars.items() if f not in worst), 2),
+        "without these": round(sum(wrong[f] for f in others) / max(1, sum(chars[f] for f in others)), 2),
     }, ensure_ascii=False), flush=True)
 
 

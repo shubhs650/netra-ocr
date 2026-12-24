@@ -764,46 +764,71 @@ pages got worse than better, also if only columns of running text could do so.
 Ordering takes 0.40 ms a page, where it took 0.38. The errors in the characters stay the same: 0.610%
 (before 0.611%) on 125 modern pages, and 0.228% on 95 pages of old books.
 
+## 2026-12-24: the final readers (machine A)
+
+Not faster, but more accurate: the first reader is now the `tall` design, and lines with a doubtful
+character are read again by the larger `careful.ntr`. `build/netra-proved` and `-wide` with
+`--cores N --stats` and all pages drawn as images at 200 dpi, best of 5, in pages/s:
+
+| Pages | CPU, cores | First weights | New finder and reader | With the careful reader |
+| --- | --- | --- | --- | --- |
+| "Attention Is All You Need", 15 pages | AVX2, 1 | 13.2 | 12.8 | 10.6 |
+| | AVX2, 4 | 47.3 | 45.6 | 38.5 |
+| | AVX-512 VNNI, 1 | 19.4 | 18.7 | 15.7 |
+| | AVX-512 VNNI, 4 | 66.2 | 64.5 | 54.1 |
+| A PLOS article (`pone.0165630`), 33 pages | AVX2, 1 | 10.1 | 9.9 | 7.5 |
+| | AVX2, 4 | 38.8 | 37.9 | 29.2 |
+| | AVX-512 VNNI, 1 | 15.3 | 14.7 | 11.4 |
+| | AVX-512 VNNI, 4 | 58.2 | 54.4 | 42.5 |
+
+So the careful reader costs 15 to 25% of the speed. For that, the four sets of made lines have 11 to
+16% fewer errors, and real pages 8 to 13% fewer. Reading every line twice would gain only another
+2%.
+
 ## 2026-12-24: large print and tiny images (machine A)
 
 `train/read_sizes.py` draws a block of up to three lines from each of 160 documents in ten sizes. 120
 of the test documents have such a block (92 at 700 px, where the longest get too large). A block is
-bad if over 10% of its characters are wrong. Before (1c1f5e2) and after, with `--split test`:
+bad if over 10% of its characters are wrong. Before (3bded23) and after, with `--split test`:
 
 | Height of a line | Bad before | after | Mean error rate before | after |
 | --- | --- | --- | --- | --- |
-| 10 px | 9 | 9 | 4.50% | 4.50% |
-| 14 px | 5 | 5 | 1.97% | 1.97% |
-| 20 px | 3 | 3 | 1.60% | 1.60% |
-| 30 px | 4 | 4 | 1.54% | 1.54% |
-| 60 px | 4 | 4 | 1.88% | 1.88% |
-| 110 px | 7 | 3 | 2.56% | 1.58% |
-| 160 px | 25 | 5 | 6.84% | 2.19% |
-| 240 px | 106 | 4 | 66.27% | 2.55% |
-| 400 px | 120 | 3 | 97.15% | 1.57% |
-| 700 px | 92 of 92 | 8 of 92 | 99.76% | 5.22% |
+| 10 px | 8 | 8 | 3.96% | 3.96% |
+| 14 px | 4 | 4 | 1.86% | 1.86% |
+| 20 px | 3 | 3 | 1.53% | 1.53% |
+| 30 px | 4 | 4 | 1.58% | 1.58% |
+| 60 px | 5 | 5 | 1.80% | 1.80% |
+| 110 px | 8 | 5 | 2.29% | 1.87% |
+| 160 px | 24 | 6 | 6.37% | 1.88% |
+| 240 px | 103 | 5 | 67.81% | 2.62% |
+| 400 px | 120 | 3 | 97.98% | 1.52% |
+| 700 px | 92 of 92 | 7 of 92 | 99.91% | 4.34% |
 
 The page is read again at a quarter of its size if its lines are high, have few characters or aren't
 clear (docs/PIPELINE.md). 550 usual pages, 300 of modern PDFs and 250 of old books, keep their text to
 the last sign. 11 of them get the second look, of which 10 have no text and one has a line. That
-takes about 8 ms on such a page. The mean of 200 pages is 119.2 ms, where it was 119.5 (unproved
-builds, one core).
+takes about 8 ms on such a page. The mean of 200 pages was 119.2 ms, and 119.5 before (unproved
+builds, one core, without the careful reader).
 
 Tiny images are now read as they stand before they are read as turned. On blocks of 1 to 8
-characters, cut out of modern pages, the mean error rate went from 14.5 to 12.4% (1,293 blocks of the
-training documents) and from 16.2 to 15.0% (752 of the test documents). Single characters are right
-in 74% instead of 68%. The rest is mostly the finder's: it finds nothing in a fifth of the single
-characters. Blocks that really are turned lose a little, 3.5% instead of 2.9%, and longer blocks stay
-the same.
+characters, cut out of modern pages, the mean error rate went from 14.1 to 12.0% (1,293 blocks of the
+training documents) and from 15.7 to 14.6% (752 of the test documents). The rest is mostly the
+finder's: it finds nothing in a fifth of the single characters. Longer blocks of the test documents
+stay at 2.01%.
+
+At first this made turned blocks worse, 5.6% instead of 3.0%: a turned line, read as it stands, may
+give nothing but one clear O. So a page is sure of its turn only with ten characters or more. With
+fewer, the other turn is read too, and wins if its sum of confidences is higher by more than 1. That
+brought turned blocks back to 3.0%. Turned blocks of 1 to 8 characters have 39.0%, where it was 38.7%.
 
 **The scorer was too strict.** `train/read_pdfs.py` took PDFium's sign for a hyphen at a line's end
 for an unknown letter, so each hyphen that was read right counted as an error. It is mended, and all
-numbers for modern PDFs above this line are about 0.11 points too high. On the 125 pages of
-`--first 2`, the weights before 44ef12f have 0.653% errors and today's 0.498%, with 0.545% missed. On
-the pages for tuning (`--first 0`) it is 0.395%. Old books stay at 0.228%, since their scorer is
-another one.
+numbers for modern PDFs above this section are about 0.11 points too high. On the 125 pages of
+`--first 2`, the first weights have 0.653% errors, those of 44ef12f 0.498%, and today's 0.448%, with
+0.560% missed. On the pages for tuning (`--first 0`) it is 0.362%. Old books stay at 0.199%, since
+their scorer is another one.
 
-Tried again with the new weights, and left as they were, because nothing was clearly better: the
+Tried again with the weights of 44ef12f, and left as they were, because nothing was clearly better: the
 language model's weight and its limit for doubtful characters, the best height for the finder and
 the range around it, and the confidence at which a page is sure. A lower limit for junk finds 143
 more characters and adds 841 that aren't text. The rule for running heads, fitted again, finds no more
