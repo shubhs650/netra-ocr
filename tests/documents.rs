@@ -265,6 +265,35 @@ fn check_running_titles() {
     assert!(titles == ["One day at sea", "On sea and land"], "{} titles are left", titles.len());
 }
 
+/// The dots between labels and numbers may look like a column of their own.
+fn check_dotted_columns() {
+    let lines = vec![
+        line("Fiscal Year Number", 100, 100, 30),
+        line("2015 ........ 307", 100, 140, 30),
+        line("2021 ........ 689", 100, 180, 30),
+        line("Total 996", 100, 220, 30),
+    ];
+    let cells = vec![
+        cell(0, 0, 1, 0, (0, 1)),
+        cell(0, 1, 1, 0, (1, 2)),
+        cell(0, 2, 1, 0, (2, 3)),
+        cell(1, 0, 1, 1, (0, 1)),
+        cell(1, 1, 1, 1, (1, 2)),
+        cell(1, 2, 1, 1, (2, 3)),
+        cell(2, 0, 2, 2, (0, 2)),
+        cell(2, 2, 1, 2, (2, 3)),
+        cell(3, 0, 1, 3, (0, 1)),
+        cell(3, 2, 1, 3, (1, 2)),
+    ];
+    let grid = Grid { rows: 4, columns: 3, cells };
+    let mut document = Document { size: [595.0, 842.0], ..Document::default() };
+    document.add(page(0, vec![(Role::Table, lines, Some(grid))]));
+    document.finish();
+    let expected =
+        "| Fiscal Year | Number |\n| --- | --- |\n| 2015 | 307 |\n| 2021 | 689 |\n| Total | 996 |";
+    assert_eq!(markdown::write(&document).trim(), expected);
+}
+
 fn check_line_numbers() {
     let bill = [
         "SEC. 2. PROHIBITION.",
@@ -300,6 +329,7 @@ fn check_line_numbers() {
 
 fn main() {
     check_line_numbers();
+    check_dotted_columns();
     check_running_titles();
     check_numbers();
     let document = document();

@@ -411,7 +411,55 @@ fn table(page: &PageText, grid: &Grid, usual: f32) -> Table {
             runs,
         }
     };
-    Table { rows: grid.rows, columns: grid.columns, cells: grid.cells.iter().map(cell).collect() }
+    let cells = grid.cells.iter().map(cell).collect();
+    let mut table = Table { rows: grid.rows, columns: grid.columns, cells };
+    for column in (1..table.columns).rev() {
+        if table.columns > 2 && has_only_dots(&table, column) {
+            drop_column(&mut table, column);
+        }
+    }
+    table
+}
+
+/// Whether nothing stands in a column below its head but dots, which are taken away already.
+fn has_only_dots(table: &Table, column: usize) -> bool {
+    let mut is_dotted = false;
+    for cell in table.cells.iter().filter(|cell| cell.column == column) {
+        is_dotted |= cell.runs.is_empty();
+        if !cell.runs.is_empty() && !cell.is_head && cell.row > 0 {
+            return false;
+        }
+    }
+    is_dotted
+}
+
+/// Takes out a column that the dots after a label made. What stands above them goes to the labels.
+fn drop_column(table: &mut Table, column: usize) {
+    let mut cells: Vec<TableCell> = Vec::with_capacity(table.cells.len());
+    for mut cell in std::mem::take(&mut table.cells) {
+        if cell.column == column && cell.runs.is_empty() {
+            continue;
+        }
+        if cell.column >= column {
+            cell.column -= 1;
+        } else if cell.column + cell.columns > column {
+            cell.columns -= 1;
+        }
+        let place = cells.iter().position(|other| {
+            (other.column..other.column + other.columns).contains(&cell.column)
+                && (other.row..other.row + other.rows).contains(&cell.row)
+        });
+        let Some(place) = place else {
+            cells.push(cell);
+            continue;
+        };
+        if let Some(last) = cells[place].runs.last_mut() {
+            last.text.push(' ');
+        }
+        cells[place].runs.append(&mut cell.runs);
+    }
+    table.cells = cells;
+    table.columns -= 1;
 }
 
 /// Takes away the dots that lead from a cell's text to the next column.
