@@ -37,6 +37,7 @@ fn main() {
     pages(&mut out);
     boxes(&mut out);
     maps(&mut out);
+    two_columns(&mut out);
     layouts(&mut out);
     head_rows(&mut out);
     joints(&mut out, &language);
@@ -344,7 +345,47 @@ fn joined_lines(boxes: &[Box], n: i64) -> (Vec<Box>, Vec<Vec<Extent>>) {
         joined.push(*b);
         words.push(some);
     }
+    // A line's box reaches a little further than its words.
+    for b in &mut joined {
+        (b.x0, b.x1) = (b.x0 - 1.0, b.x1 + 1.0);
+    }
     (joined, words)
+}
+
+fn show_pieces(out: &mut String, boxes: &[Box], words: &[Vec<Extent>]) {
+    for piece in split_lines(boxes, words) {
+        let _ = write!(out, " {},{},{}", piece.line, piece.from, piece.to);
+    }
+    out.push('\n');
+}
+
+/// Pages whose columns were read straight across once.
+fn two_columns(out: &mut String) {
+    let column = |x0: f64, x1: f64, rows: std::ops::Range<usize>| -> Vec<Box> {
+        rows.map(|r| Box { x0, x1, y: 15.0 * r as f64, height: 12.0 }).collect()
+    };
+    let mut boxes = [column(0.0, 380.0, 0..20), column(400.0, 780.0, 0..20)].concat();
+    boxes.push(Box { x0: -40.0, x1: -28.0, y: 106.0, height: 12.0 });
+    out.push_str("mark ");
+    show_order(out, &order(&boxes));
+
+    let side = [column(0.0, 300.0, 0..1), column(0.0, 160.0, 1..9)].concat();
+    let boxes = [side, column(200.0, 480.0, 1..40), column(500.0, 780.0, 0..40)].concat();
+    out.push_str("side ");
+    show_order(out, &order(&boxes));
+
+    let halves = [vec![(0.0, 180.0), (186.0, 380.0)], vec![(400.0, 590.0), (596.0, 780.0)]];
+    let (mut boxes, mut words) = (Vec::new(), Vec::new());
+    for r in 0..12 {
+        let some = if (2..11).contains(&r) { vec![halves.concat()] } else { halves.to_vec() };
+        for some in some {
+            let (x0, x1) = (some[0].0 - 1.0, some[some.len() - 1].1 + 1.0);
+            boxes.push(Box { x0, x1, y: 15.0 * r as f64, height: 12.0 });
+            words.push(some);
+        }
+    }
+    out.push_str("across");
+    show_pieces(out, &boxes, &words);
 }
 
 /// Zones of one to four columns, with lines missing, short or moved.
@@ -397,10 +438,7 @@ fn layouts(out: &mut String) {
         show_order(out, &order(&boxes));
         let (joined, words) = joined_lines(&boxes, n);
         out.push_str("pieces");
-        for piece in split_lines(&joined, &words) {
-            let _ = write!(out, " {},{},{}", piece.line, piece.from, piece.to);
-        }
-        out.push('\n');
+        show_pieces(out, &joined, &words);
     }
 }
 

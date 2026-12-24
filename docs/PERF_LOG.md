@@ -711,7 +711,8 @@ the page for one with them.
 
 ## 2026-12-24: contents pages, and words that a line's end splits (machine A)
 
-More useful text, for less than 0.1 ms a page.
+More useful text, for 0.06 ms a page. (Ordering took 0.32 ms before and 0.38 ms after, the mean of
+six journal pages.)
 
 On 105 contents pages of the 2026 documents, 1,915 of 2,186 lines with a row of dots ended in the
 dots, and the page's number was a line of its own. Now 933 of 2,031 do. In most of those, the reader
@@ -731,3 +732,34 @@ mistakes are words that are written both ways, such as "post-operative".
 The four numbers of the rule come from a logistic regression, rounded. With only two of the three
 costs, 2.0% of the test words were wrong. Six more properties, such as the lengths of the halves,
 brought it from 1.5% to 1.35%, which is not worth the code.
+
+## 2026-12-24: columns that were read straight across (machine A)
+
+`train/read_order.py` looks at two lines that follow each other in a PDF and belong to one sentence.
+They are torn if anything but a running head or foot stands between them in the engine's text, or if
+they are in the wrong order. Before (d802f47) and after, both with the models of 44ef12f:
+
+| Pages | Pairs of lines | Torn before | after | Wrong order before | after |
+| --- | --- | --- | --- | --- | --- |
+| 1,111 of the test documents (`--split test --pages 12`) | 35,790 | 907 | 726 | 41 | 31 |
+
+On the 1,797 pages of the training documents, which showed the mistakes, torn pairs went from 1,440
+to 1,163, and those in the wrong order from 73 to 56 (with the models before those). Many of the
+rest are no mistakes: a PDF's own order can have footnotes, line numbers or a figure's text anywhere.
+Of the pages with a pair in the wrong order, six were looked at, and the engine's order was right on
+all six.
+
+Three things were wrong:
+
+- One mark in the margin, such as a sign read from text that runs up the side, was taken for the label of a
+  list, and then the whole page beside it was read as one column.
+- A narrow side column under a wide head made its neighbor look like cells of a table.
+- A line that runs on into the next column was often not cut, because the boxes of the lines around
+  it reach a pixel further than their words. Such a line cuts the page in two, and then the lower
+  half of the first column comes after the upper half of the second.
+
+Also tried: letting columns go on over a space of more than 2.5 heights. With 3 to 5 heights, more
+pages got worse than better, also if only columns of running text could do so.
+
+Ordering takes 0.40 ms a page, where it took 0.38. The errors in the characters stay the same: 0.610%
+(before 0.611%) on 125 modern pages, and 0.228% on 95 pages of old books.

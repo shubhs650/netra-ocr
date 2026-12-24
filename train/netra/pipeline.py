@@ -548,11 +548,14 @@ def _are_prose(boxes: list[Box], columns: list[list[int]]) -> list[bool]:
     are_prose = []
     for k, column in enumerate(columns):
         end = left[k + 1] if k + 1 < len(columns) else right[k]
-        inked, heights = [], []
+        inked, heights, starts = [], [], []
         for row in _rows(boxes, column):
             inked.append(sum(boxes[i].x1 - boxes[i].x0 for i in row))
             heights.append(boxes[row[0]].height)
-        are_prose.append(median(inked) >= max(7.0 * median(heights), FILL * (end - left[k])))
+            starts.append(boxes[row[0]].x0)
+        # A few lines can start further left, such as those of a side column under one wide head.
+        width = end - median(starts)
+        are_prose.append(median(inked) >= max(7.0 * median(heights), FILL * width))
     return are_prose
 
 
@@ -592,10 +595,9 @@ def _is_table(boxes: list[Box], columns: list[list[int]]) -> bool:
     return prose == 0 and len(rest) == 1 and 10 * _count_paired(boxes, rest[0]) >= 9 * len(rest[0])
 
 
-def _join_labels(boxes: list[Box], columns: list[list[int]]) -> list[tuple[list[int], bool]]:
-    """Puts numbers and marks that stand beside the lines of another column into that column.
-    Also returns whether a column got some."""
-    joined: list[tuple[list[int], bool]] = []
+def _find_labels(boxes: list[Box], columns: list[list[int]]) -> list[tuple[list[int], list[int]]]:
+    """The columns, each with the numbers and marks that stand beside its lines."""
+    found: list[tuple[list[int], list[int]]] = []
     labels: list[int] = []
     for k, column in enumerate(columns):
         if median(_spans(boxes, column)) < LONGEST_LABEL:
@@ -606,13 +608,28 @@ def _join_labels(boxes: list[Box], columns: list[list[int]]) -> list[tuple[list[
             if k + 1 < len(columns) and belong_to(columns[k + 1]):
                 labels += column
                 continue
-            if joined and belong_to(joined[-1][0]):
-                joined[-1] = (joined[-1][0] + labels + column, True)
+            if found and belong_to(found[-1][0]):
+                found[-1][1].extend(labels + column)
                 labels = []
                 continue
-        joined.append((labels + column, bool(labels)))
+        found.append((column, labels))
         labels = []
-    return joined
+    return found
+
+
+def _put_labels(boxes: list[Box], blocks: list[list[list[int]]], labels: list[int]) -> None:
+    """Puts each label into the row beside it, or else into the nearest one."""
+    for i in labels:
+        label, best = boxes[i], None
+        for row in (row for block in blocks for row in block):
+            for other in (boxes[j] for j in row):
+                up = abs(other.y - label.y)
+                aside = max(other.x0 - label.x1, label.x0 - other.x1)
+                away = (0.0, aside) if up < REACH * label.height else (up, 0.0)
+                if best is None or away < best[0]:
+                    best = (away, row)
+        best[1].append(i)
+        best[1].sort(key=lambda j: (boxes[j].x0, j))
 
 
 def _rows(boxes: list[Box], which: list[int]) -> list[list[int]]:
@@ -643,8 +660,24 @@ def split_lines(boxes: list[Box], words: list[list[tuple[float, float]]]) -> lis
     """Cuts lines that run on into the next column, or into the next cell of a table. `words` has
     where each line's words start and end. Gives pieces: (line, first word, last + 1).
 
-    A wide space in a line is a gutter if two of the rows around it have lines on both sides of it,
-    and those to the right start about where the line goes on."""
+    Pieces of one line can show the gutter to the lines around it, so this goes on until no line
+    has to be cut."""
+    pieces = [(i, 0, len(spans)) for i, spans in enumerate(words)]
+    while True:
+        spans = [words[i][a:b] for i, a, b in pieces]
+        parts = [
+            boxes[i] if b - a == len(words[i]) else replace(boxes[i], x0=some[0][0], x1=some[-1][1])
+            for (i, a, b), some in zip(pieces, spans)
+        ]
+        cut = _split_once(parts, spans)
+        if len(cut) == len(pieces):
+            return pieces
+        pieces = [(pieces[k][0], pieces[k][1] + a, pieces[k][1] + b) for k, a, b in cut]
+
+
+def _split_once(boxes: list[Box], words: list[list[tuple[float, float]]]) -> list[tuple[int, int, int]]:
+    """A wide space in a line is a gutter if two of the rows around it have lines on both sides of
+    it, and those to the right start about where the line goes on."""
     rows = _rows(boxes, list(range(len(boxes))))
     row_of = {i: r for r, row in enumerate(rows) for i in row}
 
@@ -665,8 +698,10 @@ def split_lines(boxes: list[Box], words: list[list[tuple[float, float]]]) -> lis
             free = _free_part(free, [span for k in near for span in words[k]])
             if free[1] - free[0] < SMALLEST_GUTTER * line.height:
                 break
-            starts = [boxes[k].x0 for k in row if boxes[k].x0 >= free[1]]
-            has_left = any(boxes[k].x1 <= free[0] for k in row)
+            # A line's box reaches a little further than its words.
+            middle = (free[0] + free[1]) / 2
+            starts = [boxes[k].x0 for k in row if boxes[k].x0 >= middle]
+            has_left = any(boxes[k].x1 <= middle for k in row)
             count += has_left and bool(starts) and abs(min(starts) - gap[1]) < line.height
         return count
 
@@ -791,11 +826,10 @@ def order(boxes: list[Box], which: list[int] | None = None, depth: int = 0):
             if is_table:
                 blocks.append(page.rows(c, d))
                 continue
-            for column, has_labels in _join_labels(boxes, page.columns(c, d)):
-                if has_labels:
-                    blocks += _paragraphs(boxes, column)
-                else:
-                    blocks += order(boxes, column, depth + 1)
+            for column, labels in _find_labels(boxes, page.columns(c, d)):
+                some = order(boxes, column, depth + 1)
+                _put_labels(boxes, some, labels)
+                blocks += some
     return blocks
 
 
