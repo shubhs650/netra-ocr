@@ -51,15 +51,16 @@ Tesseract 5 got the same pixels.
 
 | | Netra | Tesseract |
 | --- | ---: | ---: |
-| 2,000 clean made lines, 8 to 12 points at 200 dpi | 1.09 | 4.37 |
-| 2,000 damaged made lines | 3.55 | 9.41 |
-| 2,000 clean made lines, 5.5 to 7.5 points | 1.29 | 5.11 |
-| 40 clean made pages | 1.37 | 1.25 |
-| 40 damaged made pages | 4.38 | 9.17 |
+| 2,000 clean made lines, 8 to 12 points at 200 dpi | 1.05 | 4.37 |
+| 8,000 such lines | 0.96 | not measured |
+| 2,000 damaged made lines | 3.33 | 9.41 |
+| 2,000 clean made lines, 5.5 to 7.5 points | 1.41 | 5.11 |
+| 40 clean made pages | 1.53 | 1.25 |
+| 40 damaged made pages | 4.40 | 9.16 |
 | 94 pages of old English books | 0.20 | not measured |
-| 125 pages of modern PDFs | 0.45 | not measured |
+| 125 pages of modern PDFs | 0.44 | not measured |
 
-Our goal for the clean lines was less than 1%, and these weights miss it by a little. The made lines and
+Our goal for the clean lines was less than 1%, and these weights are right at it. The made lines and
 pages use many decorative fonts and strings of random characters, which makes them harder than
 usual print. A single page in an odd outline font holds nearly all errors of the 40 clean pages.
 
