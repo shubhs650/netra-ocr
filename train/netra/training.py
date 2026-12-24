@@ -49,6 +49,7 @@ class Training:
         p.add_argument("--arch", default="base", choices=list(archs))
         p.add_argument("--data", help="which of the made data to learn from")
         p.add_argument("--start", help="a finished run whose weights to start from")
+        p.add_argument("--seed", type=int, default=1, help="another one for each run whose weights are averaged")
         p.add_argument("--steps", type=int)
         p.add_argument("--rate", type=float)
         p.add_argument("--decay", type=float, default=0.02)
@@ -64,7 +65,7 @@ class Training:
             torch.set_num_threads(a.threads)
         self.folder = RUNS / a.run
         self.folder.mkdir(parents=True, exist_ok=True)
-        torch.manual_seed(1)
+        torch.manual_seed(a.seed)
         self.net = Net(graph)
         prepare(self.net)
         self.net = self.net.to(self.device, memory_format=torch.channels_last)

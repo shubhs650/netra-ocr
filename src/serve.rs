@@ -12,6 +12,7 @@ use crate::jpeg::Decoder;
 use crate::message::{MAX_PAGES, Message, receive};
 use crate::output::{Finished, Made, Output, Progress, Source};
 use crate::page::{GreyPage, PageText};
+use crate::quality::{Sheet, quality};
 use crate::queue::Queue;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -43,6 +44,9 @@ pub trait Reader: Sync {
     type Share: Send + Clone;
 
     fn new_memory(&self) -> Self::Memory;
+
+    /// Takes a worker's memory back, for the next document.
+    fn keep_memory(&self, memory: Self::Memory);
 
     /// Reads one page. `call` hands the share to workers that have nothing else to do. It costs
     /// little, so call it often.
@@ -77,6 +81,7 @@ pub struct Totals {
     pub failed: usize,
     /// The first page in the output that failed: its place in the document, from 0, and why.
     pub first_failed: Option<(usize, String)>,
+    pub sheets: Vec<Sheet>,
 }
 
 /// Why `serve` stopped before the last page.
@@ -84,6 +89,9 @@ pub struct Totals {
 pub enum Stop {
     /// Nobody reads the output any more, as with `| head`.
     NobodyReads,
+    /// The page source says that this document has no more pages. Another one may follow.
+    Refused(String),
+    /// Nothing that follows makes sense.
     Broken(String),
 }
 
@@ -143,6 +151,15 @@ impl<W: Write> Sink<'_, W> {
     fn count(&mut self, turn: usize, finished: &Finished, is_read: bool) {
         self.totals.pages += 1;
         self.totals.read += is_read as usize;
+        let text = finished.result.as_ref().ok().map(|(page, _)| page);
+        self.totals.sheets.push(Sheet {
+            turn,
+            page: finished.page,
+            is_read,
+            words: text.map_or(0, |page| page.lines.iter().map(|line| line.words.len()).sum()),
+            quality: text.filter(|_| is_read).and_then(quality),
+            error: finished.result.as_ref().err().cloned(),
+        });
         if let Err(reason) = &finished.result {
             self.totals.failed += 1;
             if self.totals.failed == 1 || turn < self.failed_turn {
@@ -235,6 +252,7 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                         crew.close();
                     }
                 }
+                reader.keep_memory(memory);
             });
         }
         let received = receive_all(input, &empty, &crew);
@@ -255,7 +273,17 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
     if let Some(error) = sink.error.take() {
         return Err(error);
     }
-    received.map(|()| std::mem::take(&mut sink.totals)).map_err(Stop::Broken)
+    received.map(|()| std::mem::take(&mut sink.totals))
+}
+
+/// Leaves a document out.
+pub fn skip<I: Read>(input: &mut I) -> Result<(), String> {
+    let mut page = GreyPage::default();
+    loop {
+        if matches!(receive(input, &mut page)?.message, Message::End | Message::Refused(_)) {
+            return Ok(());
+        }
+    }
 }
 
 /// Turns a page whose pixels are a JPEG file into one with pixels.
@@ -272,7 +300,7 @@ fn receive_all<I: Read, H>(
     input: &mut I,
     empty: &Queue<GreyPage>,
     crew: &Crew<Job, H>,
-) -> Result<(), String> {
+) -> Result<(), Stop> {
     let mut seen: Vec<bool> = Vec::new();
     let mut count = 0;
     let mut buffer = None;
@@ -281,13 +309,13 @@ fn receive_all<I: Read, H>(
         let Some(mut page) = buffer.take().or_else(|| empty.pop()) else {
             return Ok(());
         };
-        let received = receive(input, &mut page)?;
+        let received = receive(input, &mut page).map_err(|reason| Stop::Broken(reason.into()))?;
         let turn = received.turn;
         let work = match received.message {
             Message::End => {
                 let is_whole = count == turn && seen.len() == turn;
                 if !is_whole {
-                    return Err(String::from("the page source left pages out"));
+                    return Err(Stop::Broken(String::from("the page source left pages out")));
                 }
                 return Ok(());
             }
@@ -298,14 +326,14 @@ fn receive_all<I: Read, H>(
                 buffer = Some(page);
                 Work::Done(Ok(text))
             }
-            Message::Refused(reason) => return Err(reason),
+            Message::Refused(reason) => return Err(Stop::Refused(reason)),
             Message::Failed(reason) => {
                 buffer = Some(page);
                 Work::Done(Err(reason))
             }
         };
         if turn >= MAX_PAGES || matches!(seen.get(turn), Some(true)) {
-            return Err(String::from("the page source sent a page twice"));
+            return Err(Stop::Broken(String::from("the page source sent a page twice")));
         }
         if seen.len() <= turn {
             seen.resize(turn + 1, false);

@@ -2,6 +2,7 @@
 """Opens a PDF with PDFium and writes its pages to standard output for the engine.
 
     python page_source.py FILE [--dpi 200] [--jobs 1] [--ocr-all] [--password ..] [--pages 1-3,7]
+    python page_source.py --list LIST ..      the documents that a list names, one after another
 
 A page with a sound text layer goes out as words, and any other as grey pixels. docs/PIPE.md has
 the format. PDFs are complex and often damaged, so child processes do the work: if PDFium crashes
@@ -38,7 +39,7 @@ WANTED = b"+"  # what a child tells the parent if the engine had to wait
 
 
 class Options:
-    file = password = pages = None
+    file = password = pages = list = None
     dpi, jobs, ocr_all, with_pixels = 200, 1, False, False
 
 
@@ -271,6 +272,7 @@ class Parent:
         self.pdf, self.options = pdf, options
         self.board = Board(options.jobs)
         self.children = [None] * options.jobs
+        self.is_refused = False  # Then another document may follow.
         # Children ring this, and so does the system when one of them ends.
         self.bell, self.ring = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
         signal.signal(signal.SIGCHLD, lambda *_: None)
@@ -285,6 +287,9 @@ class Parent:
             for child in filter(None, self.children):
                 os.kill(child, signal.SIGKILL)
                 os.waitpid(child, 0)
+            signal.set_wakeup_fd(-1)
+            os.close(self.bell)
+            os.close(self.ring)
         if is_whole:
             write_all(message(END, self.count()))
         return is_whole
@@ -347,9 +352,11 @@ class Parent:
         reason = "PDFium took too long" if is_late else "PDFium crashed"
         turn = board.turns[me]  # It may have gone on since.
         if code > 0:
+            self.is_refused = board.writer < 0
             return False  # It has said why.
         if not is_open:
             write_all(*refusal(f"can't open {self.options.file}: {reason}"))
+            self.is_refused = True
             return False
         board.lock(1)
         if board.writer >= 0:
@@ -397,7 +404,7 @@ def options_from(arguments):
             options.ocr_all = True
         elif argument == "--with-pixels":
             options.with_pixels = True
-        elif argument in ("--dpi", "--jobs", "--password", "--pages"):
+        elif argument in ("--dpi", "--jobs", "--password", "--pages", "--list"):
             value = next(rest, None)
             if value is None:
                 raise ValueError(f"{argument} needs a value")
@@ -408,11 +415,19 @@ def options_from(arguments):
             raise ValueError(f"unknown option '{argument}'")
         else:
             files.append(argument)
-    if len(files) != 1 or options.dpi < 1 or not 1 <= options.jobs <= 1024:
+    if len(files) != (options.list is None) or options.dpi < 1 or not 1 <= options.jobs <= 1024:
         raise ValueError("it takes one file, and a dpi and jobs of at least 1")
     chosen(options.pages, 0)
-    options.file = files[0]
+    options.file = files[0] if files else None
     return options
+
+
+def is_file(name):
+    if os.path.isfile(name):
+        return True
+    reason = "it isn't a file" if os.path.exists(name) else "there is no such file"
+    write_all(*refusal(f"can't open {name}: {reason}"))
+    return False
 
 
 def main():
@@ -424,10 +439,11 @@ def main():
     except ValueError as error:
         print(f"page source: {error}\nusage: {__doc__.splitlines()[2].strip()}", file=sys.stderr)
         return 2
-    if not os.path.isfile(options.file):
-        is_there = os.path.exists(options.file)
-        reason = "it isn't a file" if is_there else "there is no such file"
-        write_all(*refusal(f"can't open {options.file}: {reason}"))
+    files = [options.file]
+    if options.list:
+        with open(options.list, "rb") as file:
+            files = [os.fsdecode(name) for name in file.read().split(b"\0")[:-1:4]]
+    elif not is_file(options.file):
         return 1
     try:
         pdf = Pdfium()
@@ -439,7 +455,15 @@ def main():
         fcntl.fcntl(1, fcntl.F_SETPIPE_SZ, PIPE_BYTES)
     except (AttributeError, OSError):
         pass  # It works with a smaller one too.
-    return 0 if Parent(pdf, options).run() else 1
+    is_whole = True
+    for options.file in files:
+        if options.list and not is_file(options.file):
+            continue
+        parent = Parent(pdf, options)
+        is_whole = parent.run()
+        if not is_whole and not parent.is_refused:
+            break
+    return 0 if is_whole else 1
 
 
 if __name__ == "__main__":
