@@ -135,6 +135,17 @@ def test_letters():
         assert abs(letter.cy - (rows[0] + rows[-1]) / 2) < 1.5 and letter.height == line.height and not ignore
 
 
+def test_average():
+    """The average of two runs gives what the middle of their weights gives."""
+    import torch
+
+    from average import average
+
+    a, b = ({"w": torch.tensor([x, 2.0]), "steps": torch.tensor(n)} for x, n in ((1.0, 5), (4.0, 7)))
+    both = average([a, b])
+    assert both["w"].tolist() == [2.5, 2.0] and int(both["steps"]) == 7
+
+
 def test_differences():
     """Swapping all parts that differ turns one text into the other."""
     r = random.Random(0)

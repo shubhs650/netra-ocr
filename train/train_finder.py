@@ -112,10 +112,10 @@ def losses(maps, core, size, counts, image):
 class FinderTraining(Training):
     def batches(self):
         a = self.a
-        made = crops([DATA / "pages" / d for d in a.data.split(",")], self.step + 1, a.batch, a.height, a.width)
+        made = crops([DATA / "pages" / d for d in a.data.split(",")], self.step + a.seed, a.batch, a.height, a.width)
         if a.blocks:
-            small = block_batches([DATA / "blocks" / d for d in a.blocks.split(",")], self.step + 1, a.batch * a.height * a.width // 3)
-            made = mixed(made, small, a.blocks_share, self.step + 1)
+            small = block_batches([DATA / "blocks" / d for d in a.blocks.split(",")], self.step + a.seed, a.batch * a.height * a.width // 3)
+            made = mixed(made, small, a.blocks_share, self.step + a.seed)
         return ahead(made)
 
     def loss(self, batch):
