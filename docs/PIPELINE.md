@@ -1,12 +1,14 @@
 # From a page to text
 
 What happens between the grey page and the text, and what the two models have to give and get.
-`train/netra/page.py` is the plain version of the first and third steps. Training uses it too, so
-the models see in training the same pixels as in the engine.
+`train/netra/page.py` is the plain version of cleaning and cutting. Training uses it too, so the
+models see in training the same pixels as in the engine. `train/netra/pipeline.py` is the plain
+version of the other steps, and reads whole pages with PyTorch.
 
 | Step | What it does |
 | --- | --- |
 | Clean | Evens out the light, and turns grey into ink: 0 is paper and 1 is ink |
+| Turn | Finds the quarter turn and the slope that make the lines level |
 | Find lines | The finder reads the page at 100 dpi, and its maps become line boxes |
 | Cut | Samples each line from the page at full size, 32 px high |
 | Read | The reader gives scores for each column, and CTC decoding turns them into text |
@@ -53,3 +55,30 @@ A page whose median is nearly black is inverted first. Copies at half size, a qu
 follow, and sampling takes the one where a step is at most 1.5 px, so large text doesn't alias.
 
 All of this is integer arithmetic on 8-bit pixels, so the engine and Python give the same bits.
+
+## Turn and slope
+
+On the page at 100 dpi, the changes of ink along each row are summed in strips of 16 px. With the
+right slope, the sums of 16 strips next to each other jump at the top and the bottom of each line of
+text. So a slope's score is the sum of the squares of those jumps. Slopes up to 10 degrees are tried,
+in steps of 1/512, for the page as it is and after a quarter turn, and the best score wins.
+
+Whether the page is upside down shows only when it is read. If the first six lines read with little
+confidence, they are read again upside down, and the more confident reading decides for the page.
+
+## From maps to lines
+
+1. Cells of the core that touch up, down or sideways make a region.
+2. Each region gets a line by least squares, and a long one also gets a bend. The box's height is the
+   mean of the height map over the region.
+3. A region that is too thick for its line is cut again with a higher threshold.
+4. Pieces of one line join if they are less than 0.9 heights apart and in line with each other.
+5. Short lines take the slope that most long lines have.
+
+## Reading order
+
+1. Bands are groups of lines with a clear horizontal cut between them. Bands join into a zone as long
+   as they keep the same gutters, which are gaps from top to bottom of at least one line's height.
+2. A zone's columns are read one after the other, each by these same rules. But if the lines are short
+   and stand side by side, the zone is a table and is read row by row.
+3. A column is cut into blocks where the space between lines or the size of the text changes.

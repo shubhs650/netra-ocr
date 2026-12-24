@@ -8,9 +8,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/setup.sh
 mkdir -p build/tests
-tests=(parity malformed pipe)
+tests=(parity malformed pipe reading)
 declare -A builds
-arguments() { if [ "$1" = pipe ]; then echo build/tests; else echo tests/fixtures/*.ntr; fi; }
+arguments() {
+  case $1 in
+    pipe) echo build/tests ;;
+    reading) echo tests/fixtures/reading.txt ;;
+    *) echo tests/fixtures/*.ntr ;;
+  esac
+}
 
 have_rustc=yes
 command -v rustc >/dev/null || have_rustc=no

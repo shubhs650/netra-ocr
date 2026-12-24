@@ -135,7 +135,12 @@ impl Lines {
                 for i in region.from..region.to {
                     let run = self.runs[i];
                     let threshold = THRESHOLDS[region.level + 1];
-                    self.push_runs(run.row as usize, run.start as usize, run.end as usize, threshold);
+                    self.push_runs(
+                        run.row as usize,
+                        run.start as usize,
+                        run.end as usize,
+                        threshold,
+                    );
                 }
                 if self.runs.len() > from {
                     self.link(from, region.level + 1);
@@ -257,7 +262,8 @@ impl Lines {
         // Sums are about this column, which keeps them small.
         let mid = ((x0 + x1) / 2) as i64;
         let first = runs[0].row as i64;
-        let (mut n, mut sx, mut sy, mut sxx, mut sxy, mut syy) = (0i64, 0i64, 0i64, 0i64, 0i64, 0i64);
+        let (mut n, mut sx, mut sy, mut sxx, mut sxy, mut syy) =
+            (0i64, 0i64, 0i64, 0i64, 0i64, 0i64);
         let (mut sxxx, mut sxxxx, mut sxxy, mut tall) = (0i64, 0i64, 0i64, 0i64);
         for run in runs {
             let (a, b) = (run.start as usize, run.end as usize);
@@ -372,8 +378,7 @@ impl Lines {
             }
         }
         self.slopes.sort_by(|a, b| a.total_cmp(b));
-        let usual =
-            if self.slopes.is_empty() { 0.0 } else { self.slopes[self.slopes.len() / 2] };
+        let usual = if self.slopes.is_empty() { 0.0 } else { self.slopes[self.slopes.len() / 2] };
         for line in &mut self.found {
             // Short lines can't show their own slope, so they take the page's.
             if line.length() < 6.0 * line.height {
@@ -392,16 +397,8 @@ impl Lines {
     }
 }
 
-const NOTHING: Fit = Fit {
-    x0: 0.0,
-    x1: 0.0,
-    y: 0.0,
-    slope: 0.0,
-    bend: 0.0,
-    height: 0.0,
-    thickness: 0.0,
-    weight: 0,
-};
+const NOTHING: Fit =
+    Fit { x0: 0.0, x1: 0.0, y: 0.0, slope: 0.0, bend: 0.0, height: 0.0, thickness: 0.0, weight: 0 };
 
 /// A short piece's slope means little, so its height at the joint is that of its middle.
 fn end_height(line: &Fit, joint: f64) -> f64 {

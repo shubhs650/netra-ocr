@@ -19,3 +19,8 @@ One line of reasoning each, newest last.
 | 2026-12-24 | Child processes open the PDF and render, and the parent watches them | A crash or a hang in PDFium costs one page, not the document |
 | 2026-12-24 | A text layer is not used if images cover half of the page | It is then most likely another engine's OCR of a scan |
 | 2026-12-24 | Workers put pages in order themselves, under a lock | Needs no extra thread, and the output can't depend on how many there are |
+| 2026-12-24 | Pixel steps use integers, and float steps a fixed order of operations | Python, Rattle and rustc then give the same bits, so one text file of checksums tests every step |
+| 2026-12-24 | The page is never rotated; its turn and slope only change where crops are sampled | Lines are resampled once, not twice, and an upright page costs nothing extra |
+| 2026-12-24 | The slope comes from how ink changes along rows, not from the ink itself | Table rules have no such changes. In a trial with 100 made-up pages, wrong quarter turns fell from 2 in 40 to none |
+| 2026-12-24 | The slope's score is added up over windows of 256 px | Summed over the whole width, lines of one column matched the next column's at a wrong slope, and the worst error was 1.2 degrees and not 0.35 |
+| 2026-12-24 | Upside-down pages are found by the reader's confidence | It costs nothing on upright pages, and needs no model of its own |

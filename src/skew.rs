@@ -104,7 +104,8 @@ impl Skew {
         let middle = best.1;
         for slope in [middle - 1, middle + 1] {
             let score = self.score(h, count, slope);
-            let is_flatter = slope.abs() < best.1.abs() || (slope.abs() == best.1.abs() && slope > best.1);
+            let is_flatter =
+                slope.abs() < best.1.abs() || (slope.abs() == best.1.abs() && slope > best.1);
             if score > best.0 || (score == best.0 && is_flatter) {
                 best = (score, slope);
             }

@@ -14,6 +14,9 @@ has the design and its reasons.
 | `reference.rs` | A plain, slow version of every layer, kept as the check on the fast ones |
 | `message.rs` | Reads and checks the [pages](PIPE.md) that the page source sends |
 | `page.rs` | A page's image, and the lines and words read from it |
+| `read.rs` | Reads a page, by the steps in [PIPELINE.md](PIPELINE.md) |
+| `clean.rs`, `skew.rs`, `cut.rs` | From grey to ink, the page's turn and slope, and sampling from it |
+| `lines.rs`, `ctc.rs`, `order.rs` | Line boxes, decoding, and reading order |
 | `queue.rs`, `serve.rs` | A bounded queue, and the workers that each take whole pages |
 | `output.rs` | Plain text, JSON and hOCR |
 | `crc.rs`, `shape.rs` | Checksum, and how a window slides over an image |

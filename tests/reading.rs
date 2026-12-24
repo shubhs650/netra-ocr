@@ -70,7 +70,11 @@ impl Made {
         let mut pixels = vec![77; stride * height];
         for y in 0..self.h {
             for x in 0..self.w {
-                let v = if self.is_turned { self.pixel(self.h, self.w, y, x) } else { self.pixel(self.w, self.h, x, y) };
+                let v = if self.is_turned {
+                    self.pixel(self.h, self.w, y, x)
+                } else {
+                    self.pixel(self.w, self.h, x, y)
+                };
                 pixels[y as usize * stride + x as usize] = v;
             }
         }
@@ -168,9 +172,8 @@ fn made_maps(n: i64, h: i64, w: i64) -> Tensor {
             let (a, b) = (mix(k, n) % (w / 3), w - mix(k, n + 50) % (w / 2));
             let hole = mix(k, n + 90) % w;
             let x = c - w / 2;
-            let middle = 32 * (9 * k + 5)
-                + x * (mix(k, n + 7) % 5 - 2)
-                + (x * x * (n % 3)).div_euclid(64);
+            let middle =
+                32 * (9 * k + 5) + x * (mix(k, n + 7) % 5 - 2) + (x * x * (n % 3)).div_euclid(64);
             if c >= a && c < b && (c - hole).abs() > k % 5 {
                 away = away.min((32 * r - middle).abs());
             }
@@ -214,8 +217,11 @@ fn maps(out: &mut String) {
             show_bits(out, &[q.cx, q.cy, q.ux, q.uy, q.length, q.height, q.bend]);
             out.push('\n');
         }
-        let boxes: Vec<Box> =
-            lines.found.iter().map(|f| Box { x0: f.x0, x1: f.x1, y: f.y, height: f.height }).collect();
+        let boxes: Vec<Box> = lines
+            .found
+            .iter()
+            .map(|f| Box { x0: f.x0, x1: f.x1, y: f.y, height: f.height })
+            .collect();
         out.push_str("order ");
         show_order(out, &order(&boxes));
     }

@@ -123,7 +123,9 @@ pub fn read_page(models: &Models, page: &GreyPage, work: &mut PageWork) -> PageT
     let is_whole = w > 0
         && h > 0
         && page.stride >= w
-        && (h - 1).checked_mul(page.stride).and_then(|n| n.checked_add(w))
+        && (h - 1)
+            .checked_mul(page.stride)
+            .and_then(|n| n.checked_add(w))
             .is_some_and(|n| n <= page.pixels.len());
     if !is_whole {
         return text;
@@ -281,13 +283,7 @@ fn upright_box(fit: &Fit, is_flipped: bool) -> Box {
     }
 }
 
-fn line(
-    reading: &Reading,
-    place: &Place,
-    block: usize,
-    times: usize,
-    limits: [i32; 2],
-) -> Line {
+fn line(reading: &Reading, place: &Place, block: usize, times: usize, limits: [i32; 2]) -> Line {
     let mut line = Line { block, ..Line::default() };
     let mut sum = 0.0;
     for span in &reading.words {
