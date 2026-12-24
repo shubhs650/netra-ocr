@@ -239,6 +239,19 @@ def run(options):
     children = [start(me) for me in range(jobs)]
     for process in children:
         process.start()
+    try:
+        is_whole = watch(children, start, shared, lock, pages)
+    finally:
+        for process in filter(None, children):
+            process.kill()
+    if is_whole:
+        write_all(message(END, len(pages)))
+    return 0 if is_whole else 1
+
+
+def watch(children, start, shared, lock, pages):
+    """Waits for the children, and replaces those that crash or take too long. Returns whether all
+    pages were sent."""
     while any(children):
         for me, process in enumerate(children):
             if process is None:
@@ -254,6 +267,9 @@ def run(options):
             if process.is_alive():
                 continue
             process.join()
+            if process.exitcode == -signal.SIGPIPE:
+                # Nobody reads the pages any more. The child still has the lock.
+                return False
             turn = shared.turn[me]
             if turn >= 0:
                 reason = "took too long" if is_late else "PDFium crashed"
@@ -263,12 +279,11 @@ def run(options):
                 children[me].start()
             elif process.exitcode != 0:
                 print("page source: a child failed", file=sys.stderr)
-                return 1
+                return False
             else:
                 children[me] = None
         time.sleep(0.002)
-    write_all(message(END, len(pages)))
-    return 0
+    return True
 
 
 def chosen(text, total):

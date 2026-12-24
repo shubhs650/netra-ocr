@@ -71,3 +71,70 @@ the noise. The line reader is small enough for the cache, and keeps the old orde
 | 4 | 0.25 s |
 
 So a digital page takes about 23 ms to render, against a budget of 45. Scans are not measured yet.
+
+## 2026-12-24: whole pages (machine A)
+
+**The models here are stand-ins, made only to measure speed.** The line finder is the draft one after
+a minute of training on made-up lines, so it finds a normal number of lines. The line reader has
+random weights, so the text is nonsense. Its low confidence also makes the engine read six lines of
+each page a second time, upside down, which a trained reader would avoid. No accuracy follows from
+this, and the times have to be repeated with the trained models.
+
+The page is a made one of 42 lines at 200 dpi, 1654x2339 px, sent 40 times to
+`build/netra --cores N --stats`. Best of 3 runs, of which the slowest took 36% longer, because other
+tenants share the machine:
+
+| Workers | Time | Pages/s | Against perfect scaling | Peak memory of the engine |
+| --- | --- | --- | --- | --- |
+| 1 | 5.99 s | 6.7 | | 36 MB |
+| 2 | 3.09 s | 12.9 | 97% | 60 MB |
+| 4 | 1.60 s | 24.9 | 93% | 110 MB |
+
+Steps of this page on one thread, `bench/run.sh page`, best of 15:
+
+| Clean | Turn | Scale | Find lines | Fit boxes | Cut | Read lines | Decode | Whole page |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 3.2 ms | 1.8 ms | 2.2 ms | 24.3 ms | 0.6 ms | 6.2 ms | 106.4 ms | 5.1 ms | 150 ms |
+
+A single page, from starting the engine to its end, best of 6. Before this change, more workers made
+no difference to one page:
+
+| Workers | Time |
+| --- | --- |
+| 1 | 163 ms |
+| 2 | 107 ms |
+| 4 | 82 ms |
+
+Cleaning and the line finder stay on one thread, which is about 32 ms of it.
+
+## 2026-12-24: whole pages with the first trained weights (machine A)
+
+Weights: `models/` at commit fbb6874, trained on made pages only, and still in training. Of the
+6,133 words in the paper's text layer, 5,564 also came out of its images (91%), wherever they are on
+the page.
+
+The made A4 page of 42 full lines, on one thread, `bench/run.sh page`, best of 10:
+
+| Clean | Turn | Scale | Find lines | Fit boxes | Cut | Read lines | Decode | Whole page |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 3.1 ms | 1.7 ms | 2.1 ms | 23.5 ms | 0.6 ms | 5.5 ms | 96.9 ms | 5.9 ms | 141 ms |
+
+A digital paper of 15 US Letter pages, "Attention Is All You Need", rendered at 200 dpi. Its pages
+were sent 4 times to `build/netra --cores N --stats`, without the time to render them. Best of 3
+runs, of which the slowest took 38% longer:
+
+| Workers | Time for 60 pages | Pages/s | Against perfect scaling | Peak memory of the engine |
+| --- | --- | --- | --- | --- |
+| 1 | 6.23 s | 9.6 | | 37 MB |
+| 2 | 3.06 s | 19.6 | 102% | 64 MB |
+| 4 | 1.56 s | 38.5 | 100% | 117 MB |
+
+The machine shows its 4 virtual CPUs as 4 cores of one thread each, but other tenants use it too, so
+these can't show a loss of a few percent.
+
+The whole command on the same PDF, with starting Python and rendering, best of 3:
+
+| Command | Time for 15 pages | Per page |
+| --- | --- | --- |
+| `taskset -c 1 ./ocr attn.pdf --ocr-all --cores 1` | 2.13 s | 142 ms |
+| `./ocr attn.pdf --ocr-all --cores 4` | 0.76 s | 51 ms |

@@ -10,6 +10,7 @@ pub mod beam;
 pub mod clean;
 pub mod conv;
 pub mod crc;
+pub mod crew;
 pub mod ctc;
 pub mod cut;
 pub mod dwconv;

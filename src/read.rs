@@ -13,6 +13,8 @@ use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
 use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
 use crate::tensor::Plane;
 use crate::weights::{Error, File};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock, RwLockWriteGuard};
 use std::time::Instant;
 
 /// Positions on a page up to this size fit 16 bits before the point and 16 after it.
@@ -79,7 +81,7 @@ pub const STAGES: [&str; 9] =
 /// One worker's memory. It grows to what the largest page needs, and is then reused.
 #[derive(Default)]
 pub struct PageWork {
-    ink: Ink,
+    share: Share,
     skew: Skew,
     cutter: Cutter,
     plane: Plane,
@@ -97,8 +99,8 @@ impl PageWork {
     }
 
     pub fn bytes(&self) -> usize {
-        self.ink.bytes()
-            + self.skew.bytes()
+        let ink = self.share.0.sheet.read().unwrap_or_else(PoisonError::into_inner).ink.bytes();
+        ink + self.skew.bytes()
             + self.cutter.bytes()
             + self.plane.data.capacity() * size_of::<f32>()
             + self.finder.bytes()
@@ -106,6 +108,96 @@ impl PageWork {
             + self.reader.bytes()
             + self.decoder.bytes()
     }
+}
+
+/// A page whose lines several workers can read. Copies stand for the same page, and its worker
+/// uses it for one page after another.
+#[derive(Clone, Default)]
+pub struct Share(Arc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    /// Everyone who reads lines holds this lock for reading, so while they do, neither the ink nor
+    /// the places change.
+    sheet: RwLock<Sheet>,
+    /// The next of the places to read.
+    next: AtomicUsize,
+    /// What other workers have read, and at which of the places.
+    by_others: Mutex<Vec<(usize, Reading)>>,
+    has_reading: Condvar,
+}
+
+#[derive(Default)]
+struct Sheet {
+    ink: Ink,
+    places: Vec<Place>,
+}
+
+impl Shared {
+    fn lock(&self) -> RwLockWriteGuard<'_, Sheet> {
+        self.sheet.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes one of the places. Nobody else gets the same one.
+    fn take(&self, sheet: &Sheet) -> Option<(usize, Place)> {
+        let i = self.next.fetch_add(1, Ordering::Relaxed);
+        sheet.places.get(i).map(|&place| (i, place))
+    }
+
+    /// Waits until other workers have read `count` lines, and collects them.
+    fn collect(&self, count: usize, readings: &mut [Reading]) {
+        let mut by_others = self.by_others.lock().unwrap_or_else(PoisonError::into_inner);
+        while by_others.len() < count {
+            by_others = self.has_reading.wait(by_others).unwrap_or_else(PoisonError::into_inner);
+        }
+        for (i, reading) in by_others.drain(..) {
+            readings[i] = reading;
+        }
+    }
+}
+
+/// Reads lines of another worker's page until none are left.
+pub fn help(models: &Models, share: &Share, work: &mut PageWork) {
+    let shared = &share.0;
+    // If the page's worker has the lock, these lines are read already.
+    let Ok(sheet) = shared.sheet.try_read() else { return };
+    let mut watch = Watch(Instant::now());
+    while let Some((i, place)) = shared.take(&sheet) {
+        let reading = read_line(models, &sheet.ink, &place, work, &mut watch);
+        shared.by_others.lock().unwrap_or_else(PoisonError::into_inner).push((i, reading));
+        shared.has_reading.notify_one();
+    }
+}
+
+/// Reads the lines at `places` of the shared page, together with those who follow the `call`.
+fn read_lines(
+    models: &Models,
+    share: &Share,
+    places: Vec<Place>,
+    work: &mut PageWork,
+    call: &impl Fn(&Share),
+    watch: &mut Watch,
+) -> Vec<Reading> {
+    let shared = &share.0;
+    let mut readings = Vec::new();
+    readings.resize_with(places.len(), Reading::default);
+    let mut left = places.len();
+    let mut sheet = shared.lock();
+    sheet.places = places;
+    shared.next.store(0, Ordering::Relaxed);
+    drop(sheet);
+    let sheet = shared.sheet.read().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        // Workers may have run out of pages since the last line.
+        if left > 1 {
+            call(share);
+        }
+        let Some((i, place)) = shared.take(&sheet) else { break };
+        readings[i] = read_line(models, &sheet.ink, &place, work, watch);
+        left -= 1;
+    }
+    shared.collect(left, &mut readings);
+    readings
 }
 
 /// Counts the time between laps.
@@ -135,20 +227,28 @@ impl Reading {
     }
 }
 
-/// The page's lines after one of the turns, of which only the probes are read.
-struct Attempt {
-    fits: Vec<Fit>,
-    places: Vec<Place>,
-    readings: Vec<Reading>,
-    /// Lines, of which the first are the probes.
-    sequence: Vec<usize>,
-    is_flipped: bool,
-    certainty: f32,
-    is_sure: bool,
+/// The sum of the characters' confidences, and their mean.
+fn sum_up(readings: &[Reading]) -> (f32, f32) {
+    let sum: f32 = readings.iter().map(|reading| reading.certainty).sum();
+    let count: usize = readings.iter().map(|reading| reading.count).sum();
+    (sum, if count == 0 { 0.0 } else { sum / count as f32 })
+}
+
+/// Reads a page on this thread alone.
+pub fn read_page(models: &Models, page: &GreyPage, work: &mut PageWork) -> PageText {
+    read_shared_page(models, page, work, &|_| ())
 }
 
 /// Reads a page of any size. A page without pixels, or whose rows aren't all there, has no text.
-pub fn read_page(models: &Models, page: &GreyPage, work: &mut PageWork) -> PageText {
+///
+/// It passes a share of the page to `call` before each line, so that others can `help` with it.
+/// The text is the same whether they do or not.
+pub fn read_shared_page(
+    models: &Models,
+    page: &GreyPage,
+    work: &mut PageWork,
+    call: &impl Fn(&Share),
+) -> PageText {
     let (w, h) = (page.width, page.height);
     let mut text = PageText { width: w, height: h, lines: Vec::new() };
     let is_whole = w > 0
@@ -162,11 +262,11 @@ pub fn read_page(models: &Models, page: &GreyPage, work: &mut PageWork) -> PageT
         return text;
     }
     if w.max(h) <= LARGEST_SIDE {
-        read_whole(models, page, 1, work, &mut text);
+        read_whole(models, page, 1, work, call, &mut text);
         return text;
     }
     let (small, times) = shrink(page);
-    read_whole(models, &small, times, work, &mut text);
+    read_whole(models, &small, times, work, call, &mut text);
     text
 }
 
@@ -196,29 +296,40 @@ fn read_whole(
     page: &GreyPage,
     times: usize,
     work: &mut PageWork,
+    call: &impl Fn(&Share),
     text: &mut PageText,
 ) {
     let mut watch = Watch(Instant::now());
-    work.ink.read(page);
+    let share = work.share.clone();
+    let mut sheet = share.0.lock();
+    let ink = &mut sheet.ink;
+    ink.read(page);
     watch.lap(&mut work.nanos, 0);
 
-    let (turn, other) = find_turn(&work.ink.levels[1], &mut work.skew);
+    let (turn, other) = find_turn(&ink.levels[1], &mut work.skew);
+    drop(sheet);
     watch.lap(&mut work.nanos, 1);
+
     let dpi = if page.dpi < LEAST_DPI { USUAL_DPI } else { page.dpi } as f64;
     let least = page.width.max(page.height) as f64 * 1.2 / FINDER_LIMIT * 100.0;
     let dpi = dpi.max(least);
-    let mut attempt = try_turn(models, turn, dpi, work, &mut watch);
+    let mut attempt = try_turn(models, &share, turn, dpi, work, call, &mut watch);
     if let Some(other) = other.filter(|_| !attempt.is_sure) {
-        let second = try_turn(models, other, dpi, work, &mut watch);
+        let second = try_turn(models, &share, other, dpi, work, call, &mut watch);
         if second.certainty > attempt.certainty {
             attempt = second;
         }
     }
 
-    let Attempt { fits, places, mut readings, sequence, is_flipped, .. } = attempt;
-    for &i in sequence.iter().skip(PROBES) {
-        readings[i] = read_line(models, &places[i], work, &mut watch);
+    let Attempt { fits, places, sequence, probed, is_flipped, .. } = attempt;
+    let others = sequence[probed.len()..].iter().map(|&i| places[i]).collect();
+    let others = read_lines(models, &share, others, work, call, &mut watch);
+    let mut readings: Vec<Reading> = Vec::new();
+    readings.resize_with(fits.len(), Reading::default);
+    for (&i, reading) in sequence.iter().zip(probed.into_iter().chain(others)) {
+        readings[i] = reading;
     }
+
     let kept: Vec<usize> = (0..fits.len()).filter(|&i| readings[i].is_text()).collect();
     let boxes: Vec<Box> = kept.iter().map(|&i| upright_box(&fits[i], is_flipped)).collect();
     let limits = [text.width as i32, text.height as i32];
@@ -231,17 +342,34 @@ fn read_whole(
     watch.lap(&mut work.nanos, 8);
 }
 
+/// The page's lines after one of the turns, of which only the probes are read.
+struct Attempt {
+    fits: Vec<Fit>,
+    places: Vec<Place>,
+    /// Numbers of lines. The probes come first, and then all others from top to bottom.
+    sequence: Vec<usize>,
+    probed: Vec<Reading>,
+    is_flipped: bool,
+    certainty: f32,
+    is_sure: bool,
+}
+
 /// Finds the page's lines after a turn, and reads a few of them, also upside down if need be.
 fn try_turn(
     models: &Models,
+    share: &Share,
     (turns, slope): Turn,
     dpi: f64,
     work: &mut PageWork,
+    call: &impl Fn(&Share),
     watch: &mut Watch,
 ) -> Attempt {
     // A tenth of a degree isn't worth sampling the whole page at an angle.
     let slope = if slope.abs() < 2 { 0.0 } else { slope as f64 / SLOPE_UNITS };
-    let frame = work.cutter.finder_input(&work.ink, dpi, turns, slope, false, &mut work.plane);
+    let sheet = share.0.sheet.read().unwrap_or_else(PoisonError::into_inner);
+    let plane = &mut work.plane;
+    let frame = work.cutter.finder_input(&sheet.ink, dpi, turns, slope, false, plane);
+    drop(sheet);
     watch.lap(&mut work.nanos, 2);
     let mut fits = Vec::new();
     if work.plane.h > 0 {
@@ -255,49 +383,36 @@ fn try_turn(
     let mut places: Vec<Place> = fits.iter().map(|fit| fit.on_page(&frame)).collect();
     watch.lap(&mut work.nanos, 4);
 
-    // The probes come first, and then all other lines, from top to bottom.
     let mut sequence: Vec<usize> = (0..fits.len()).collect();
     let far = |i: usize| (fits[i].length() / fits[i].height - PROBE_LENGTH).abs();
     sequence.sort_by(|&a, &b| far(a).total_cmp(&far(b)).then(a.cmp(&b)));
     let probes = PROBES.min(fits.len());
     sequence[probes..].sort_unstable();
-    let mut read = Vec::with_capacity(probes);
-    for &i in &sequence[..probes] {
-        read.push(read_line(models, &places[i], work, watch));
-    }
-    let (mut certainty, mut mean) = sum_up(&read);
+    let mut turned: Vec<Place> = sequence[..probes].iter().map(|&i| places[i]).collect();
+    let mut probed = read_lines(models, share, turned.clone(), work, call, watch);
+    let (mut certainty, mut mean) = sum_up(&probed);
     let mut is_flipped = false;
     if probes > 0 && mean < SURE {
-        let mut turned = Vec::with_capacity(probes);
-        for &i in &sequence[..probes] {
-            let mut place = places[i];
-            turn_over(&mut place);
-            turned.push(read_line(models, &place, work, watch));
-        }
-        let (other_certainty, other_mean) = sum_up(&turned);
+        turned.iter_mut().for_each(turn_over);
+        let readings = read_lines(models, share, turned, work, call, watch);
+        let (other_certainty, other_mean) = sum_up(&readings);
         if other_mean > mean {
-            (certainty, mean, read, is_flipped) = (other_certainty, other_mean, turned, true);
+            (certainty, mean, probed, is_flipped) = (other_certainty, other_mean, readings, true);
             places.iter_mut().for_each(turn_over);
         }
     }
-    let mut readings: Vec<Reading> = Vec::new();
-    readings.resize_with(fits.len(), Reading::default);
-    for (&i, reading) in sequence.iter().zip(read) {
-        readings[i] = reading;
-    }
     let is_sure = mean >= SURE;
-    Attempt { fits, places, readings, sequence, is_flipped, certainty, is_sure }
+    Attempt { fits, places, sequence, probed, is_flipped, certainty, is_sure }
 }
 
-/// The sum of the characters' confidences, and their mean.
-fn sum_up(readings: &[Reading]) -> (f32, f32) {
-    let sum: f32 = readings.iter().map(|reading| reading.certainty).sum();
-    let count: usize = readings.iter().map(|reading| reading.count).sum();
-    (sum, if count == 0 { 0.0 } else { sum / count as f32 })
-}
-
-fn read_line(models: &Models, place: &Place, work: &mut PageWork, watch: &mut Watch) -> Reading {
-    work.cutter.line(&work.ink, place, &mut work.plane);
+fn read_line(
+    models: &Models,
+    ink: &Ink,
+    place: &Place,
+    work: &mut PageWork,
+    watch: &mut Watch,
+) -> Reading {
+    work.cutter.line(ink, place, &mut work.plane);
     watch.lap(&mut work.nanos, 5);
     let scores = models.reader.run(&work.plane, &mut work.reader);
     watch.lap(&mut work.nanos, 6);
