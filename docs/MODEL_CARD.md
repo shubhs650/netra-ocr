@@ -73,7 +73,7 @@ pages use many decorative fonts and strings of random characters, which makes th
 usual print. A single page holds 74% of the errors of the 40 clean pages.
 
 [BENCHMARK.md](BENCHMARK.md) compares Netra with seven other engines on public pages: 0.040 edit
-distance on modern print (OmniDocBench) and 3.7% wrong characters on old print (BHL). The weights of v0.1
+distance on modern print (OmniDocBench) and 3.5% wrong characters on old print (BHL). The weights of v0.1
 had 0.045 and 3.5%.
 
 Other languages, on 453 pages of 138 documents of 2026 that training never saw, half of them damaged

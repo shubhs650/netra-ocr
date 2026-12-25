@@ -7,18 +7,18 @@ are Apache 2.0.
 
 | | Netra | Indra Tiny | Tesseract 5.5 |
 | --- | ---: | ---: | ---: |
-| Pages a second on one core | 4.5 | 1.2 | 1.0 |
-| Pages a second on four cores | 15.4 | 3.9 | 3.2 |
-| Memory with one worker | 64 MB | 458 MB | 118 MB |
+| Pages a second on one core | 4.2 | 1.2 | 1.0 |
+| Pages a second on four cores | 14.3 | 4.2 | 3.4 |
+| Memory with one worker | 71 MB | 483 MB | 116 MB |
 | Errors in modern print (OmniDocBench, edit distance) | 0.040 | 0.083 | 0.090 |
-| Errors in old print (BHL, wrong characters) | 3.7% | 5.7% | 6.4% |
+| Errors in old print (BHL, wrong characters) | 3.5% | 5.7% | 6.4% |
 
 All engines read the same images on the same shared cloud machine with 4 virtual cores at 2.1 GHz. The
 speeds are for Netra on AVX2, while the others could use the CPU's AVX-512. With that, Netra
-reads 5.6 pages a second on one core and 20 on four. Several workers share the weights, so with four,
-each takes 44 MB.
+reads 6.0 pages a second on one core and 22 on four. Several workers share the weights, so with four,
+each takes 46 MB.
 [The benchmark report](docs/BENCHMARK.md) has five more engines, the method, and where Netra loses: on
-modern print PP-OCRv6 makes a quarter to a third fewer errors, at about a ninth of the speed or less.
+modern print PP-OCRv6 makes a quarter to a third fewer errors, at about an eighth of the speed or less.
 
 ## Use it
 
