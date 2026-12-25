@@ -15,6 +15,7 @@ pub mod crc;
 pub mod crew;
 pub mod ctc;
 pub mod cut;
+pub mod dashes;
 pub mod deflate;
 pub mod document;
 pub mod dwconv;

@@ -1201,6 +1201,38 @@ file and the parsed model were in memory at the same time, and each backoff took
 
 The text is the same, and so is the time.
 
+## 2026-12-25: minus signs in tables (machine A)
+
+One in ten negative numbers lost its minus sign, mostly in cells of tables, and with full confidence. All
+versions up to 0.3 have this. The finder's box starts at the digits. The sign is then at the very edge of
+what the readers see, where they take it for a part of a neighbour, or outside of it.
+
+| `train/read_signs.py` | before | now |
+| --- | --- | --- |
+| Signs lost, 251 pages used for tuning (`--split train`) | 242 of 2,375 (10.2%) | **24 of 2,375 (1.0%)** |
+| Signs lost, 61 other pages | 36 of 615 (5.9%) | **17 of 615 (2.8%)** |
+| Numbers with a sign that the PDF doesn't have, same pages for tuning | 107 of 16,832 | 114 of 16,833 |
+| The same, 61 other pages | 23 of 3,574 | 23 of 3,574 |
+
+- **A line now reaches to the end of a dash right beside it**, which is looked for in the finder's image
+  (`src/dashes.rs`). It does so at both ends, so many hyphens of broken words come back too.
+- **Where the dash was told the reason.** With at least 4 columns of the readers' input before it, 1 to 2%
+  were lost, with fewer 43 to 94%, and nearly all of those that began outside.
+- **Most of what is left on the 61 pages, 11 of 17, is in formulas**, such as an exponent.
+- **The numbers that newly got a sign do have one on the page.** In one chart it isn't in the PDF's text,
+  and in formulas such as "1.76 - 0.72i" it stands before the number with a space.
+
+| Errors | before | now |
+| --- | --- | --- |
+| 125 pages of modern PDFs (`read_pdfs.py --first 2`) | 0.443% | **0.437%** |
+| 95 pages of old books (`read_scans.py --page 1`) | 0.201% | 0.201% |
+| 1,217 images of 1 to 8 characters | 4.87% | 4.91% |
+| 868 small images | 1.00% | 1.00% |
+| Tables found with the right rows and cells (`train_structure.py test`, F) | 0.940 | 0.940 |
+| Torn pairs of 35,824 in reading order (`--split test --pages 12`) | 744 | 744 |
+
+A page takes the same time: 98 to 104 ms before and 99 to 101 ms now, for the plain build on one core.
+
 ## 2026-12-25: single lines of names on English pages (machine A)
 
 On an English page, a line that looks like another language was read again by the readers of those, and
