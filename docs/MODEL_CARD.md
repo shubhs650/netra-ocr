@@ -114,17 +114,17 @@ nothing changes.
 
 Hindi, on documents that training never saw. The modern ones are papers, and every other page is damaged
 like a print that was scanned. The old books were printed from 1933 to 1956. Tesseract 5.3.4 got the same
-pixels, with its models for Hindi alone, which did better than those for Hindi and English together.
+pixels, with its model for Hindi alone, which did better than those for Hindi and English together.
 
 | | Pages | Netra | Tesseract |
 | --- | ---: | ---: | ---: |
 | 13 modern papers | 47 | 1.15 | 4.87 |
-| the clean pages of these | 24 | 0.89 | 2.73 |
-| Scans of 7 old books | 109 | 3.03 | 8.20 |
+| Scans of 7 old books | 109 | 2.78 | 7.97 |
 
-In 7 of 40 lines with errors in the papers that we looked at, the file was wrong and Netra was right. In
+Clean pages of the papers have 0.89% errors (Tesseract 2.73%) and damaged ones 1.38% (6.88%). In 7 of 40
+lines with errors in the papers that we looked at, the file was wrong and Netra was right. In
 the old books, the dots over and under letters are what goes wrong most often. 16 more pages were left
-out, since the proofread text belongs to another print. Without the language model, Netra has 4.6% there.
+out, since the proofread text belongs to another print. Without the language model, Netra has 4.4% there.
 
 Structure, on documents that training never saw. A unit counts if it has exactly its lines and its kind,
 so one line too many makes it wrong. "Papers" are 550 pages with their text in XML. "Made" are 868 pages

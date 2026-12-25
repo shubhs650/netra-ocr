@@ -86,7 +86,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 8. **Hindi.** `models/devanagari` has a reader and a language model whose characters are the printed shapes
    of Devanagari, and `src/devanagari.rs` turns them into text. The line over the words tells which pages
    and which single lines are in Hindi (`settle_script` in `src/read.rs`). On 47 pages of 2026, 1.2% of the
-   characters are wrong, against 4.9% with Tesseract, and on 109 pages from old books 3.0% against 8.2%.
+   characters are wrong, against 4.9% with Tesseract, and on 109 pages from old books 2.8% against 8.0%.
    `train/read_hindi.py --tesseract hin` measures it, with `--scans` on the old books. Other languages
    in Devanagari, such as Marathi and Nepali, haven't been tried.
 9. **Next:** a careful reader for all these languages, which only English has so far. Then other parts that are
