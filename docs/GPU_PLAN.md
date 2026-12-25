@@ -12,9 +12,11 @@ places it among the vision-language models on public leaderboards.
 | --- | --- | --- | --- | --- |
 | olmOCR-bench, all 1,403 pages | 55.1 | 65 | 75 | Indra 60.8, OCRia-nano-1 60.9, GLM-OCR 75.2, DeepSeek-OCR-2 76.3 |
 | OmniDocBench English blocks, edit distance | 0.040 | 0.028 | 0.025 | PP-OCRv6 small 0.026 |
-| BHL old print, all 2,165 pages, character error | 2.72% | 2.4% | 2.1% | OCRia-nano-1 4.62%, olmOCR-2 2.78%, LightOnOCR-3 2.46%, dots.mocr 2.10% |
+| BHL old print, all 2,165 pages, character error | 2.72% | 2.4% | 2.1% | OCRia-nano-1 4.62%, PaddleOCR-VL-1.8 2.36%, chandra-ocr-2 2.13% |
 | A page on one AVX2 core | 173 ms | 450 ms | 700 ms | Indra Tiny 710 ms |
 | Memory of one worker | 62 MB | 200 MB | 200 MB | PP-OCRv6 small over 500 MB |
+
+On old print, 0.6 would be third of 33 on the board of 2026-12-25, by its own scoring program run here.
 
 olmOCR-bench is the mean of eight parts. 0.6 has these, and the last columns show what X and X+ need:
 
