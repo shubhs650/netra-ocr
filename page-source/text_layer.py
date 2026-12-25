@@ -4,6 +4,7 @@
 import ctypes
 import itertools
 import math
+import re
 
 from pdfium import IMAGE, PdfiumError, Rect
 
@@ -16,6 +17,18 @@ LOWERED = dict(zip(PLAIN[:10], "₀₁₂₃₄₅₆₇₈₉"))
 VOWELS = frozenset(
     "aeiouyæøœıàáâãäåèéêëìíîïòóôõöùúûüýÿāăąēĕėęěĩīĭįōŏőũūŭůűųŷơưǎǐǒǔǖǘǚǜǟǡǣǫǭǻǽǿȁȃȅȇȉȋȍȏȕȗȧȩȫȭȯȱȳ"
 )
+
+# Words in Devanagari, and what can't be in them: a sign without a letter, and a syllable with a short i as a
+# word of its own. Many fonts give wrong characters for some shapes, or PDFium sees spaces after their signs.
+HINDI = re.compile("[\u0900-\u0963\u0971-\u097f]+")
+WRONG = re.compile(
+    "(?<![\u0904-\u0939\u0958-\u0961\u0972-\u097f\u093c])[\u093c\u093e-\u094d]"
+    "|(?<![\u0900-\u097f])[\u0916-\u0939]\u093f(?![\u0900-\u097f])"
+)
+MOST_WRONG = 0.02  # of the words
+# Fonts like Kruti Dev print Devanagari for Latin letters. These are the commonest words of Hindi then.
+OLD_WORDS = frozenset(("ds", "esa", "dh", "gS", "dk", "vkSj", "ls", "dks", "gSA", "gSa", "Hkh", "fd"))
+MOST_OLD = 0.03
 
 
 def sound_words(pdf, page, width, height):
@@ -105,7 +118,8 @@ def is_sound(pdf, page, codes):
     digits = sum(c.isdigit() for c in shown)
     if len(letters) + digits < 0.4 * len(shown):
         return False
-    if not are_words(letters):
+    text = "".join(map(character, filter(None, codes)))
+    if not are_words(letters) or not is_hindi_sound(text):
         return False
     # Text over a scan comes from some other OCR engine, or is only a stamp.
     box = Rect()
@@ -132,6 +146,17 @@ def are_words(letters):
         return False
     vowels = sum(c in VOWELS for c in latin)
     return 0.2 < vowels / len(latin) < 0.6
+
+
+def is_hindi_sound(text):
+    """Whether the words in Devanagari can be right, if there are any, and those in Latin letters aren't Hindi
+    in an old font."""
+    words = len(HINDI.findall(text))
+    if words > 10 and len(WRONG.findall(text)) > MOST_WRONG * words:
+        return False
+    words = text.split()
+    old = sum(word in OLD_WORDS for word in words)
+    return old < 3 or old < MOST_OLD * len(words)
 
 
 def character(code):
