@@ -1311,3 +1311,20 @@ train with, that is 1,171 lines:
   one wrong character more, and one got one less.
 - **Few English pages are read twice as a whole.** In 2 of the 405 PDFs, one page was taken for another
   language and read again by its readers.
+
+## 2026-12-25: stains and shadows are no pictures (machine A)
+
+On old scans, Word and HTML files got pictures of nothing: of stains, of the shadow in the fold, and of the
+print that shines through from the other side. On 480 pages, one from each of 480 books, about 45 had one.
+Their ink is much paler than a picture's. So now a picture has to have a mean level of 1.5 or more in the
+tiles of its ink (`Tiles`, from 1 to 15), and of 2.5 if it touches the edge of the page.
+
+| Pictures found on two pages each of the other books, 757 pages | before | now |
+| --- | --- | --- |
+| Real ones, of which one is a table | 55 | 55 |
+| False ones, told by eye | 97 | **8** |
+
+- **All 89 that went are false.** The 8 that stay are mostly print from the other side that is nearly black.
+- **Modern PDFs lose pale backgrounds**: on 4,255 pages of 405 PDFs, about 118 of 2,041 pictures go. Of the
+  109 that I looked at, nearly all are ornaments, colored fields or parts of a dark background. But a few
+  are pictures, such as a world map in pale colors, a logo and the photo on a cover.
