@@ -49,8 +49,8 @@ command again after a stop, and it goes on where it was.
   --ocr-all         read each page's image, even if the PDF has the page's text. With --format
                     pdf, this also replaces invisible text that some other program has added
   --language L      the language of all pages. Without it, each page's own words tell. English is
-                    en, and the others are ca, cs, da, de, es, et, fi, fr, ga, hr, hu, is, it, la,
-                    lt, lv, mt, nl, no, pl, pt, ro, sk, sl, sv and tr
+                    en, and the others are ca, cs, da, de, es, et, fi, fr, ga, hi, hr, hu, is, it,
+                    la, lt, lv, mt, nl, no, pl, pt, ro, sk, sl, sv and tr
   --password TEXT   opens an encrypted PDF
   --models FOLDER   other models than those that come with ocr
   --report FILE     a table of all pages, which spreadsheets open, with the share of the words on

@@ -189,8 +189,8 @@ fn runs(out: &mut String, runs: &[Run], is_head: bool) {
         out.push_str("<w:r>");
         if run.is_bold || run.is_italic || is_head {
             out.push_str("<w:rPr>");
-            out.push_str(if run.is_bold || is_head { "<w:b/>" } else { "" });
-            out.push_str(if run.is_italic { "<w:i/>" } else { "" });
+            out.push_str(if run.is_bold || is_head { "<w:b/><w:bCs/>" } else { "" });
+            out.push_str(if run.is_italic { "<w:i/><w:iCs/>" } else { "" });
             out.push_str("</w:rPr>");
         }
         out.push_str("<w:t xml:space=\"preserve\">");
@@ -295,9 +295,11 @@ fn styles(language: &str) -> String {
     let mut out = format!("{}<w:styles xmlns:w=\"{}\">", XML, MAIN);
     out.push_str(
         "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" \
-         w:cs=\"Calibri\"/><w:sz w:val=\"22\"/>",
+         w:cs=\"Nirmala UI\"/><w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/>",
     );
-    out.push_str(&format!("<w:lang w:val=\"{}\"/>", word_name(language)));
+    // Devanagari is one of Word's "complex scripts", which have a language, sizes and a font apart.
+    let complex = if language == "hi" { " w:bidi=\"hi-IN\"" } else { "" };
+    out.push_str(&format!("<w:lang w:val=\"{}\"{}/>", word_name(language), complex));
     out.push_str(
         "</w:rPr></w:rPrDefault>\
          <w:pPrDefault><w:pPr><w:spacing w:after=\"120\" w:line=\"264\" w:lineRule=\"auto\"/></w:pPr>\
@@ -309,7 +311,7 @@ fn styles(language: &str) -> String {
             "<w:style w:type=\"paragraph\" w:styleId=\"Heading{0}\"><w:name w:val=\"heading {0}\"/>\
              <w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:pPr><w:keepNext/>\
              <w:spacing w:before=\"240\" w:after=\"80\"/><w:outlineLvl w:val=\"{1}\"/></w:pPr>\
-             <w:rPr><w:b/><w:sz w:val=\"{2}\"/></w:rPr></w:style>\n",
+             <w:rPr><w:b/><w:bCs/><w:sz w:val=\"{2}\"/><w:szCs w:val=\"{2}\"/></w:rPr></w:style>\n",
             i + 1,
             i,
             size
@@ -323,11 +325,21 @@ fn styles(language: &str) -> String {
         ));
     };
     style("ListParagraph", "List Paragraph", "<w:spacing w:after=\"40\"/>", "");
-    style("Caption", "caption", "<w:keepLines/>", "<w:b/><w:sz w:val=\"19\"/>");
-    style("Note", "Note", "", "<w:color w:val=\"555555\"/><w:sz w:val=\"18\"/>");
+    style(
+        "Caption",
+        "caption",
+        "<w:keepLines/>",
+        "<w:b/><w:bCs/><w:sz w:val=\"19\"/><w:szCs w:val=\"19\"/>",
+    );
+    style(
+        "Note",
+        "Note",
+        "",
+        "<w:color w:val=\"555555\"/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>",
+    );
     style("TOC1", "toc 1", "<w:spacing w:after=\"40\"/>", "");
     let narrow = "<w:spacing w:before=\"20\" w:after=\"20\" w:line=\"240\" w:lineRule=\"auto\"/>";
-    style("TableText", "Table Text", narrow, "<w:sz w:val=\"18\"/>");
+    style("TableText", "Table Text", narrow, "<w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>");
     out.push_str(
         "<w:style w:type=\"table\" w:styleId=\"TableGrid\"><w:name w:val=\"Table Grid\"/><w:tblPr><w:tblBorders>",
     );

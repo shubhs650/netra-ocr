@@ -5,7 +5,9 @@ This is the plain version. `src/heads.rs` does the same in the engine. `train/fi
 the points below, and docs/PIPELINE.md explains the rule.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+from .devanagari import plain
 
 BODY, HEADER, FOOTER, PAGE_NUMBER = "body", "header", "footer", "page number"
 
@@ -225,6 +227,7 @@ class Edges:
 def find_kinds(lines: list[Seen], top: float, bottom: float) -> list[str]:
     """The kind of each line of a page that reaches from `top` to `bottom`."""
     kinds = [BODY] * len(lines)
+    lines = [replace(line, text=plain(line.text)) for line in lines]
     edges = Edges(lines, top, bottom)
     if not edges.is_page():
         return kinds

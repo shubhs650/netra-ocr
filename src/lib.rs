@@ -17,6 +17,7 @@ pub mod ctc;
 pub mod cut;
 pub mod dashes;
 pub mod deflate;
+pub mod devanagari;
 pub mod document;
 pub mod dwconv;
 pub mod elementwise;

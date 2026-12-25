@@ -94,13 +94,18 @@ def match(chars, lines) -> tuple[int, int, list]:
     return errors, marks, wrong
 
 
+def messages(pages) -> bytes:
+    """The pages as the engine takes them."""
+    head = lambda kind, turn, w=0, h=0: struct.pack("<4sHHIIIIIIQ24x", b"NPG1", 1, kind, turn, turn, w, h, w, DPI if w else 0, w * h)
+    parts = [head(1, i, grey.shape[1], grey.shape[0]) + grey.tobytes() for i, grey in enumerate(pages)]
+    return b"".join(parts) + head(4, len(parts))
+
+
 def netra(program: str, models: str, pages, options=()) -> list[tuple[str, list]]:
     """The language of each page, and its lines with their boxes."""
     out = []
-    head = lambda kind, turn, w=0, h=0: struct.pack("<4sHHIIIIIIQ24x", b"NPG1", 1, kind, turn, turn, w, h, w, DPI if w else 0, w * h)
-    parts = [head(1, i, grey.shape[1], grey.shape[0]) + grey.tobytes() for i, grey in enumerate(pages)]
     run = subprocess.run([program, "--models", models, "--cores", "1", "--format", "json", *options],
-                         input=b"".join(parts) + head(4, len(parts)), capture_output=True)
+                         input=messages(pages), capture_output=True)
     if run.returncode:
         raise RuntimeError(run.stderr.decode())
     for page in json.loads(run.stdout)["pages"]:

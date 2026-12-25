@@ -3,8 +3,10 @@
 
     python train/make_language.py models/language.nlm
     python train/make_language.py models/latin/language.nlm --languages --nodes 1200000
+    python train/make_language.py models/devanagari/language.nlm --hindi
 
-The second is for the reader of all languages. It takes about a minute and 4 GB of memory. The texts
+The second is for the reader of all languages, and the third for that of Hindi, whose characters are the
+shapes that devanagari.py describes. The second takes about a minute and 4 GB of memory. The texts
 are those that the lines are made from, in the same mix, so data_sources and DATA_LICENSES.md list
 them all.
 """
@@ -22,12 +24,13 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+from netra import devanagari  # noqa: E402
 from netra.charset import CHARSET, ENGLISH, to_charset  # noqa: E402
 from netra.language import MAGIC, MOST_COST, NO_BACKOFF, UNIT  # noqa: E402
 
 BITS = 8  # for a symbol
 OTHER = 0  # the symbol of rare characters
-ALIKE = ("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹", "₀₁₂₃₄₅₆₇₈₉")  # those of one group share a symbol: 1, 2, 3
+ALIKE = ("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹", "₀₁₂₃₄₅₆₇₈₉", "०१२३४५६७८९")  # those of one group share a symbol: 1, 2, ..
 ENGLISH_SHARE = 0.12  # of the lines in the model of all languages
 WORST = 1e-4  # share of the probability that is left for what has no node
 
@@ -37,6 +40,12 @@ def make_texts(job) -> str:
 
     split, part, count, more, languages = job
     rng = random.Random(f"language {split} {part}")
+    if languages == "hindi":
+        from netra.hinditext import HindiText
+
+        text = HindiText(split, rng)
+        some = (text.line(rng.randint(8, 130)) if rng.random() < 0.3 else text.prose(rng.randint(30, 400)) for _ in range(count))
+        return "\n".join(devanagari.shown(devanagari.closed_up(line)) for line in some)
     text = Text(split, rng, SOURCES | more)
     others = None
     if languages:
@@ -58,9 +67,10 @@ def make_texts(job) -> str:
 def choose_symbols(text: str, charset: str) -> dict[str, int]:
     """Digits share one symbol, since each is as likely as the others, and so do rare characters."""
     counts = Counter(text)
-    symbols = {c: i for i, group in enumerate(ALIKE, 1) for c in group}
+    groups = [group for group in ALIKE if group[0] in charset]
+    symbols = {c: i for i, group in enumerate(groups, 1) for c in group}
     single = sorted((c for c in charset if c not in symbols), key=lambda c: -counts[c])
-    first = len(ALIKE) + 1
+    first = len(groups) + 1
     symbols |= {c: i for i, c in enumerate(single[: (1 << BITS) - first], first)}
     return {c: symbols.get(c, OTHER) for c in charset}
 
@@ -224,20 +234,22 @@ def main():
     p.add_argument("--articles", type=int, default=40)
     p.add_argument("--register", type=int, default=30)
     p.add_argument("--languages", action="store_true", help="for the reader of all languages")
+    p.add_argument("--hindi", action="store_true", help="for the reader of Hindi")
     a = p.parse_args()
     more = {k: n for k, n in (("articles", a.articles), ("register", a.register)) if n}
     start = time.time()
-    jobs = [("train", part, a.lines // 16, more, a.languages) for part in range(16)]
+    languages = "hindi" if a.hindi else a.languages
+    jobs = [("train", part, a.lines // 16, more, languages) for part in range(16)]
     with ProcessPoolExecutor(a.workers) as pool:
         text = "\n".join(pool.map(make_texts, jobs))
     print(f"{len(text) / 1e6:.1f} M characters, {time.time() - start:.0f} s", flush=True)
-    symbols = choose_symbols(text, CHARSET if a.languages else ENGLISH)
+    symbols = choose_symbols(text, devanagari.CHARSET if a.hindi else CHARSET if a.languages else ENGLISH)
     counts = Counts(text, symbols, a.order)
     kept = choose_nodes(counts, a.nodes, max(symbols.values()) + 1)
     write(a.out, symbols, kept, weigh_backoffs(kept))
     print(f"{a.out}: {a.out.stat().st_size / 1e6:.2f} MB, nodes of each length:",
           *(len(keys) for keys, _ in kept), flush=True)
-    bits = bits_per_character(make_texts(("test", 0, 400, more, a.languages)), a.out)
+    bits = bits_per_character(make_texts(("test", 0, 400, more, languages)), a.out)
     print(f"{bits:.3f} bits a character on unseen texts, {time.time() - start:.0f} s")
 
 

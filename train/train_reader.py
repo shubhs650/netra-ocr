@@ -9,6 +9,9 @@ there is one.
 With --languages, it is the reader of all languages in Latin letters. It learns from the lines of
 `make_lines.py --languages` and `make_pdf_lines.py --languages`, and still from English ones. It can start
 from a reader of English, and then each new letter starts as the plain one that it looks like.
+
+With --hindi, it is the reader of Hindi, which knows the English letters too. It learns from the lines of
+`make_lines.py --hindi` and `make_pdf_lines.py --hindi`, and from some English ones.
 """
 
 import sys
@@ -20,7 +23,7 @@ from torch.nn import functional as F
 
 sys.path.insert(0, str(Path(__file__).parent))
 from make_lines import read  # noqa: E402
-from netra import models  # noqa: E402
+from netra import devanagari, models  # noqa: E402
 from netra.charset import BASES, CHARSET, CLASS, ENGLISH  # noqa: E402
 from netra.data import Lines, lower  # noqa: E402
 from netra.languages import RISE  # noqa: E402
@@ -29,6 +32,7 @@ from netra.score import best_path, error_rates  # noqa: E402
 from netra.training import Training, ahead  # noqa: E402
 
 BLANK_BIAS = 3.0
+HINDI_STEPS = 2  # that the reader of Hindi gives for each 4 px, as its signs stand close together
 SHARDS = 8  # that lines are taken from at once
 
 
@@ -56,22 +60,41 @@ def with_more_letters(weights: dict[str, torch.Tensor]) -> dict[str, torch.Tenso
     return out
 
 
+def with_devanagari(weights: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """A reader of English as one of Hindi. The new letters start with small random weights."""
+    last = max((k for k in weights if k.startswith("convs.")), key=lambda k: int(k.split(".")[1])).split(".")[1]
+    out = dict(weights)
+    old, bias = weights[f"convs.{last}.weight"], weights[f"convs.{last}.bias"]
+    count = len(devanagari.CHARSET) - len(ENGLISH)
+    parts = [torch.cat([old, torch.randn(count, *old.shape[1:]) * old.std() * 0.3]) for _ in range(HINDI_STEPS)]
+    out[f"convs.{last}.weight"] = torch.cat(parts)
+    out[f"convs.{last}.bias"] = torch.cat([bias, bias.median().expand(count)]).repeat(HINDI_STEPS)
+    return out
+
+
 class ReaderTraining(Training):
     def __init__(self, a):
-        self.charset = ENGLISH if a.languages is None else CHARSET
+        self.charset = devanagari.CHARSET if a.hindi else ENGLISH if a.languages is None else CHARSET
         self.classes = len(self.charset) + 1
         self.texts = {"model": "reader", "charset": self.charset}
         if a.languages is not None:
             self.texts["rise"] = str(RISE)
-        super().__init__(a, models.READERS[a.arch](self.classes), lambda net: prepare(net, self.classes))
+        steps = HINDI_STEPS if a.hindi else 1
+        super().__init__(a, models.READERS[a.arch](self.classes, steps=steps), lambda net: prepare(net, self.classes))
 
     def started(self, weights):
         few = len(ENGLISH) + 1
         is_english = any(v.ndim == 4 and v.shape[0] == few for k, v in weights.items() if k.startswith("convs."))
+        if self.a.hindi:
+            return with_devanagari(weights) if is_english else weights
         return with_more_letters(weights) if is_english and self.classes > few else weights
 
     def batches(self):
         lines, a = DATA / "lines", self.a
+        if a.hindi:
+            counts = {lines / a.data: SHARDS - 1 - a.real - a.modern, lines / "hindi-real": a.real,
+                      lines / "hindi-pdf": a.modern, lines / "pdf": 1}
+            return ahead(iter(Lines(counts, self.step + a.seed, a.columns, encode=devanagari.encode)))
         if a.languages is not None:
             counts = {lines / a.data: SHARDS - a.real - a.modern - a.languages, lines / "latin-pdf": a.languages,
                       lines / "real": a.real, lines / "pdf": a.modern, lines / "short": a.short, lines / "latin-pdf-short": a.short}
@@ -102,16 +125,16 @@ class ReaderTraining(Training):
     def check(self):
         result = {}
         for name in self.a.check:
-            lines = read(DATA / "lines" / name / "00000.npz")[: self.a.check_lines]
+            lines = read(min((DATA / "lines" / name).glob("*.npz")))[: self.a.check_lines]
             if self.a.languages is not None and not name.startswith("latin"):
                 lines = lower(lines, RISE)
-            rates = error_rates(read_lines(self.net, lines, self.device, self.classes))
+            rates = error_rates(read_lines(self.net, lines, self.device, self.classes, self.a.hindi))
             result[name] = {k: round(v, 3) for k, v in rates.items()}
         return result
 
 
 @torch.no_grad()
-def read_lines(net, lines, device="cpu", classes=len(ENGLISH) + 1):
+def read_lines(net, lines, device="cpu", classes=len(ENGLISH) + 1, hindi=False):
     """Pairs of the true text and what the model reads, a few lines of like width at a time."""
     order = sorted(range(len(lines)), key=lambda i: lines[i][0].shape[1])
     pairs = [None] * len(lines)
@@ -124,7 +147,8 @@ def read_lines(net, lines, device="cpu", classes=len(ENGLISH) + 1):
         scores = steps_of(net(torch.from_numpy(x).to(device)).float(), classes).cpu().numpy()
         for row, j in zip(scores, some):
             steps = scores.shape[1] * lines[j][0].shape[1] // width
-            pairs[j] = (lines[j][1], best_path(row[:steps]))
+            text = devanagari.spelled(best_path(row[:steps], devanagari.CHARSET)) if hindi else best_path(row[:steps])
+            pairs[j] = (devanagari.closed_up(lines[j][1]) if hindi else lines[j][1], text)
     return pairs
 
 
@@ -135,6 +159,7 @@ def main():
     p.add_argument("--modern", type=int, default=0, help="and how many are from modern PDFs")
     p.add_argument("--short", type=int, default=0, help="and how many more have only a number or a word on each line")
     p.add_argument("--languages", type=int, help="the reader of all languages; how many of the shards are from their PDFs")
+    p.add_argument("--hindi", action="store_true", help="the reader of Hindi; one more of the shards is from English PDFs")
     p.add_argument("--check", nargs="*", default=["val-clean", "val-mixed"])
     p.add_argument("--check-lines", type=int, default=2000)
     p.set_defaults(data="train", steps=20000, rate=3e-3, every=2000)

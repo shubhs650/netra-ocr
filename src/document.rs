@@ -3,6 +3,7 @@
 //! A document as its parts: headings, paragraphs, lists, tables and so on, with the text of each.
 //! `markdown.rs`, `html.rs` and `word.rs` write it.
 
+use crate::devanagari::{is_in_word, plain};
 use crate::jpeg_writer;
 use crate::page::{GreyPage, Kind, Line, PageText, Word};
 use crate::pictures::cut;
@@ -267,7 +268,8 @@ fn is_continued(one: &[Run], two: &[Run]) -> bool {
     let start = two.first().and_then(|run| run.text.chars().next());
     let (Some(end), Some(start)) = (end, start) else { return false };
     let is_open = end.is_alphanumeric() || matches!(end, ',' | '-' | '–' | ')' | ']' | '%');
-    is_open && (start.is_lowercase() || start == '(')
+    // Devanagari has no capital letters, but a sentence ends with a stroke.
+    is_open && (start.is_lowercase() || start == '(') || is_in_word(end) && is_in_word(start)
 }
 
 /// Adds text that goes on from one page to the next, which may split a word.
@@ -335,7 +337,8 @@ pub fn blocks(
         }
         block.is_head = line.kind == Kind::Header;
         let mut words = 0;
-        if part.role == Role::Item && line.words.len() > 1 && is_marker(&line.words[0].text) {
+        if part.role == Role::Item && line.words.len() > 1 && is_marker(&plain(&line.words[0].text))
+        {
             block.marker = line.words[0].text.clone();
             words = 1;
         }
@@ -349,7 +352,7 @@ pub fn blocks(
             height: height_of(line) * size.max(1e-3) * points,
             is_bold: 2 * bold.sum::<usize>() > letters,
             is_upper: !line.text.chars().any(|c| c.is_lowercase()),
-            depth: depth_of(&line.words[0].text),
+            depth: depth_of(&plain(&line.words[0].text)),
             indent: ((line.place.x0 - page.ends[0]) / line.place.height.max(1.0)) as f32,
         };
         if part.role == Role::Heading {

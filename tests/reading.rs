@@ -10,6 +10,7 @@ use netra::crc::Crc;
 use netra::ctc::{Char, Decoder};
 use netra::cut::{Cutter, Frame, Place, finder_scale, widen};
 use netra::dashes::reach_dashes;
+use netra::devanagari::{LONG, SPACED, has_headline, spell};
 use netra::heads::find_kinds;
 use netra::hyphens::{body_lines, gain, mark_joints};
 use netra::langid::{Evidence, Languages, respelled};
@@ -49,6 +50,7 @@ fn main() {
     sideways(&mut out);
     joints(&mut out, &language);
     languages(&mut out, folder);
+    shapes(&mut out);
     scores(&mut out, &language);
 
     let (mut failures, mut count) = (0, 0);
@@ -681,6 +683,37 @@ fn languages(out: &mut String, folder: &str) {
         let _ =
             writeln!(out, "{}", lines.iter().map(show_joint).collect::<Vec<String>>().join(" "));
     }
+}
+
+/// Shapes of Devanagari: letters, some that join the next one, signs and a hook.
+const SHAPES: [u32; 15] = [
+    0x915, 0x930, 0x95C, 0x905, 0xE900, 0xE91A, 0xE926, 0x93F, 0x93E, 0x940, 0x902, 0xE940, 0x20,
+    0x61, 0x967,
+];
+
+fn shapes(out: &mut String) {
+    for n in 0..150 {
+        let shape = |k: i64| {
+            let char = char::from_u32(SHAPES[(mix(k, n) % 15) as usize]).unwrap_or(' ');
+            Char { char, class: 0, confidence: 1.0, x0: 0.0, x1: 0.0 }
+        };
+        let mut chars: Vec<Char> = (0..mix(n, 1) % 14).map(shape).collect();
+        spell(&mut chars);
+        let _ = writeln!(out, "shapes {}|", chars.iter().map(|char| char.char).collect::<String>());
+    }
+    out.push_str("headlines ");
+    for n in 0..120 {
+        let least = if n % 2 == 0 { LONG } else { SPACED };
+        let (long, at) = (8 + mix(n, 2) % 40, 3 + mix(n, 3) % 14);
+        let mut crop = Plane::new(32, 20 + mix(n, 1) as usize % 200);
+        for (i, value) in crop.data.iter_mut().enumerate() {
+            let (x, y) = ((i % crop.w) as i64, (i / crop.w) as i64);
+            let is_letter = y > at && y < 26 && mix(x / 3, n) % (2 + n % 5) == 0;
+            *value = (x % long > 2 && y == at || is_letter) as u8 as f32;
+        }
+        out.push(if has_headline(&crop, least) { '1' } else { '0' });
+    }
+    out.push('\n');
 }
 
 fn show_joint(line: &Line) -> String {

@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "train"))
 
 from make_language import Counts, choose_nodes, choose_symbols, weigh_backoffs  # noqa: E402
 from make_language import write as write_language  # noqa: E402
+from netra import devanagari  # noqa: E402
 from netra import pipeline as p  # noqa: E402
 from netra.boxes import repaint  # noqa: E402
 from netra.charset import ENGLISH  # noqa: E402
@@ -494,6 +495,24 @@ def languages():
         yield " ".join(f"{j.line}{'-' if j.keeps_hyphen else '+'}" if j else "." for j in joints)
 
 
+# Shapes of Devanagari: letters, some that join the next one, signs and a hook.
+SHAPES = [0x915, 0x930, 0x95C, 0x905, 0xE900, 0xE91A, 0xE926, 0x93F, 0x93E, 0x940, 0x902, 0xE940, 0x20, 0x61, 0x967]
+
+
+def shapes():
+    """The text of made-up shapes, and which lines have a headline."""
+    for n in range(150):
+        given = [chr(SHAPES[int(mix(k, n)) % len(SHAPES)]) for k in range(int(mix(n, 1)) % 14)]
+        yield f"shapes {devanagari.spelled(''.join(given))}|"
+    found = ""
+    for n in range(120):
+        y, x = np.mgrid[0:32, 0 : 20 + int(mix(n, 1)) % 200].astype(np.int64)
+        long, at = 8 + int(mix(n, 2)) % 40, 3 + int(mix(n, 3)) % 14
+        crop = (x % long > 2) & (y == at) | (y > at) & (y < 26) & (mix(x // 3, n) % (2 + n % 5) == 0)
+        found += "01"[devanagari.has_headline(crop.astype(np.float32), (devanagari.LONG, devanagari.SPACED)[n % 2])]
+    yield f"headlines {found}"
+
+
 def scores():
     language = Language(MODELS / "language.nlm")
     for n, (steps, per_column) in enumerate(((40, 1), (64, 2), (1, 1), (90, 1))):
@@ -596,7 +615,7 @@ if __name__ == "__main__":
     write_models(MODELS)
     write_made_up_language(MODELS / "language.nlm", CHARSET)
     write_made_up_language(MODELS / "latin" / "language.nlm", LATIN)
-    lines = [line for part in (pages, boxes, maps, dashes, two_columns, lists, layouts, head_rows, sideways, joints, languages, scores) for line in part()]
+    lines = [line for part in (pages, boxes, maps, dashes, two_columns, lists, layouts, head_rows, sideways, joints, languages, shapes, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")

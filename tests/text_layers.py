@@ -116,6 +116,15 @@ LETTERS = {
     "Russian in an old font": (False, "Âñå ëþäè ðîæäàþòñÿ ñâîáîäíûìè è ðàâíûìè â ñâî¸ì äîñòîèíñòâå. "),
     "a shifted font": (False, "Cnn jwocp dgkpiu ctg dqtp htgg cpf gswcn kp fkipkva cpf tkijvu. "),
 }
+# Whether Hindi has the characters that it prints. PDFs have all of these.
+HINDI = {
+    "Hindi": (True, "भारत सरकार ने इस योजना के लिए राज्यों को दो हजार करोड़ रुपये दिए हैं और नियम भी बनाए हैं। "),
+    "Hindi with signs apart or twice": (True, "भारत सरकार ने इस योजना के लिए राज्य ों को नहीीं, बल््कि किसान ों को दो हजार रुपये दिए हैैं। "),
+    "Hindi with letters twice": (True, "भारतीय संस्ककृति और हिन्ददी साहित्यय का अध्ययन विश्वविद्यालय में किसान ों के लिए नहीं, बल्ककि सब के लिए है। "),
+    "Hindi with one shape for another": (False, "भारत सरकार ने इस योजना के तलए राज्यों को दो हजार करोड़ रुपये तदए हैं और तनयम भी बनाए हैं। "),
+    "Hindi without its signs": (False, "भरत सरकर न इस यजन क लए रज्य क द हजर करड़ रपय दए ह और नयम भ बनए ह। "),
+    "Hindi in an old font": (False, "Hkkjr ljdkj us bl ;kstuk ds fy, jkT;ksa dks nks gtkj djksM+ #i;s fn, gSa vkSj fu;e Hkh cuk, gSaA "),
+}
 
 
 def main():
@@ -133,6 +142,10 @@ def main():
         if text_layer.are_words([c for c in (3 * text).lower() if c.isalpha()]) != are_words:
             is_good = False
             print(f"FAILED: text in {name} is {'not ' if are_words else ''}taken for words")
+    for name, (is_sound, text) in HINDI.items():
+        if text_layer.is_hindi_sound(8 * text) != is_sound:
+            is_good = False
+            print(f"FAILED: {name} is {'not ' if is_sound else ''}taken for sound")
     if is_good:
         print(f"{len(CASES)} text layers have their words in order and in place")
     sys.exit(not is_good)

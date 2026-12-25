@@ -31,8 +31,9 @@ class Lines:
     `counts` says how many shards of each folder are in use at once, and so how the lines mix. The lines
     of the folders in `lowered` are moved down by that many rows."""
 
-    def __init__(self, counts: dict[Path, int], seed: int, columns: int, lowered: dict[Path, int] = {}):
+    def __init__(self, counts: dict[Path, int], seed: int, columns: int, lowered: dict[Path, int] = {}, encode=encode):
         self.counts, self.columns, self.lowered = counts, columns, lowered
+        self.encode = encode
         self.rng = random.Random(seed)
         self.uses: dict[Path, int] = {}
 
@@ -80,7 +81,7 @@ class Lines:
             # A line may start at any column, so strides see each letter at every phase.
             at = self.rng.randrange(0, max(1, min(8, width - pixels.shape[1] + 1)))
             image[0, :, at : at + pixels.shape[1]] = pixels[:, : width - at]
-        texts = [encode(t) for _, t in batch]
+        texts = [self.encode(t) for _, t in batch]
         return (
             torch.from_numpy(images),
             torch.tensor([c for t in texts for c in t], dtype=torch.long),

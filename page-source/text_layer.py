@@ -4,6 +4,7 @@
 import ctypes
 import itertools
 import math
+import re
 
 from pdfium import IMAGE, PdfiumError, Rect
 
@@ -16,6 +17,29 @@ LOWERED = dict(zip(PLAIN[:10], "₀₁₂₃₄₅₆₇₈₉"))
 VOWELS = frozenset(
     "aeiouyæøœıàáâãäåèéêëìíîïòóôõöùúûüýÿāăąēĕėęěĩīĭįōŏőũūŭůűųŷơưǎǐǒǔǖǘǚǜǟǡǣǫǭǻǽǿȁȃȅȇȉȋȍȏȕȗȧȩȫȭȯȱȳ"
 )
+
+# Words in Devanagari, and what can't be in them: a sign without a letter, and a syllable with a short i as a
+# word of its own. Many fonts give wrong characters for some shapes, or PDFium sees spaces after their signs.
+HINDI = re.compile("[\u0900-\u0963\u0971-\u097f]+")
+WRONG = re.compile(
+    "(?<![\u0904-\u0939\u0958-\u0961\u0972-\u097f\u093c])[\u093c\u093e-\u094d]"
+    "|(?<![\u0900-\u097f])[\u0916-\u0939]\u093f(?![\u0900-\u097f])"
+)
+MOST_WRONG = 0.02  # of the words
+# If one of the commonest letters and signs is rarer than this among so many, a font calls it by another one.
+COMMON, RARE, ENOUGH = "\u093e\u093f\u0947\u0915\u0924\u0928\u0930\u0938", 0.008, 300
+SIGNS = "\u0901-\u0903\u093c\u093e-\u094d"
+# Spaces before a sign, and a sign that comes twice, are in many PDFs. Neither can be meant.
+EXCESS = re.compile(f"[ \xa0]+(?=[{SIGNS}])|([{SIGNS}])(?=\\1)")
+# InDesign has fonts that say the letter after half a letter twice. Some words are like that by right.
+TWICE = re.compile("(?<=\u094d)([\u0915-\u0939])(?=\\1)")
+RIGHT = re.compile(
+    "ध्ययन|प्रत्यय|व्यय|(?:विश्व|सर्व)व(?=[ि्])|(?:र्ववर्त|र्ववत|थर्ववे|र्ववै)|(?<!व)क्तता|प्तता|यत्तता|र्तता|न्तत[ःि]|र्रर"
+)
+MOST_TWICE = 0.01  # of the words
+# Fonts like Kruti Dev print Devanagari for Latin letters. These are the commonest words of Hindi then.
+OLD_WORDS = frozenset(("ds", "esa", "dh", "gS", "dk", "vkSj", "ls", "dks", "gSA", "gSa", "Hkh", "fd"))
+MOST_OLD = 0.03
 
 
 def sound_words(pdf, page, width, height):
@@ -105,7 +129,8 @@ def is_sound(pdf, page, codes):
     digits = sum(c.isdigit() for c in shown)
     if len(letters) + digits < 0.4 * len(shown):
         return False
-    if not are_words(letters):
+    text = "".join(map(character, filter(None, codes)))
+    if not are_words(letters) or not is_hindi_sound(text):
         return False
     # Text over a scan comes from some other OCR engine, or is only a stamp.
     box = Rect()
@@ -132,6 +157,32 @@ def are_words(letters):
         return False
     vowels = sum(c in VOWELS for c in latin)
     return 0.2 < vowels / len(latin) < 0.6
+
+
+def excess_of(text):
+    """The places of characters in Devanagari that are there without need, and of the spaces before signs."""
+    found = {i for part in EXCESS.finditer(text) for i in range(*part.span())}
+    right = {i for part in RIGHT.finditer(text) for i in range(*part.span())}
+    twice = {part.start() for part in TWICE.finditer(text)} - right
+    if len(twice) > MOST_TWICE * len(HINDI.findall(text)):
+        found |= twice
+    return found
+
+
+def is_hindi_sound(text):
+    """Whether the words in Devanagari can be right, if there are any, and those in Latin letters aren't Hindi
+    in an old font."""
+    excess = excess_of(text)
+    text = "".join(c for i, c in enumerate(text) if i not in excess)
+    words = HINDI.findall(text)
+    if len(words) > 10 and len(WRONG.findall(text)) > MOST_WRONG * len(words):
+        return False
+    letters = "".join(words)
+    if len(letters) >= ENOUGH and any(letters.count(c) < RARE * len(letters) for c in COMMON):
+        return False
+    words = text.split()
+    old = sum(word in OLD_WORDS for word in words)
+    return old < 3 or old < MOST_OLD * len(words)
 
 
 def character(code):
@@ -237,8 +288,11 @@ def words_of(pdf, page, textpage, width, height):
         line += 1
         start = len(words)
 
-    for i, code in enumerate(codes):
-        c = character(code)
+    text = "".join(map(character, codes))
+    excess = excess_of(text)
+    for i, c in enumerate(text):
+        if i in excess:
+            continue
         if c in "\r\n":
             if c == "\n":
                 end_line()
@@ -255,7 +309,7 @@ def words_of(pdf, page, textpage, width, height):
                     min(box[0], l.value), min(box[1], b.value),
                     max(box[2], r.value), max(box[3], t.value),
                 ]
-        if code == HYPHEN:
+        if codes[i] == HYPHEN:
             end_line()
     end_line()
     for _, own in itertools.groupby(words, key=lambda word: word[1]):

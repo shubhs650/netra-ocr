@@ -36,6 +36,7 @@ class Style:
     apart: float = 0.0  # ems of space around ; : ! ? and inside quotes, as in old books
     stop: float = 0.0  # more ems of space after a sentence, as in old books and from typewriters
     small: float = 0.78  # size of small capitals, in that of the capitals
+    latin: Font | None = None  # English words are in this font, if the others are in another script
 
     @property
     def top(self):
@@ -158,7 +159,7 @@ class Pen:
                 x += gap if gaps is None else gaps[i - 1]
                 if i == 1 and text[0] in "•■□✓–*" and len(text) > 2 and text[1] == " ":
                     x += self.rng.choice((0, self.rng.uniform(0.3, 3.0))) * style.size
-            font = style.font
+            font = style.latin if style.latin and word.isascii() else style.font
             if style.emphasis is not None and self.rng.random() < 0.3:
                 font = style.emphasis
             if capitals and i in capitals:
@@ -280,17 +281,24 @@ class LineMaker:
             chosen = {i: w.lower() for i, w in chosen.items()}
         return " ".join(w.upper() if i in chosen else w for i, w in enumerate(words)), chosen
 
+    def style_for(self, text: str) -> Style:
+        style = random_style(self.fonts, self.rng, self.size(), self.categories)
+        for _ in range(20):  # a font without a language's letters isn't used for it
+            if style.font.chars.issuperset(self.text.letters_of(text)):
+                break
+            style = random_style(self.fonts, self.rng, self.size(), self.categories)
+        return style
+
+    def fits(self, text: str, columns: int) -> bool:
+        """Some fonts are so narrow that there is less than a column for each letter."""
+        return columns // 4 >= fewest_columns(text)
+
     def raw(self, level: float | None = None):
         """One line before it is cut out: the scan, its box and its text."""
         r = self.rng
         while True:
             text = self.text.short() if self.short and r.random() < self.short else self.text.line(self.length())
-            style = random_style(self.fonts, r, self.size(), self.categories)
-            for _ in range(20):  # a font without a language's letters isn't used for it
-                if style.font.chars.issuperset(self.text.letters_of(text)):
-                    break
-                style = random_style(self.fonts, r, self.size(), self.categories)
-            self.style = style
+            self.style = style = self.style_for(text)
             capitals = None
             if r.random() < 0.06:
                 text, capitals = self.capitals(text)
@@ -317,8 +325,7 @@ class LineMaker:
             except OSError:  # FreeType gives up on a few glyphs with a "raster overflow"
                 continue
             crop = self.crop(grey, box, jitter, text)
-            # Some fonts are so narrow that there is less than a column for each letter.
-            if crop.shape[1] // 4 >= fewest_columns(text) and crop.shape[1] <= 2048:
+            if self.fits(text, crop.shape[1]) and crop.shape[1] <= 2048:
                 return np.round(crop * 255).astype(np.uint8), text
 
 

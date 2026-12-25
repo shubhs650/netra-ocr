@@ -3,7 +3,8 @@
 #
 # Trains all networks from nothing: downloads the fonts and texts, makes the data, trains, and
 # measures the result. First come the line finder and the readers of English, and then, from these, the
-# readers of the other languages in Latin letters. Run the same command again after a stop, and it goes on where it was.
+# readers of the other languages in Latin letters and of Hindi. Run the same command again after a stop, and
+# it goes on where it was.
 #
 #   full    for a computer with a GPU: about 12 million lines, each seen about 4 times
 #   small   for 4 CPU cores and a night
@@ -129,4 +130,31 @@ python train/train_reader.py --run "$size-latin-careful" --arch large --start "$
 python train/quantize.py --lines latin latin-pdf real --reader "$data/runs/$size-latin/reader.ntr" \
   --careful "$data/runs/$size-latin-careful/reader.ntr" --out models/latin --workers "$cores"
 python train/read_languages.py --program build/netra
+
+# Hindi
+if [ ! -f "$data/hindi.done" ]; then
+  python train/fetch_fonts.py --hindi
+  python train/fetch_hindi.py
+  touch "$data/hindi.done"
+fi
+mkdir -p models/devanagari
+python train/make_language.py models/devanagari/language.nlm --hindi --workers "$cores"
+python train/make_lines.py --name hindi-val --hindi --split test --shards 1 --workers 1
+python train/make_lines.py --name hindi --hindi --shards "$shards" --workers "$makers"
+if [ ! -f "$data/hindi-pdf.done" ]; then
+  for round in $(seq 0 $((rounds - 1))); do
+    python train/make_pdf_lines.py --hindi --workers "$cores" --round "$round"
+  done
+  python train/make_pdf_lines.py --hindi --workers "$cores" --split test
+  touch "$data/hindi-pdf.done"
+fi
+# The first reader finds the lines of old books, and the second learns from them too.
+hindi=(--hindi --data hindi --arch "${ARCH:-tall}" --check hindi-real-test hindi-val hindi-pdf-test val-clean)
+quantize_hindi() { python train/quantize.py --lines hindi hindi-pdf --reader "$data/runs/$1/reader.ntr" --out models/devanagari --workers "$cores"; }
+python train/train_reader.py --run "$size-hindi-1" --start "$size-reader" "${hindi[@]}" --modern 2 "${again[@]}"
+quantize_hindi "$size-hindi-1"
+python train/make_scan_lines.py --hindi --models models --workers "$cores"
+python train/train_reader.py --run "$size-hindi" --start "$size-hindi-1" "${hindi[@]}" --real 2 --modern 2 --seed 100003 "${again[@]}"
+quantize_hindi "$size-hindi"
+python train/read_hindi.py --program build/netra
 echo "Done. The new models are in models/."

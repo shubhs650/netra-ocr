@@ -4,8 +4,10 @@
 //! the spacing and the look of the rows at the top and the bottom. `train/netra/heads.py` is the
 //! plain version, and `train/fit_heads.py` finds the points.
 
+use crate::devanagari::{is_devanagari, plain};
 use crate::order::Box;
 use crate::page::{Kind, Line, PageText};
+use std::borrow::Cow;
 
 /// A smaller image is only a part of a page. In rows, and in heights of its lines.
 const FEWEST_ROWS: usize = 5;
@@ -78,7 +80,8 @@ pub fn find_kinds(boxes: &[Box], texts: &[&str], top: f64, bottom: f64) -> Vec<K
     if boxes.len() < FEWEST_ROWS || texts.len() != boxes.len() {
         return kinds;
     }
-    let edges = Edges::new(boxes, texts, top, bottom);
+    let texts: Vec<Cow<str>> = texts.iter().map(|text| in_latin(text)).collect();
+    let edges = Edges::new(boxes, &texts, top, bottom);
     let count = edges.rows.len();
     if count < FEWEST_ROWS || bottom - top < LEAST_HEIGHT * edges.height {
         return kinds;
@@ -91,7 +94,7 @@ pub fn find_kinds(boxes: &[Box], texts: &[&str], top: f64, bottom: f64) -> Vec<K
                 break;
             }
             for &i in &edges.rows[if is_top { k } else { count - 1 - k }] {
-                kinds[i] = if is_page_number(texts[i]) {
+                kinds[i] = if is_page_number(&texts[i]) {
                     Kind::PageNumber
                 } else if is_top {
                     Kind::Header
@@ -102,6 +105,10 @@ pub fn find_kinds(boxes: &[Box], texts: &[&str], top: f64, bottom: f64) -> Vec<K
         }
     }
     kinds
+}
+
+fn in_latin(text: &str) -> Cow<'_, str> {
+    if text.chars().any(is_devanagari) { Cow::Owned(plain(text)) } else { Cow::Borrowed(text) }
 }
 
 /// The boxes of a page's lines, if they are upright.
@@ -125,7 +132,7 @@ pub fn mark_heads(page: &mut PageText, boxes: &[Box]) {
 /// What all rows of a page are compared with.
 struct Edges<'a> {
     boxes: &'a [Box],
-    texts: &'a [&'a str],
+    texts: &'a [Cow<'a, str>],
     top: f64,
     bottom: f64,
     /// The lines side by side, from the top.
@@ -139,7 +146,7 @@ struct Edges<'a> {
 }
 
 impl<'a> Edges<'a> {
-    fn new(boxes: &'a [Box], texts: &'a [&'a str], top: f64, bottom: f64) -> Edges<'a> {
+    fn new(boxes: &'a [Box], texts: &'a [Cow<'a, str>], top: f64, bottom: f64) -> Edges<'a> {
         let mut downwards: Vec<usize> = (0..boxes.len()).collect();
         downwards.sort_by(|&a, &b| boxes[a].y.total_cmp(&boxes[b].y).then(a.cmp(&b)));
         let rows = rows(boxes, &downwards);
@@ -185,7 +192,7 @@ impl<'a> Edges<'a> {
         let width = widths.sum::<f64>() / self.width;
         let away = if is_top { center(0) - self.top } else { self.bottom - center(0) };
         let away = away / (self.bottom - self.top);
-        let texts: Vec<&str> = row.iter().map(|&i| self.texts[i]).collect();
+        let texts: Vec<&str> = row.iter().map(|&i| &*self.texts[i]).collect();
         let text = texts.join(" ");
         let words: Vec<&str> = text.split_whitespace().collect();
         let small: String = text.chars().flat_map(|c| c.to_lowercase()).collect();
