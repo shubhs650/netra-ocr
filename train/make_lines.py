@@ -23,12 +23,13 @@ SHARD = 4096
 _maker = {}
 
 
-def write(path: Path, lines):
-    """Lines side by side in one image, with their widths, and the texts under each other."""
+def write(path: Path, lines, small: bool = False):
+    """Lines side by side in one image, with their widths, and the texts under each other. A `small` file
+    takes a quarter of the space and longer to write."""
     images, texts = zip(*lines)
     part = path.with_suffix(".part")
     with open(part, "wb") as f:
-        np.savez(f, pixels=np.hstack(images), widths=np.array([i.shape[1] for i in images], np.int32),
+        (np.savez_compressed if small else np.savez)(f, pixels=np.hstack(images), widths=np.array([i.shape[1] for i in images], np.int32),
                  texts=np.frombuffer("\n".join(texts).encode(), np.uint8))
     part.rename(path)
 

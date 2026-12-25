@@ -20,9 +20,11 @@ import io
 import json
 import random
 import re
+import struct
 import sys
 import time
 import urllib.request
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -38,6 +40,7 @@ PAGE = "https://archive.org/download/{}/page/n{}_w0.jpg"
 NOT_ITEMS = {"americana", "toronto", "texts"}
 LAST_YEAR = 1928
 DPI = 200
+MOST_BYTES = 80_000_000  # of one run of pages
 LANGUAGES = ("fr", "de", "la", "it", "es", "pt", "nl")
 
 
@@ -125,6 +128,77 @@ def fetch(job) -> str:
     cv2.imwrite(str(part), image)
     part.rename(path)
     return ""
+
+
+class Archive(io.RawIOBase):
+    """A file on a server, of which only the parts that are read get loaded."""
+
+    def __init__(self, url: str):
+        self.url, self.at = url, 0
+        with self.ask("bytes=0-0") as r:
+            self.url, self.size = r.url, int(r.headers["Content-Range"].split("/")[1])
+
+    def ask(self, part: str):
+        request = urllib.request.Request(self.url, headers={"User-Agent": "curl/8", "Range": part})
+        return urllib.request.urlopen(request, timeout=60)
+
+    def part(self, start: int, end: int) -> bytes:
+        for i in range(3):
+            try:
+                with self.ask(f"bytes={start}-{end - 1}") as r:
+                    found = r.read()
+                if len(found) == end - start:
+                    return found
+            except OSError:
+                pass
+            time.sleep(3**i)
+        raise OSError(f"{self.url} breaks off")
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def seek(self, to: int, whence: int = 0) -> int:
+        self.at = to + (0, self.at, self.size)[whence]
+        return self.at
+
+    def readinto(self, buffer) -> int:
+        end = min(self.at + len(buffer), self.size)
+        if end <= self.at:
+            return 0
+        found = self.part(self.at, end)
+        buffer[: len(found)] = found
+        self.at = end
+        return len(found)
+
+
+def run_of_pages(item: str, place: float, count: int, dpi: int):
+    """So many pages in a row in grey, at 200 dpi, from a `place` in the book from 0 to 1. They come in one piece,
+    which is about ten times as fast as asking for each, and less work for the Archive."""
+    import cv2
+    import numpy as np
+
+    archive = Archive(f"https://archive.org/download/{item}/{item}_jp2.zip")
+    with zipfile.ZipFile(io.BufferedReader(archive, 1 << 17)) as z:
+        files = sorted((f for f in z.infolist() if f.filename.endswith(".jp2")), key=lambda f: f.filename)
+    first = min(int(len(files) * place), max(0, len(files) - count))
+    files = files[first : first + count]
+    if not files or any(f.compress_type != zipfile.ZIP_STORED for f in files):
+        return
+    start = min(f.header_offset for f in files)
+    end = max(f.header_offset + f.compress_size for f in files) + 1000  # the names before each file
+    if end - start > MOST_BYTES:
+        return
+    data = archive.part(start, min(end, archive.size))
+    for f in files:
+        at = f.header_offset - start
+        at += 30 + sum(struct.unpack("<HH", data[at + 26 : at + 30]))
+        image = cv2.imdecode(np.frombuffer(data[at : at + f.compress_size], np.uint8), cv2.IMREAD_GRAYSCALE)
+        if image is not None:
+            size = (round(image.shape[1] * DPI / dpi), round(image.shape[0] * DPI / dpi))
+            yield image if dpi == DPI else cv2.resize(image, size, interpolation=cv2.INTER_AREA)
 
 
 def main():

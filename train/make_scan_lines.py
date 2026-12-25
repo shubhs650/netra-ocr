@@ -11,12 +11,18 @@ make_lines.py describes, and DATA/lines/real-test from books that training never
     python train/make_scan_lines.py --marathi --models models --workers 4
 
 make DATA/lines/hindi-real, hindi-real-test and the same for Marathi from the scans that fetch_hindi.py got.
+
+    python train/make_scan_lines.py --stream 48 --folder real-more --workers 8
+
+gets 48 pages of each book itself and keeps only their lines, for the larger readers. The pages of a whole
+library wouldn't fit on the disk.
 """
 
 import argparse
 import re
 import sys
 import time
+import zipfile
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -26,7 +32,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_fonts import get  # noqa: E402
-from fetch_scans import LIST, SCANS  # noqa: E402
+from fetch_scans import LIST, SCANS, run_of_pages  # noqa: E402
 from fetch_text import MIRROR  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
 from netra import devanagari  # noqa: E402
@@ -38,6 +44,7 @@ RUN = 4  # words in a row that are looked up in the book
 MOST_WRONG = 0.3  # a line that reads worse than this isn't sure to be where the text says it is
 MOST_WRONG_BETWEEN = 0.6  # but it may, if both its neighbors are
 PAGES = 25  # that one job reads, as some books have many more than others
+STREAMED = 24  # the same for pages that aren't kept
 _state = {}
 
 
@@ -214,7 +221,7 @@ def lines_of(job) -> tuple[str, list, int, float]:
     from netra import pipeline
     from netra.fastpage import FastPage
 
-    number, item, split, folder, language, first = job
+    number, item, split, folder, language, first, stream = job
     cv2.setNumThreads(1)
     torch.set_num_threads(1)
     pipeline.Page = FastPage
@@ -226,8 +233,15 @@ def lines_of(job) -> tuple[str, list, int, float]:
     except OSError:
         return split, [], 0, 0.0
     lines, count, wrong, length = [], 0, 0, 0
-    for path in sorted((SCANS / item).glob("*[0-9].png"))[first : first + PAGES]:
-        grey = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if stream:
+        try:
+            pages = list(run_of_pages(item, *stream))
+        except (OSError, zipfile.BadZipFile):  # not every book has its pages in such a file
+            pages = []
+    else:
+        paths = sorted((SCANS / item).glob("*[0-9].png"))[first : first + PAGES]
+        pages = (cv2.imread(str(path), cv2.IMREAD_GRAYSCALE) for path in paths)
+    for grey in pages:
         page = FastPage(grey, 200)
         found = models.read(grey)
         count += len(found)
@@ -253,6 +267,9 @@ def main():
     p.add_argument("--name", default="", help="of the list, for its shards and its folder of test lines")
     p.add_argument("--hindi", action="store_true", help="the books of scans_hindi.tsv")
     p.add_argument("--marathi", action="store_true", help="the books of scans_marathi.tsv")
+    p.add_argument("--stream", type=int, default=0, help="get so many pages of each book, and don't keep them")
+    p.add_argument("--split", choices=("train", "test"), help="only books of this one")
+    p.add_argument("--folder", help="in DATA/lines, in place of real")
     a = p.parse_args()
     ours = "hi" if a.hindi else "mr" if a.marathi else None
     a.list = f"scans_{devanagari.LANGUAGES[ours]}.tsv" if ours else a.list
@@ -260,10 +277,18 @@ def main():
     # The generator prints words of these books, and some of them only for tests.
     printed = {r.split("\t")[0]: r.split("\t")[1] for path in SOURCES.glob("books*.tsv") for r in path.read_text().splitlines()}
     rows = [r for r in rows if r[0] not in printed or ours and printed[r[0]] == r[2]]
-    jobs = [(r[0], r[1], r[2], a.models, ours or "auto", first)
-            for r in rows for first in range(0, len([*(SCANS / r[1]).glob("*[0-9].png")]), PAGES)]
+    rows = [r for r in rows if a.split in (None, r[2])]
+    if a.stream:
+        # Some pages of every book come first, so that a run can be stopped. The places lie in the inner part of
+        # the book, as the rest has titles, lists and covers.
+        parts = max(1, a.stream // STREAMED)
+        jobs = [(r[0], r[1], r[2], a.models, ours or "auto", 0, (0.15 + 0.7 * (k + 0.5) / parts, STREAMED, int(r[4])))
+                for k in range(parts) for r in rows if int(r[3]) * 0.7 > a.stream]
+    else:
+        jobs = [(r[0], r[1], r[2], a.models, ours or "auto", first, None)
+                for r in rows for first in range(0, len([*(SCANS / r[1]).glob("*[0-9].png")]), PAGES)]
     waiting, shards, total, read, start = {"train": [], "test": []}, Counter(), 0, 0, time.time()
-    kind = f"{devanagari.LANGUAGES[ours]}-real" if ours else "real"
+    kind = a.folder or (f"{devanagari.LANGUAGES[ours]}-real" if ours else "real")
     folders = {"train": DATA / "lines" / kind, "test": DATA / "lines" / f"{kind}-test{a.name and '-'}{a.name}"}
     for folder in folders.values():
         folder.mkdir(parents=True, exist_ok=True)
@@ -273,7 +298,7 @@ def main():
         lines = waiting[split]
         while len(lines) >= least and lines:
             some, lines[:] = lines[:SHARD], lines[SHARD:]
-            write(folders[split] / f"{a.name}{a.first:04d}-{shards[split]:03d}.npz", some)
+            write(folders[split] / f"{a.name}{a.first:04d}-{shards[split]:03d}.npz", some, small=a.stream > 0)
             shards[split] += 1
 
     with ProcessPoolExecutor(a.workers) as pool:
@@ -285,7 +310,7 @@ def main():
             if split == "train" and len(waiting[split]) >= 4 * SHARD:
                 rng.shuffle(waiting[split])
             flush(split, 4 * SHARD)
-            if n % 20 == 0 or n == len(jobs):
+            if n % 20 == 0 or n == len(jobs) or a.stream and not count:
                 print(f"{n} of {len(jobs)} parts of books, {total} of {read} lines, {time.time() - start:.0f} s", flush=True)
     for split, lines in waiting.items():
         rng.shuffle(lines)

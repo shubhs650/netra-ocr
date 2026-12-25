@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# usage: train/gpu/start.sh HOME [supervise.py's options]
+#
+# Starts the jobs of HOME/data/work/plan.toml, or of train/gpu/plan.toml if that isn't there yet, and returns
+# at once. If they are at work already, it only says so.
+set -euo pipefail
+home=$1
+shift
+cd "$(dirname "$0")/../.."
+export NETRA_DATA=$home/data PATH=$home/venv/bin:$PATH NUMBA_CACHE_DIR=/tmp/numba OPENCV_LOG_LEVEL=ERROR
+export PYTHONUNBUFFERED=1 OMP_NUM_THREADS=2
+work=$NETRA_DATA/work
+mkdir -p "$work"
+if [ -f "$work/pid" ] && kill -0 "$(cat "$work/pid")" 2>/dev/null; then
+  echo "at work already, as process $(cat "$work/pid")"
+  exit 0
+fi
+[ -f "$work/plan.toml" ] || cp train/gpu/plan.toml "$work/plan.toml"
+setsid nohup python train/gpu/supervise.py "$work/plan.toml" --work "$work" "$@" >>"$work/supervise.log" 2>&1 </dev/null &
+echo $! >"$work/pid"
+sleep 2
+tail -n 5 "$work/supervise.log"

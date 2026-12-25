@@ -1,0 +1,5 @@
+# The jobs for a rented GPU. train/gpu/supervise.py says what each word means, and docs/GPU_PLAN.md why these.
+
+[[job]]
+name = "look"
+command = "nvidia-smi; df -h; free -g"
