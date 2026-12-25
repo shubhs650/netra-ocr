@@ -11,8 +11,8 @@ With --languages, it is the reader of all languages in Latin letters. It learns 
 from a reader of English, and then each new letter starts as the plain one that it looks like.
 
 With --hindi, it is the reader of Hindi and Marathi, which knows the English letters too. It learns from the
-lines of `make_lines.py --hindi` and `make_pdf_lines.py --hindi`, from some English ones, and with --marathi
-from those of the same scripts with --marathi.
+lines of `make_lines.py --hindi`, `make_pdf_lines.py --hindi` and `make_scan_lines.py --hindi`, from some
+English ones, and with --marathi from those that these scripts make with --marathi.
 """
 
 import sys
@@ -106,8 +106,10 @@ class ReaderTraining(Training):
     def batches(self):
         lines, a = DATA / "lines", self.a
         if a.hindi:
-            counts = {lines / a.data: SHARDS - 1 - a.real - a.modern - 2 * a.marathi, lines / "hindi-real": a.real,
-                      lines / "hindi-pdf": a.modern, lines / "marathi": a.marathi, lines / "marathi-pdf": a.marathi, lines / "pdf": 1}
+            old = a.real // 2 if a.marathi else 0
+            counts = {lines / a.data: SHARDS - 1 - a.real - a.modern - 2 * a.marathi, lines / "hindi-real": a.real - old,
+                      lines / "hindi-pdf": a.modern, lines / "marathi": a.marathi, lines / "marathi-real": old,
+                      lines / "marathi-pdf": a.marathi, lines / "pdf": 1}
             return ahead(iter(Lines(counts, self.step + a.seed, a.columns, encode=devanagari.encode)))
         if a.languages is not None:
             counts = {lines / a.data: SHARDS - a.real - a.modern - a.languages, lines / "latin-pdf": a.languages,

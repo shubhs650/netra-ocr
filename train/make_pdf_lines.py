@@ -21,8 +21,8 @@ reader that checks them may not know their accents, so those don't count. But so
     python train/make_pdf_lines.py --hindi [--reader RUN/reader.ntr]
     python train/make_pdf_lines.py --marathi [--reader RUN/reader.ntr]
 
-make DATA/lines/hindi-pdf and marathi-pdf from the documents of fetch_hindi.py. As long as there is no reader of Hindi to
-check their lines, only the words can tell which ones are right.
+make DATA/lines/hindi-pdf and marathi-pdf from the documents of fetch_hindi.py. As long as there is no reader
+of these to check the lines, only the words can tell which ones are right.
 """
 
 import argparse

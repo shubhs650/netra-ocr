@@ -33,14 +33,13 @@ import numba
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from fetch_hindi import SCAN_LIST  # noqa: E402
+from fetch_hindi import pdf_list, scan_list  # noqa: E402
 from fetch_pdfs import PDFS  # noqa: E402
 from fetch_scans import SCANS  # noqa: E402
 from netra.damage import damage  # noqa: E402
 from netra.devanagari import LANGUAGES, cleaned, with_visarga  # noqa: E402
 from netra.hindipdf import HindiPage, is_sound, old_fonts, text_of  # noqa: E402
 from netra.kokila import opened  # noqa: E402
-from netra.paths import SOURCES  # noqa: E402
 from netra.score import distance  # noqa: E402
 from read_languages import messages  # noqa: E402
 from read_pdfs import DPI, LARGEST, tidy  # noqa: E402
@@ -188,7 +187,7 @@ def main():
     a = p.parse_args()
     if a.tesseract == []:
         a.tesseract = [{"hi": "hin", "mr": "mar"}[a.language]]
-    with open(SCAN_LIST if a.scans else SOURCES / f"pdfs_{LANGUAGES[a.language]}.tsv") as f:
+    with open((scan_list if a.scans else pdf_list)(a.language)) as f:
         rows = [r for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split]
     names = [r["archive"] for r in rows] if a.scans else [r["name"] for r in rows if (PDFS / f"{r['name']}.pdf").exists()]
     sums, guesses, wrong, documents = Counter(), Counter(), [], set()

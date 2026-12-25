@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Downloads what the reader of Hindi and Marathi learns from: PDFs into DATA/pdfs, and texts into DATA/text/hindi
-or DATA/text/marathi, one paragraph a line.
+"""Downloads what the reader of Hindi and Marathi learns from: PDFs into DATA/pdfs, and texts into
+DATA/text/hindi or DATA/text/marathi, one paragraph a line.
 
     python train/fetch_hindi.py            what the lists name
     python train/fetch_hindi.py --marathi  the same for Marathi
     python train/fetch_hindi.py --update   looks for documents again
 
-`train/data_sources/pdfs_hindi.tsv` or `pdfs_marathi.tsv` lists the PDFs: papers from Zenodo under CC BY 4.0 that were first
-published in 2026. The texts are what these say where their fonts name the right characters, sentences from
-Tatoeba, and the proofread pages of books from Wikisource that were printed until 1930, which
-`books_hindi.tsv` lists. For some Hindi books, `scans_hindi.tsv` names the scan at the Internet Archive that Wikisource
-typed, or another print of the same book. Their pages go to DATA/scans, for `make_scan_lines.py --hindi`.
+`train/data_sources/pdfs_hindi.tsv` and `pdfs_marathi.tsv` list the PDFs: papers from Zenodo under CC BY 4.0 that
+were first published in 2026. The texts are what these say where their fonts name the right characters,
+sentences from Tatoeba, and the proofread pages of books from Wikisource that were printed until 1930, which
+`books_hindi.tsv` and `books_marathi.tsv` list. For some books, `scans_hindi.tsv` and `scans_marathi.tsv` name
+the scan at the Internet Archive that Wikisource typed, or another print of the same book. Their pages go to
+DATA/scans, for `make_scan_lines.py`.
 """
 
 import argparse
@@ -37,7 +38,6 @@ from netra.devanagari import LANGUAGES, cleaned, is_known, with_visarga  # noqa:
 from netra.hindipdf import paragraphs  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
 
-SCAN_LIST = SOURCES / "scans_hindi.tsv"
 HEIGHT = 2000  # of a scanned page; the Archive doesn't know how large these books were
 WIKISOURCE = "https://dumps.wikimedia.org/{0}wikisource/latest/{0}wikisource-latest-pages-articles.xml.bz2"
 NUMBERS = {"hi": (250, 252), "mr": (104, 106)}  # Wikisource's kinds for a book's pages and its description
@@ -55,6 +55,10 @@ MOST = 480
 
 def pdf_list(language: str) -> Path:
     return SOURCES / f"pdfs_{LANGUAGES[language]}.tsv"
+
+
+def scan_list(language: str) -> Path:
+    return SOURCES / f"scans_{LANGUAGES[language]}.tsv"
 
 
 def zenodo(language: str) -> list[dict]:
@@ -227,12 +231,12 @@ def fetch_scan(job) -> str:
     return ""
 
 
-def scans():
+def scans(language: str):
     """The proofread pages of the books in the list, and their text in DATA/scans/ITEM.txt and, for tests, ITEM/PAGE.txt."""
-    with open(SCAN_LIST) as f:
+    with open(scan_list(language)) as f:
         rows = {r["file"]: r for r in csv.DictReader(f, delimiter="\t")}
     pages = {book: {} for book in rows}
-    for is_page, title, text in wiki_pages("hi"):
+    for is_page, title, text in wiki_pages(language):
         book, _, number = title.rpartition("/")
         if is_page and book in rows and number.isdecimal() and re.search(r'quality level="[34]"', text):
             pages[book][int(number)] = " ".join(without_markup(text))
@@ -272,8 +276,8 @@ def main():
     if a.only in (None, "texts"):
         texts(language)
         documents(language)
-    if a.only in (None, "scans") and not a.marathi:
-        scans()
+    if a.only in (None, "scans"):
+        scans(language)
 
 
 if __name__ == "__main__":
