@@ -2,7 +2,8 @@
 # usage: train/gpu/start.sh HOME [supervise.py's options]
 #
 # Starts the jobs of HOME/data/work/plan.toml, or of train/gpu/plan.toml if that isn't there yet, and returns
-# at once. If they are at work already, it only says so.
+# at once. If they are at work already, it only says so. When all is done, a Runpod machine stops itself. Never
+# more than 60 hours go by, over all starts, unless --hours says so.
 set -euo pipefail
 home=$1
 shift
@@ -16,7 +17,9 @@ if [ -f "$work/pid" ] && kill -0 "$(cat "$work/pid")" 2>/dev/null; then
   exit 0
 fi
 [ -f "$work/plan.toml" ] || cp train/gpu/plan.toml "$work/plan.toml"
-setsid nohup python train/gpu/supervise.py "$work/plan.toml" --work "$work" "$@" >>"$work/supervise.log" 2>&1 </dev/null &
+end=(--hours 60)
+[ -n "${RUNPOD_POD_ID:-}" ] && end+=(--at-end train/gpu/end.sh)
+setsid nohup python train/gpu/supervise.py "$work/plan.toml" --work "$work" "${end[@]}" "$@" >>"$work/supervise.log" 2>&1 </dev/null &
 echo $! >"$work/pid"
 sleep 2
 tail -n 5 "$work/supervise.log"

@@ -1,5 +1,146 @@
-# The jobs for a rented GPU. train/gpu/supervise.py says what each word means, and docs/GPU_PLAN.md why these.
+# The jobs for a rented GPU. train/gpu/supervise.py says what each word means, and docs/GPU_PLAN.md says why these.
+#
+# The hours are for one RTX 3090 with 16 cores. Jobs without `memory` need only the CPU and the network, and run
+# beside the training. Jobs go in the order of this file, so the trials of all networks come before the long runs.
+
+# ---- Data. What takes long to make comes from our own sessions; train/gpu/upload.sh sends it.
 
 [[job]]
-name = "look"
-command = "nvidia-smi; df -h; free -g"
+name = "speed"
+memory = 20
+hours = 0.05
+command = "nvidia-smi; python train/gpu/measure.py"
+
+[[job]]
+name = "pack"
+cores = 6
+command = """
+until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+python train/pack_lines.py broad real real-more pdf pdf-more latin-pdf short pdf-short --workers 6"""
+
+[[job]]
+name = "fonts"
+command = "python train/fetch_fonts.py"
+
+[[job]]
+name = "texts"
+command = "python train/fetch_text.py && python train/fetch_languages.py --only texts"
+
+# 4 million made lines while the trials run, for the long runs.
+[[job]]
+name = "made-lines"
+after = ["fonts", "texts", "pack"]
+cores = 9
+command = """
+python train/make_lines.py --broad --name broad --first 100 --shards 1000 --workers 9
+python train/pack_lines.py broad --workers 9"""
+
+# ---- Reader: trials of 20 minutes, each with one thing changed.
+
+[[job]]
+name = "trial-base"
+after = ["pack"]
+memory = 20
+hours = 0.4
+command = "python train/train_broad.py --run trial-base --arch broad-s --hours 0.33 --checks 3 --mix $(cat train/gpu/mix)"
+
+[[job]]
+name = "trial-guide-0"
+after = ["pack"]
+memory = 20
+hours = 0.4
+command = "python train/train_broad.py --run trial-guide-0 --arch broad-s --hours 0.33 --checks 3 --mix $(cat train/gpu/mix) --guide 0"
+
+[[job]]
+name = "trial-guide-1"
+after = ["pack"]
+memory = 20
+hours = 0.4
+command = "python train/train_broad.py --run trial-guide-1 --arch broad-s --hours 0.33 --checks 3 --mix $(cat train/gpu/mix) --guide 1"
+
+[[job]]
+name = "trial-wear-0"
+after = ["pack"]
+memory = 20
+hours = 0.4
+command = "python train/train_broad.py --run trial-wear-0 --arch broad-s --hours 0.33 --checks 3 --mix $(cat train/gpu/mix) --wear 0 --wear-real 0"
+
+[[job]]
+name = "trial-wear-half"
+after = ["pack"]
+memory = 20
+hours = 0.4
+command = "python train/train_broad.py --run trial-wear-half --arch broad-s --hours 0.33 --checks 3 --mix $(cat train/gpu/mix) --wear 0.4 --wear-real 0.2"
+
+[[job]]
+name = "trial-rate-up"
+after = ["pack"]
+memory = 20
+hours = 0.4
+command = "python train/train_broad.py --run trial-rate-up --arch broad-s --hours 0.33 --checks 3 --mix $(cat train/gpu/mix) --rate 8e-3"
+
+[[job]]
+name = "trial-rate-down"
+after = ["pack"]
+memory = 20
+hours = 0.4
+command = "python train/train_broad.py --run trial-rate-down --arch broad-s --hours 0.33 --checks 3 --mix $(cat train/gpu/mix) --rate 2e-3"
+
+[[job]]
+name = "trial-two-letters"
+after = ["pack"]
+memory = 20
+hours = 0.4
+command = "python train/train_broad.py --run trial-two-letters --arch broad-s --hours 0.33 --checks 3 --mix $(cat train/gpu/mix) --letters 2"
+
+[[job]]
+name = "choose-reader"
+after = ["trial-base", "trial-guide-0", "trial-guide-1", "trial-wear-0", "trial-wear-half", "trial-rate-up", "trial-rate-down", "trial-two-letters"]
+command = """
+python train/gpu/choose.py $NETRA_DATA/work/reader-options trial-base \
+  "trial-guide-0=--guide 0" \
+  "trial-guide-1=--guide 1" \
+  "trial-wear-0=--wear 0 --wear-real 0" \
+  "trial-wear-half=--wear 0.4 --wear-real 0.2" \
+  "trial-rate-up=--rate 8e-3" \
+  "trial-rate-down=--rate 2e-3" \
+  "trial-two-letters=--letters 2""""
+
+# ---- Reader: long runs. The large one comes first, as the small ones learn from it.
+
+[[job]]
+name = "reader-l"
+after = ["choose-reader", "made-lines"]
+memory = 20
+hours = 8.3
+command = "python train/train_broad.py --run reader-l --arch broad-l --hours 8 --mix $(cat train/gpu/mix) $(cat $NETRA_DATA/work/reader-options)"
+
+[[job]]
+name = "reader-m"
+after = ["reader-l"]
+memory = 20
+hours = 4.2
+command = "python train/train_broad.py --run reader-m --arch broad-m --hours 4 --teacher reader-l --mix $(cat train/gpu/mix) $(cat $NETRA_DATA/work/reader-options)"
+
+[[job]]
+name = "reader-s"
+after = ["reader-l"]
+memory = 20
+hours = 2.7
+command = "python train/train_broad.py --run reader-s --arch broad-s --hours 2.5 --teacher reader-l --mix $(cat train/gpu/mix) $(cat $NETRA_DATA/work/reader-options)"
+
+[[job]]
+name = "reader-tall"
+after = ["reader-l"]
+memory = 20
+hours = 2.2
+command = "python train/train_broad.py --run reader-tall --arch tall --hours 2 --teacher reader-l --mix $(cat train/gpu/mix) $(cat $NETRA_DATA/work/reader-options)"
+
+# ---- Fills gaps: the large reader goes on learning, from where its long run ended.
+
+[[job]]
+name = "reader-l-more"
+after = ["reader-l"]
+filler = true
+memory = 20
+command = "python train/train_broad.py --run reader-l-more --arch broad-l --start reader-l --hours 8 --rate 1.5e-3 --seed 2 --mix $(cat train/gpu/mix) $(cat $NETRA_DATA/work/reader-options)"

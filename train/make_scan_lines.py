@@ -12,7 +12,7 @@ make_lines.py describes, and DATA/lines/real-test from books that training never
 
 make DATA/lines/hindi-real, hindi-real-test and the same for Marathi from the scans that fetch_hindi.py got.
 
-    python train/make_scan_lines.py --stream 48 --folder real-more --workers 8
+    python train/make_scan_lines.py --stream 48 --folder real-more --workers 4
 
 gets 48 pages of each book itself and keeps only their lines, for the larger readers. The pages of a whole
 library wouldn't fit on the disk.
@@ -24,7 +24,7 @@ import sys
 import time
 import zipfile
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import numba
@@ -32,11 +32,12 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_fonts import get  # noqa: E402
-from fetch_scans import LIST, SCANS, run_of_pages  # noqa: E402
+from fetch_scans import LIST, SCANS, grey_page, run_of_pages  # noqa: E402
 from fetch_text import MIRROR  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
 from netra import devanagari  # noqa: E402
 from netra.charset import ENGLISH, plain, to_charset  # noqa: E402
+from netra.languages import RISE  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
 from netra.score import distance  # noqa: E402
 
@@ -45,6 +46,7 @@ MOST_WRONG = 0.3  # a line that reads worse than this isn't sure to be where the
 MOST_WRONG_BETWEEN = 0.6  # but it may, if both its neighbors are
 PAGES = 25  # that one job reads, as some books have many more than others
 STREAMED = 24  # the same for pages that aren't kept
+DOWNLOADS = 14  # at once
 _state = {}
 
 
@@ -232,12 +234,10 @@ def lines_of(job) -> tuple[str, list, int, float]:
         book = Book((SCANS / f"{item}.txt").read_text() if language in devanagari.LANGUAGES else book_text(number))
     except OSError:
         return split, [], 0, 0.0
-    lines, count, wrong, length = [], 0, 0, 0
+    lines, count, wrong, length, rise = [], 0, 0, 0, 0
     if stream:
-        try:
-            pages = list(run_of_pages(item, *stream))
-        except (OSError, zipfile.BadZipFile):  # not every book has its pages in such a file
-            pages = []
+        raws, dpi, rise = stream
+        pages = (page for raw in raws if (page := grey_page(raw, dpi)) is not None)
     else:
         paths = sorted((SCANS / item).glob("*[0-9].png"))[first : first + PAGES]
         pages = (cv2.imread(str(path), cv2.IMREAD_GRAYSCALE) for path in paths)
@@ -248,13 +248,28 @@ def lines_of(job) -> tuple[str, list, int, float]:
         for line, true in zip(found, match(book, [x.text for x in found], hindi_knows if language in devanagari.LANGUAGES else is_english)):
             if true is None:
                 continue
-            crop = page.cut(line.place)
+            crop = page.cut(line.place, rise) if rise else page.cut(line.place)
             if crop.shape[1] > 2048 or crop.shape[1] // 4 < len(true) * 1.1 + 1:
                 continue
             wrong += distance(plain(true), plain(line.text))
             length += len(true)
             lines.append((np.round(crop * 255).astype(np.uint8), true))
     return split, lines, count, wrong / max(length, 1)
+
+
+def streamed(jobs, pool):
+    """The results of `lines_of`, for pages that aren't on the disk. While some come in, others are read."""
+
+    def one(job):
+        *rest, (place, dpi, rise) = job
+        try:
+            raws = run_of_pages(rest[1], place, STREAMED)
+        except (OSError, zipfile.BadZipFile):  # not every book has its pages in such a file
+            raws = []
+        return pool.submit(lines_of, (*rest, (raws, dpi, rise))).result()
+
+    with ThreadPoolExecutor(DOWNLOADS) as threads:
+        yield from threads.map(one, jobs)
 
 
 def main():
@@ -268,6 +283,7 @@ def main():
     p.add_argument("--hindi", action="store_true", help="the books of scans_hindi.tsv")
     p.add_argument("--marathi", action="store_true", help="the books of scans_marathi.tsv")
     p.add_argument("--stream", type=int, default=0, help="get so many pages of each book, and don't keep them")
+    p.add_argument("--rise", action="store_true", help="cut the lines with room for the marks on capitals")
     p.add_argument("--split", choices=("train", "test"), help="only books of this one")
     p.add_argument("--folder", help="in DATA/lines, in place of real")
     a = p.parse_args()
@@ -282,7 +298,7 @@ def main():
         # Some pages of every book come first, so that a run can be stopped. The places lie in the inner part of
         # the book, as the rest has titles, lists and covers.
         parts = max(1, a.stream // STREAMED)
-        jobs = [(r[0], r[1], r[2], a.models, ours or "auto", 0, (0.15 + 0.7 * (k + 0.5) / parts, STREAMED, int(r[4])))
+        jobs = [(r[0], r[1], r[2], a.models, ours or "auto", 0, (0.15 + 0.7 * (k + 0.5) / parts, int(r[4]), RISE * a.rise))
                 for k in range(parts) for r in rows if int(r[3]) * 0.7 > a.stream]
     else:
         jobs = [(r[0], r[1], r[2], a.models, ours or "auto", first, None)
@@ -302,7 +318,7 @@ def main():
             shards[split] += 1
 
     with ProcessPoolExecutor(a.workers) as pool:
-        for n, (split, lines, count, wrong) in enumerate(pool.map(lines_of, jobs), 1):
+        for n, (split, lines, count, wrong) in enumerate(streamed(jobs, pool) if a.stream else pool.map(lines_of, jobs), 1):
             total, read = total + len(lines), read + count
             if wrong > 0.12:
                 print(f"{jobs[n - 1][1]}: {wrong:.1%} errors in {len(lines)} lines", flush=True)

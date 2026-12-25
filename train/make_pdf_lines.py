@@ -12,6 +12,11 @@ The text of a PDF can be wrong: its fonts may name the wrong characters. So a re
 trained before reads each clean line first, and lines or fonts that it reads as something else
 altogether are left out.
 
+    python train/make_pdf_lines.py --more [--short]
+
+makes DATA/lines/pdf-more for the larger readers, from the thousands of papers in pdfs_more.tsv and with all
+of their characters. It gets each paper itself and doesn't keep it.
+
     python train/make_pdf_lines.py --languages --reader models/reader.ntr
 
 makes DATA/lines/latin-pdf from the documents of fetch_languages.py, for the reader of all languages. The
@@ -40,9 +45,10 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_hindi import pdf_list  # noqa: E402
 from fetch_languages import LIST as LANGUAGE_LIST  # noqa: E402
-from fetch_pdfs import LIST, PDFS  # noqa: E402
+from fetch_fonts import get  # noqa: E402
+from fetch_pdfs import LIST, MORE, MOST_BYTES, PDFS  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
-from netra.charset import CHARSET, ENGLISH, plain, to_charset  # noqa: E402
+from netra.charset import BROAD, CHARSET, ENGLISH, plain, to_charset  # noqa: E402
 from netra.languages import LANGUAGES, RISE  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 
@@ -121,21 +127,26 @@ def document(job):
     from netra.render import LineMaker
     from netra.score import distance
 
-    name, reader, seed, clean, is_short, language = job
+    name, reader, seed, clean, is_short, language, url = job
     if not _state:
         cv2.setNumThreads(1)
         torch.set_num_threads(1)
         _state.update(maker=(HindiLines if language in LANGUAGES else LineMaker)("train", 0), net=reader and load(reader))
     maker, net = _state["maker"], _state["net"]
     is_hindi = language in LANGUAGES
-    maker.rise = RISE if language and not is_hindi else 0.0
+    maker.rise = RISE if (language or url) and not is_hindi else 0.0
     rng = maker.rng
     rng.seed(f"{name} {seed}")
     path = PDFS / f"{name}.pdf"
     try:
-        doc = opened(path) if is_hindi else pypdfium2.PdfDocument(path)
+        source = path
+        if url and not path.exists():
+            source = get(url, tries=2)
+            if len(source) > MOST_BYTES:
+                return name, [], "too large"
+        doc = opened(path) if is_hindi else pypdfium2.PdfDocument(source)
         count = len(doc)
-    except pypdfium2.PdfiumError:
+    except (OSError, pypdfium2.PdfiumError):
         return name, [], "can't be opened"
     found = []
     # The first page has the title and the authors, so it always counts.
@@ -153,7 +164,7 @@ def document(job):
             page = HindiPage(doc, number, dpi, old, language) if is_hindi else Page(doc, number, dpi)
             if page.page.get_rotation() or max(page.grey.shape) > 6000:
                 continue
-            lines = [line for line in page.lines(CHARSET if language else ENGLISH) if line.size * 200 / dpi > 12 and line.size > 11]
+            lines = [line for line in page.lines(BROAD if url else CHARSET if language else ENGLISH) if line.size * 200 / dpi > 12 and line.size > 11]
         except (pypdfium2.PdfiumError, ValueError):
             continue
         rng.shuffle(lines)
@@ -220,26 +231,29 @@ def main():
     p.add_argument("--languages", nargs="*", help="documents in these languages, or in all")
     p.add_argument("--hindi", action="store_true", help="documents in Hindi")
     p.add_argument("--marathi", action="store_true", help="documents in Marathi")
+    p.add_argument("--more", action="store_true", help="the papers of pdfs_more.tsv, for the larger readers")
     p.add_argument("--show", action="store_true", help="print the lines that read differently")
     a = p.parse_args()
     ours = "hi" if a.hindi else "mr" if a.marathi else None
     kind = "hindi-pdf" if a.hindi else "marathi-pdf" if a.marathi else "pdf" if a.languages is None else "latin-pdf"
+    kind = "pdf-more" if a.more else kind
     reader = a.reader or (None if ours else "models/reader.ntr")
     out = DATA / "lines" / (a.name or kind + "-short" * a.short + {"train": "", "test": "-test"}[a.split])
     out.mkdir(parents=True, exist_ok=True)
-    with open(pdf_list(ours) if ours else LIST if a.languages is None else LANGUAGE_LIST) as f:
+    with open(MORE if a.more else pdf_list(ours) if ours else LIST if a.languages is None else LANGUAGE_LIST) as f:
         rows = [r for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split and a.source in (None, r["source"])]
     languages = {r["name"]: r.get("language") for r in rows if not a.languages or r["language"] in a.languages}
-    names = [n for n in languages if (PDFS / f"{n}.pdf").exists()]
+    urls = {r["name"]: r["url"] if a.more else None for r in rows}
+    names = [n for n in languages if a.more or (PDFS / f"{n}.pdf").exists()]
     rng = random.Random(a.round)
     rng.shuffle(names)
-    jobs = [(n, reader, a.round, a.clean, a.short, languages[n]) for n in names[: a.documents]]
+    jobs = [(n, reader, a.round, a.clean, a.short, languages[n], urls[n]) for n in names[: a.documents]]
     start, waiting, shard, total = time.time(), [], 0, 0
 
     def flush(count):
         nonlocal waiting, shard
         rng.shuffle(waiting)
-        write(out / f"{a.round:02}{shard:03}.npz", waiting[:count])
+        write(out / f"{a.round:02}{shard:03}.npz", waiting[:count], small=a.more)
         waiting, shard = waiting[count:], shard + 1
 
     with ProcessPoolExecutor(a.workers) as pool:

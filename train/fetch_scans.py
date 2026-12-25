@@ -107,7 +107,6 @@ def update(count: int, path: Path, languages):
 def fetch(job) -> str:
     """One page in grey, at 200 dpi."""
     import cv2
-    import numpy as np
 
     item, number, dpi = job
     path = SCANS / item / f"{number}.png"
@@ -117,12 +116,9 @@ def fetch(job) -> str:
         raw = get(PAGE.format(item, number), tries=3)
     except OSError as e:
         return f"{item} {number}: {e}"
-    image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_GRAYSCALE)
+    image = grey_page(raw, dpi)
     if image is None:
         return f"{item} {number}: not an image"
-    size = (round(image.shape[1] * DPI / dpi), round(image.shape[0] * DPI / dpi))
-    if dpi != DPI:
-        image = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(".part.png")
     cv2.imwrite(str(part), image)
@@ -174,31 +170,38 @@ class Archive(io.RawIOBase):
         return len(found)
 
 
-def run_of_pages(item: str, place: float, count: int, dpi: int):
-    """So many pages in a row in grey, at 200 dpi, from a `place` in the book from 0 to 1. They come in one piece,
+def run_of_pages(item: str, place: float, count: int) -> list[bytes]:
+    """So many pages in a row as JPEG 2000 files, from a `place` in the book from 0 to 1. They come in one piece,
     which is about ten times as fast as asking for each, and less work for the Archive."""
-    import cv2
-    import numpy as np
-
     archive = Archive(f"https://archive.org/download/{item}/{item}_jp2.zip")
     with zipfile.ZipFile(io.BufferedReader(archive, 1 << 17)) as z:
         files = sorted((f for f in z.infolist() if f.filename.endswith(".jp2")), key=lambda f: f.filename)
     first = min(int(len(files) * place), max(0, len(files) - count))
     files = files[first : first + count]
     if not files or any(f.compress_type != zipfile.ZIP_STORED for f in files):
-        return
+        return []
     start = min(f.header_offset for f in files)
     end = max(f.header_offset + f.compress_size for f in files) + 1000  # the names before each file
     if end - start > MOST_BYTES:
-        return
+        return []
     data = archive.part(start, min(end, archive.size))
+    found = []
     for f in files:
         at = f.header_offset - start
         at += 30 + sum(struct.unpack("<HH", data[at + 26 : at + 30]))
-        image = cv2.imdecode(np.frombuffer(data[at : at + f.compress_size], np.uint8), cv2.IMREAD_GRAYSCALE)
-        if image is not None:
-            size = (round(image.shape[1] * DPI / dpi), round(image.shape[0] * DPI / dpi))
-            yield image if dpi == DPI else cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+        found.append(data[at : at + f.compress_size])
+    return found
+
+
+def grey_page(raw: bytes, dpi: int):
+    """An image file in grey, at 200 dpi, or `None` if it isn't one."""
+    import cv2
+    import numpy as np
+
+    image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if image is None or dpi == DPI:
+        return image
+    return cv2.resize(image, (round(image.shape[1] * DPI / dpi), round(image.shape[0] * DPI / dpi)), interpolation=cv2.INTER_AREA)
 
 
 def main():

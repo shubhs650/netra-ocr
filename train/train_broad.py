@@ -7,6 +7,8 @@
 has its lines moved down by 2 rows, for lines that were cut without room for the marks on capitals. In training
 a small decoder with attention reads the same features beside CTC (as in PP-OCR's "guided training of CTC").
 It pushes the network to tell letters apart, and isn't part of the result.
+
+With `--teacher RUN`, a small reader also learns to give each column the scores that a larger one gives it.
 """
 
 import sys
@@ -26,7 +28,7 @@ from netra.graph import Net  # noqa: E402
 from netra.languages import RISE  # noqa: E402
 from netra.longrun import LongRun  # noqa: E402
 from netra.models import READERS  # noqa: E402
-from netra.paths import DATA  # noqa: E402
+from netra.paths import DATA, RUNS  # noqa: E402
 from netra.score import distance  # noqa: E402
 from netra.wear import Wear  # noqa: E402
 
@@ -82,6 +84,13 @@ class BroadReader(LongRun):
         helper = Helper(graph.channels[self.features], self.classes) if a.guide else None
         super().__init__(a, net, helper)
         self.wear = Wear(self.device, a.seed)
+        self.teacher = self.load_teacher(a.teacher) if a.teacher else None
+
+    def load_teacher(self, run: str) -> Net:
+        state = torch.load(RUNS / run / "best.pt", map_location=self.device)
+        net = Net(READERS[state["arch"]](self.classes, steps=self.a.letters))
+        net.load_state_dict(state["mean"])
+        return net.to(self.device, memory_format=torch.channels_last).eval().requires_grad_(False)
 
     def batches(self):
         shares = {}
@@ -120,6 +129,15 @@ class BroadReader(LongRun):
                 guided = self.helper(features, table, (widths + 3) // 4)
             named["guide"] = guided
             loss = ctc + self.a.guide * guided
+        if self.teacher:
+            with torch.no_grad(), self.precision():
+                known = self.teacher(x)
+            known = steps_of(known.float(), self.classes).log_softmax(-1).transpose(0, 1)
+            here = torch.arange(logs.shape[0] // self.a.letters, device=self.device)[:, None] < (widths + 3) // 4
+            here = here.repeat_interleave(self.a.letters, 0)
+            apart = F.kl_div(logs, known, reduction="none", log_target=True).sum(-1)
+            named["teacher"] = (apart * here).sum() / lengths.sum()
+            loss = loss + self.a.follow * named["teacher"]
         return loss, n, named
 
     @torch.no_grad()
@@ -159,7 +177,7 @@ class BroadReader(LongRun):
         self.net.export(texts).write(self.folder / "reader.ntr")
 
 
-def main():
+def arguments():
     p = LongRun.arguments(hours=4, rate=4e-3)
     p.add_argument("--arch", default="broad-m", choices=list(READERS))
     p.add_argument("--letters", type=int, default=1, help="how many steps of CTC each 4 px have")
@@ -167,11 +185,17 @@ def main():
     p.add_argument("--columns", type=int, default=400_000, help="pixels across in one batch")
     p.add_argument("--loaders", type=int, default=3, help="threads that make batches")
     p.add_argument("--guide", type=float, default=0.5, help="how much the helper's loss counts; 0 is without it")
+    p.add_argument("--teacher", help="the run of a larger reader to learn from")
+    p.add_argument("--follow", type=float, default=1.0, help="how much the difference to the teacher counts")
     p.add_argument("--wear", type=float, default=0.8, help="the most damage that lines get, from 0 to 1")
     p.add_argument("--wear-real", type=float, default=0.45, help="the same for lines from scans, which have their own")
     p.add_argument("--check", nargs="+", default=[f"val-clean:{RISE}", f"val-mixed:{RISE}", f"real-test:{RISE}", f"pdf-test:{RISE}"])
     p.add_argument("--check-lines", type=int, default=4000)
-    BroadReader(p.parse_args()).run()
+    return p
+
+
+def main():
+    BroadReader(arguments().parse_args()).run()
 
 
 if __name__ == "__main__":

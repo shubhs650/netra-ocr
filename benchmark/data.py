@@ -14,6 +14,7 @@ in truth.json beside it, which engines never see.
              that expect whole pages drop text that touches the edge of the image.
     bhl      Every fifth page of six books from 1708 to 1913, in English, French, German and Latin
     olmocr   The olmOCR-bench pages that test text and not tables or formulas, at 200 dpi
+    bhl-full     All 2,165 pages of it, as the public board counts them. Not made by default
     olmocr-full  All 1,403 pages of it, as the public board counts them. Not made by default
     speed    40 pages of olmocr, all of them A4 or US Letter at 200 dpi
 """
@@ -144,12 +145,13 @@ def omnidoc():
     write("omnidoc-margin", [page | {"path": page["path"].replace("/blocks/", "/margin/")} for page in pages], truth)
 
 
-def bhl():
+def bhl(is_full: bool = False):
     import pyarrow.parquet
 
     folder = DATA / "bhl"
     table = pyarrow.parquet.read_table(download(f"{BHL}/metadata.parquet", folder / "metadata.parquet"))
-    rows = table.select(["file_name", "PageID", "BarCode", "text", "docling"]).to_pylist()[2::5]
+    rows = table.select(["file_name", "PageID", "BarCode", "text", "docling"]).to_pylist()
+    rows = rows if is_full else rows[2::5]
     files = []
     for row in rows:
         name = Path(row["file_name"]).name
@@ -161,7 +163,7 @@ def bhl():
         page = str(row["PageID"])
         pages.append({"id": page, "path": str(file), "language": tesseract})
         truth[page] = {key: row[key] for key in ("text", "docling")} | {"volume": row["BarCode"], "language": language}
-    write("bhl", pages, truth)
+    write("bhl-full" if is_full else "bhl", pages, truth)
 
 
 def olmocr(is_full: bool = False):
@@ -221,5 +223,5 @@ def scan_scale(page) -> float | None:
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ("omnidoc", "bhl", "olmocr"):
-        sets = {"omnidoc": omnidoc, "bhl": bhl, "olmocr": olmocr, "olmocr-full": lambda: olmocr(is_full=True)}
+        sets = {"omnidoc": omnidoc, "bhl": bhl, "olmocr": olmocr, "bhl-full": lambda: bhl(is_full=True), "olmocr-full": lambda: olmocr(is_full=True)}
         sets[name]()
