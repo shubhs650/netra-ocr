@@ -1219,8 +1219,8 @@ what the readers see, where they take it for a part of a neighbour, or outside o
 - **Where the dash was told the reason.** With at least 4 columns of the readers' input before it, 1 to 2%
   were lost, with fewer 43 to 94%, and nearly all of those that began outside.
 - **Most of what is left on the 61 pages, 12 of 17, is in formulas**, such as an exponent.
-- The numbers that got a sign and that I looked at do have one on the page: some charts draw it as a line,
-  which the PDF's text doesn't have, and in "0.81 - 0.75i" it now belongs to the second number.
+- **The numbers that newly got a sign do have one on the page.** In one chart it isn't in the PDF's text,
+  and in formulas such as "1.76 - 0.72i" it stands before the number with a space.
 
 | Errors | before | now |
 | --- | --- | --- |
@@ -1228,6 +1228,7 @@ what the readers see, where they take it for a part of a neighbour, or outside o
 | 95 pages of old books (`read_scans.py --page 1`) | 0.201% | 0.201% |
 | 1,217 images of 1 to 8 characters | 4.87% | 4.91% |
 | 868 small images | 1.00% | 1.00% |
+| Tables found with the right rows and cells (`train_structure.py test`, F) | 0.940 | 0.940 |
 | Torn pairs of 35,824 in reading order (`--split test --pages 12`) | 744 | 744 |
 
 A page takes the same time: 98 to 104 ms before and 99 to 101 ms now, for the plain build on one core.
