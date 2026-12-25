@@ -1218,7 +1218,7 @@ what the readers see, where they take it for a part of a neighbour, or outside o
   (`src/dashes.rs`). It does so at both ends, so many hyphens of broken words come back too.
 - **Where the dash was told the reason.** With at least 4 columns of the readers' input before it, 1 to 2%
   were lost, with fewer 43 to 94%, and nearly all of those that began outside.
-- **Most of what is left on the 61 pages, 12 of 17, is in formulas**, such as an exponent.
+- **Most of what is left on the 61 pages, 11 of 17, is in formulas**, such as an exponent.
 - **The numbers that newly got a sign do have one on the page.** In one chart it isn't in the PDF's text,
   and in formulas such as "1.76 - 0.72i" it stands before the number with a space.
 
@@ -1232,6 +1232,7 @@ what the readers see, where they take it for a part of a neighbour, or outside o
 | Torn pairs of 35,824 in reading order (`--split test --pages 12`) | 744 | 744 |
 
 A page takes the same time: 98 to 104 ms before and 99 to 101 ms now, for the plain build on one core.
+
 ## 2026-12-25: single lines of names on English pages (machine A)
 
 On an English page, a line that looks like another language was read again by the readers of those, and
