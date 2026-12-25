@@ -25,6 +25,10 @@ class Scans:
         self.pdf, self.path = pdf, path
         self.file, self.near = None, 0
 
+    def close(self):
+        if self.file is not None:
+            self.file.close()
+
     def find(self, page, size, dpi):
         """The page's JPEG file and its width and height, or None if the page has to be drawn."""
         pdf = self.pdf

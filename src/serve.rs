@@ -18,7 +18,11 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-const BROKEN_PIPE: i32 = 32;
+/// What the system says when nobody reads a pipe any more.
+#[cfg(not(windows))]
+const BROKEN_PIPE: &[i32] = &[32];
+#[cfg(windows)]
+const BROKEN_PIPE: &[i32] = &[109, 232];
 
 struct Job {
     turn: usize,
@@ -126,7 +130,7 @@ impl<W: Write> Sink<'_, W> {
     fn note(&mut self, result: std::io::Result<()>) {
         if let Err(error) = result {
             self.error = Some(match error.raw_os_error() {
-                Some(BROKEN_PIPE) => Stop::NobodyReads,
+                Some(code) if BROKEN_PIPE.contains(&code) => Stop::NobodyReads,
                 _ => Stop::Broken(format!("can't write the output: {}", error)),
             });
         }

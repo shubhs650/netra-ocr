@@ -11,9 +11,9 @@
 readonly LARGE=5000000 MOST=32
 
 read_folder() {
-  local from=${1%/} to=${2%/} ending file running=0
+  local from=${1%/} to=${2%/} ending file skipped running=0
   [ -n "$from" ] || from=/
-  mkdir -p "$to/.netra/pages" || exit 1
+  mkdir -p "$to/.netra/pages" 2>/dev/null || { echo "ocr: can't write to $to" >&2; exit 1; }
   exec 9>"$to/.netra/lock"
   flock -n 9 || { echo "ocr: another run is writing to $to" >&2; exit 1; }
   case $format in
@@ -27,13 +27,14 @@ read_folder() {
   rm -f "$to"/.netra/list.*
 
   local files=() todo=() sizes=() size
+  skipped=$(inside "$to")
   while IFS= read -r -d '' file; do
     size=${file%%$'\t'*} file=${file#*$'\t'}
     files+=("$file")
     if [ $again = yes ] || ! is_done "$from/$file"; then
       todo+=("$file") sizes+=("$size")
     fi
-  done < <(cd "$from" && find . -path "$(inside "$to")" -prune -o -type f -iname '*.pdf' \
+  done < <(cd "$from" && find . -path "$skipped" -prune -o -type f -iname '*.pdf' \
     -printf '%s\t%P\0' | sort -z -k 2)
   [ ${#files[@]} -gt 0 ] || { echo "ocr: there is no PDF in $from" >&2; exit 1; }
   local before=$((${#files[@]} - ${#todo[@]})) i count=0

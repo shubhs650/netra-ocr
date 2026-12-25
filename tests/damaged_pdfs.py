@@ -2,7 +2,9 @@
 """Runs `ocr` on damaged copies of a PDF. Each run has to end by itself, with a known exit code
 and complete JSON, and must not report a crash of the engine.
 
-    python tests/damaged_pdfs.py FILE.pdf [COUNT] [MODELS]
+    python tests/damaged_pdfs.py FILE.pdf [COUNT] [MODELS] [-- COMMAND ..]
+
+COMMAND stands in for `ocr`, as on Windows.
 """
 
 import collections
@@ -15,7 +17,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-OCR = Path(__file__).resolve().parents[1] / "ocr"
+OCR = [Path(__file__).resolve().parents[1] / "ocr"]
 
 
 def damage(data: bytes, rng: random.Random) -> bytes:
@@ -46,7 +48,7 @@ def attempt(good: bytes, seed: int, folder: str, options: list[str]) -> str:
     path = os.path.join(folder, f"{seed}.pdf")
     Path(path).write_bytes(damage(good, rng))
     extra = ["--ocr-all"] if rng.random() < 0.5 else []
-    command = [OCR, path, "--format", "json", "--cores", "2", *options, *extra]
+    command = [*OCR, path, "--format", "json", "--cores", "2", *options, *extra]
     try:
         done = subprocess.run(command, capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
@@ -65,7 +67,7 @@ def attempt(good: bytes, seed: int, folder: str, options: list[str]) -> str:
 
 def stops_with_its_reader(path: str, options: list[str]) -> bool:
     """Whether `ocr` ends by itself if nobody reads its output to the end."""
-    command = [OCR, path, "--ocr-all", "--cores", "2", *options]
+    command = [*OCR, path, "--ocr-all", "--cores", "2", *options]
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     process.stdout.close()
     try:
@@ -76,6 +78,9 @@ def stops_with_its_reader(path: str, options: list[str]) -> bool:
 
 
 def main():
+    if "--" in sys.argv:
+        at = sys.argv.index("--")
+        OCR[:], sys.argv[at:] = sys.argv[at + 1 :], []
     good = Path(sys.argv[1]).read_bytes()
     count = int(sys.argv[2]) if len(sys.argv) > 2 else 100
     options = ["--models", sys.argv[3]] if len(sys.argv) > 3 else []

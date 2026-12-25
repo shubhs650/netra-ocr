@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Checks how the page source's processes work together, with a PDFium that is made up. So it needs
-no PDFium, and can crash, hang and die at will.
+no PDFium, and can crash, hang and die at will. Windows has only the processes of spawn.py, and other
+systems have those of page_source.py, too.
 
     python tests/page_source.py
 """
@@ -11,11 +12,17 @@ import struct
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "page-source"))
-import page_source  # noqa: E402
+import pages  # noqa: E402
+import spawn  # noqa: E402
+
+IS_WINDOWS = os.name == "nt"
+if not IS_WINDOWS:
+    import page_source  # noqa: E402
 
 PAGES = 12
 LONG = 300_000  # bytes, more than fits in some pipes
@@ -31,7 +38,7 @@ class FakePdf:
         if self.case == "hangs at the start":
             time.sleep(60)
         if self.case == "is no PDF":
-            raise page_source.PdfiumError("it isn't a PDF")
+            raise pages.PdfiumError("it isn't a PDF")
 
     def GetPageCount(self, _):
         return PAGES
@@ -45,25 +52,49 @@ def fake_draw(self, turn, index):
     if case == "hangs on a page" and turn == 5:
         time.sleep(60)
     if case == "fails on a page" and turn == 5:
-        raise page_source.PdfiumError("no such page")
+        raise pages.PdfiumError("no such page")
     if case == "dies in a message" and turn == 5:
-        self.board.lock(1)
-        self.board.writer = self.me
+        if hasattr(self, "board"):
+            self.board.lock(1)
+            self.board.writer = self.me
         os.write(1, b"NPG1")
-        os.kill(os.getpid(), signal.SIGKILL)
+        os.kill(os.getpid(), signal.SIGTERM if IS_WINDOWS else signal.SIGKILL)
     pixels = bytes([turn]) * LONG
-    return page_source.message(1, turn, index, LONG, 1, LONG, 200, LONG), pixels
+    return pages.message(1, turn, index, LONG, 1, LONG, 200, LONG), pixels
 
 
-def child(case, jobs):
+def options_for(case, jobs):
+    options = pages.options_from(["--jobs", str(jobs), __file__])
+    wanted = {"has all pages from the third on": "3-", "has none of the pages": "13,20-"}
+    options.pages = wanted.get(case)
+    return options
+
+
+def fork(case, jobs):
     """What runs in a process of its own, with its output in a pipe."""
-    pages = {"has all pages from the third on": "3-", "has none of the pages": "13,20-"}
     page_source.PAGE_SECONDS = 0.3
     page_source.Child.draw = fake_draw
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-    options = page_source.options_from(["--jobs", str(jobs), "FILE"])
-    options.pages = pages.get(case)
-    sys.exit(0 if page_source.Parent(FakePdf(case), options).run() else 1)
+    return page_source.Parent(FakePdf(case), options_for(case, jobs)).run()
+
+
+def spawned(case, jobs):
+    """The same with the processes of spawn.py."""
+    spawn.PAGE_SECONDS = 2  # A new process takes longer to start.
+    spawn.PROGRAM = [sys.executable, __file__, "child", case]
+    source = spawn.Source(options_for(case, jobs), jobs, spawn.binary(1))
+    try:
+        return source.send(__file__)
+    except OSError:
+        return False
+    finally:
+        source.stop()
+
+
+def child(case, *arguments):
+    pages.Pages.draw = fake_draw
+    spawn.load_pdfium = lambda: FakePdf(case)
+    spawn.answer_parent(pages.options_from([*arguments, "FILE"]))
 
 
 def messages(stream):
@@ -100,30 +131,47 @@ CASES = {
 }
 
 
-def main():
-    is_good = True
-    for case, (code, wanted) in CASES.items():
-        for jobs in (1, 2, 5):
-            command = [sys.executable, __file__, case, str(jobs)]
-            done = subprocess.run(command, capture_output=True, timeout=30)
-            found = messages(done.stdout) if wanted is not None else None
-            if done.returncode != code or found != wanted or b"Traceback" in done.stderr:
-                is_good = False
-                print(f"FAILED: {case}, {jobs} processes: exit code {done.returncode}, {found}")
-                print(done.stderr.decode())
-    # Nobody reads the pages.
-    command = [sys.executable, __file__, "goes well", "3"]
-    process = subprocess.Popen(command, stdout=subprocess.PIPE)
+def fault(way, case, jobs):
+    """What is wrong with one case, or None."""
+    code, wanted = CASES[case]
+    if way == "spawned" and case == "dies in a message":
+        code, wanted = 0, expected((5,))  # The parent leaves out what isn't whole.
+    command = [sys.executable, __file__, way, case, str(jobs)]
+    done = subprocess.run(command, capture_output=True, timeout=60)
+    found = messages(done.stdout) if wanted is not None else None
+    if done.returncode == code and found == wanted and b"Traceback" not in done.stderr:
+        return None
+    return f"{way}, {case}, {jobs} processes: exit code {done.returncode}, {found}\n{done.stderr.decode()}"
+
+
+def goes_on(way):
+    """Whether it goes on although nobody reads the pages."""
+    process = subprocess.Popen([sys.executable, __file__, way, "goes well", "3"], stdout=subprocess.PIPE)
     process.stdout.close()
     try:
         process.wait(timeout=30)
     except subprocess.TimeoutExpired:
-        is_good = False
-        print("FAILED: goes on although nobody reads the pages")
-    if is_good:
-        print(f"the page source's processes pass {len(CASES) + 1} cases")
-    sys.exit(not is_good)
+        return f"{way}: goes on although nobody reads the pages"
+
+
+def main():
+    ways = ["spawned"] if IS_WINDOWS else ["fork", "spawned"]
+    with ThreadPoolExecutor(4) as pool:
+        runs = [pool.submit(fault, way, case, jobs) for way in ways for case in CASES for jobs in (1, 2, 5)]
+        faults = [run.result() for run in [*runs, *(pool.submit(goes_on, way) for way in ways)]]
+    faults = list(filter(None, faults))
+    for text in faults:
+        print("FAILED:", text)
+    if not faults:
+        print(f"the page source's processes pass {len(CASES) + 1} cases, {' and '.join(ways)}")
+    sys.exit(bool(faults))
 
 
 if __name__ == "__main__":
-    child(sys.argv[1], int(sys.argv[2])) if len(sys.argv) > 1 else main()
+    if sys.argv[1:2] == ["child"]:
+        child(*sys.argv[2:])
+    elif len(sys.argv) > 1:
+        way, case, jobs = sys.argv[1:]
+        sys.exit(not {"fork": fork, "spawned": spawned}[way](case, int(jobs)))
+    else:
+        main()
