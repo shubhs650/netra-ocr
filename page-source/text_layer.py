@@ -4,6 +4,7 @@
 import ctypes
 import itertools
 import math
+import unicodedata
 
 from pdfium import IMAGE, PdfiumError, Rect
 
@@ -101,9 +102,11 @@ def is_sound(pdf, page, codes):
     digits = sum(c.isdigit() for c in shown)
     if len(letters) + digits < 0.4 * len(shown):
         return False
-    # A font with a wrong character map gives letters, but not words.
-    if len(letters) > 100:
-        vowels = sum(c in "aeiouy" for c in letters) / len(letters)
+    # A font with a wrong character map gives letters, but not words. Other scripts than Latin may have
+    # fewer vowels, and nothing here can read them from the image.
+    latin = [unicodedata.normalize("NFD", c)[0] for c in letters if c < "\u0250"]
+    if len(latin) > 100:
+        vowels = sum(c in "aeiouyæøœı" for c in latin) / len(latin)
         if not 0.2 < vowels < 0.6:
             return False
     # Text over a scan comes from some other OCR engine, or is only a stamp.

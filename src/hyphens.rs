@@ -19,12 +19,27 @@ const CONTEXT: usize = 8;
 /// Signs before and after a hyphen that joins, as in names of chemicals.
 const CLOSED: &str = ")]°";
 const OPEN: &str = "([";
-/// After "pre-", as in "pre- and post-war".
+/// After "pre-", as in "pre- and post-war", in any language.
 const NOT_SPLIT: [&str; 3] = ["and", "or", "to"];
 
+/// The same in single languages.
+fn not_split_in(name: &str) -> &'static [&'static str] {
+    match name {
+        "de" => &["und", "oder", "bzw.", "sowie"],
+        "nl" => &["en", "of"],
+        "da" | "no" => &["og", "eller"],
+        "sv" => &["och", "eller"],
+        "is" => &["og", "eða"],
+        "fi" => &["ja", "tai", "sekä"],
+        "et" => &["ja", "või", "ning"],
+        "hu" => &["és", "vagy"],
+        _ => &[],
+    }
+}
+
 /// Finds for each body line the one that has the other half of its last word. The boxes are those
-/// of the lines on the upright page.
-pub fn mark_joints(lines: &mut [Line], boxes: &[Box], language: Option<&Language>) {
+/// of the lines on the upright page, and `name` is that of its language, if it is known.
+pub fn mark_joints(lines: &mut [Line], boxes: &[Box], language: Option<&Language>, name: &str) {
     let mut taken = vec![false; lines.len()];
     for i in 0..lines.len() {
         let (line, place) = (&lines[i], &boxes[i]);
@@ -46,7 +61,8 @@ pub fn mark_joints(lines: &mut [Line], boxes: &[Box], language: Option<&Language
         let Some(j) = found.filter(|&j| !taken[j]) else {
             continue;
         };
-        if let Some(keeps_hyphen) = joins(&line.text, &lines[j].text, below.is_some(), language) {
+        let is_near = below.is_some();
+        if let Some(keeps_hyphen) = joins(&line.text, &lines[j].text, is_near, language, name) {
             taken[j] = true;
             lines[i].joint = Some(Joint { line: j, keeps_hyphen });
         }
@@ -55,7 +71,13 @@ pub fn mark_joints(lines: &mut [Line], boxes: &[Box], language: Option<&Language
 
 /// Whether a line that ends in a hyphen and the next one share a word: `None` if they don't, and
 /// otherwise whether its hyphen stays.
-fn joins(one: &str, two: &str, is_same_block: bool, language: Option<&Language>) -> Option<bool> {
+fn joins(
+    one: &str,
+    two: &str,
+    is_same_block: bool,
+    language: Option<&Language>,
+    name: &str,
+) -> Option<bool> {
     let first = &one[..one.len() - 1];
     let end = first.chars().next_back()?;
     let start = two.chars().next()?;
@@ -66,7 +88,8 @@ fn joins(one: &str, two: &str, is_same_block: bool, language: Option<&Language>)
     }
     let last_word = one.rsplit(' ').next().unwrap_or("");
     let next_word = two.split(' ').next().unwrap_or("");
-    if NOT_SPLIT.contains(&next_word) || next_word.contains("://") {
+    let is_single = NOT_SPLIT.contains(&next_word) || not_split_in(name).contains(&next_word);
+    if is_single || next_word.contains("://") {
         return None;
     }
     // The letters that it starts with, and what comes after them.

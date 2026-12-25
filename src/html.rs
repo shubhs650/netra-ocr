@@ -4,9 +4,7 @@
 
 use crate::document::{BULLETS, Block, Document, Role, Run, Table, TableCell};
 
-const START: &str = "<!DOCTYPE html>
-<html>
-<head>
+const START: &str = "<head>
 <meta charset=\"utf-8\">
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
 <meta name=\"generator\" content=\"netra\">
@@ -30,7 +28,12 @@ ul > li.dot { list-style: disc; }
 ";
 
 pub fn write(document: &Document) -> String {
-    let mut out = String::from(START);
+    let mut out = String::from("<!DOCTYPE html>\n<html");
+    if !document.language().is_empty() {
+        out.push_str(&format!(" lang=\"{}\"", document.language()));
+    }
+    out.push_str(">\n");
+    out.push_str(START);
     let title = document.blocks.iter().find(|block| block.role == Role::Heading);
     out.push_str("<title>");
     if let Some(title) = title {

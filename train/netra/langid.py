@@ -20,6 +20,9 @@ MAGIC = b"NETRALI1"
 ROWS = 8192
 UNIT = 16
 END = 32  # stands for both ends of a word
+BEYOND = "\u0250"  # letters from here on are no Latin ones, and tell nothing
+FOREIGN = 96  # a text that another language makes likelier than English by more than this isn't English
+FEWEST = 40  # threes that a page in English has to have for that to be known
 
 
 def row_of(a: int, b: int, c: int) -> int:
@@ -32,7 +35,7 @@ def row_of(a: int, b: int, c: int) -> int:
 def rows_of(text: str) -> list[int]:
     """The rows of all threes in a text. Digits and signs end words, and count for nothing."""
     rows = []
-    for word in "".join(c if c.isalpha() else " " for c in text).split():
+    for word in "".join(c if c.isalpha() and c < BEYOND else " " for c in text).split():
         # A lone letter says little, and in formulas and tables there are many.
         if len(word) < 2:
             continue
@@ -55,8 +58,20 @@ class Languages:
         self.names = [data[20 + 4 * i : 24 + 4 * i].rstrip(b"\0").decode() for i in range(count)]
         self.table = np.frombuffer(data, np.int8, rows * count, 20 + 4 * count).reshape(rows, count)
 
+        self.english = self.names.index("en")
+
     def score(self, text: str) -> np.ndarray:
         return self.table[rows_of(text)].sum(0, dtype=np.int64) if text else np.zeros(len(self.names), np.int64)
+
+    def foreign(self, sums: np.ndarray) -> int:
+        """How much likelier the likeliest other language is than English."""
+        return int(np.delete(sums, self.english).max() - sums[self.english])
+
+    def name(self, sums: np.ndarray, rows: int) -> str:
+        """The language of a page with so many threes, or nothing if there are too few to tell."""
+        if self.foreign(sums) > FOREIGN:
+            return self.names[int(sums.argmax())]
+        return "en" if rows >= FEWEST else ""
 
 
 def write(path: str | Path, names: list[str], table: np.ndarray):

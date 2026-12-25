@@ -216,16 +216,17 @@ class Page:
     def sample(self, x, y, ux, uy, h: int, w: int, bend=0.0, middle=0.0) -> np.ndarray:
         return sample(self.levels, x, y, ux, uy, h, w, bend, middle)
 
-    def cut(self, line: Line) -> np.ndarray:
-        """The line as the reader's input: 32 rows, and a multiple of 8 columns."""
-        return pad_width(stretch(self.cut_ink(line)))
+    def cut(self, line: Line, rise: int = 0) -> np.ndarray:
+        """The line as the reader's input: 32 rows, and a multiple of 8 columns. It starts `rise` rows
+        further up than the line's middle asks for."""
+        return pad_width(stretch(self.cut_ink(line, rise)))
 
-    def cut_ink(self, line: Line) -> np.ndarray:
+    def cut_ink(self, line: Line, rise: int = 0) -> np.ndarray:
         step = line.height * LINE_ROOM / LINE_HEIGHT
         w = min(math.floor(line.length / step + 0.5) + 2 * END_ROOM, LONGEST_LINE)
         ux, uy = line.ux * step, line.uy * step
         # From the center back to the start, then back by the room before it, and half a line up.
-        back, up = line.length / step / 2 + END_ROOM, LINE_HEIGHT / 2
+        back, up = line.length / step / 2 + END_ROOM, LINE_HEIGHT / 2 + rise
         x = line.cx - back * ux + up * uy
         y = line.cy - back * uy - up * ux
         return self.sample(x, y, ux, uy, LINE_HEIGHT, w, line.bend * step, back)

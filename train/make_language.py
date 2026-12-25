@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from netra.charset import CHARSET  # noqa: E402
+from netra.charset import ENGLISH  # noqa: E402
 from netra.language import MAGIC, MOST_COST, NO_BACKOFF, UNIT  # noqa: E402
 
 BITS = 8  # for a symbol
@@ -41,14 +41,14 @@ def make_texts(job) -> str:
     )
 
 
-def choose_symbols(text: str) -> dict[str, int]:
+def choose_symbols(text: str, charset: str) -> dict[str, int]:
     """Digits share one symbol, since each is as likely as the others, and so do rare characters."""
     counts = Counter(text)
     symbols = {c: i for i, group in enumerate(ALIKE, 1) for c in group}
-    single = sorted((c for c in CHARSET if c not in symbols), key=lambda c: -counts[c])
+    single = sorted((c for c in charset if c not in symbols), key=lambda c: -counts[c])
     first = len(ALIKE) + 1
     symbols |= {c: i for i, c in enumerate(single[: (1 << BITS) - first], first)}
-    return {c: symbols.get(c, OTHER) for c in CHARSET}
+    return {c: symbols.get(c, OTHER) for c in charset}
 
 
 class Counts:
@@ -216,7 +216,7 @@ def main():
     with ProcessPoolExecutor(a.workers) as pool:
         text = "\n".join(pool.map(make_texts, jobs))
     print(f"{len(text) / 1e6:.1f} M characters, {time.time() - start:.0f} s", flush=True)
-    symbols = choose_symbols(text)
+    symbols = choose_symbols(text, ENGLISH)
     counts = Counts(text, symbols, a.order)
     kept = choose_nodes(counts, a.nodes, max(symbols.values()) + 1)
     write(a.out, symbols, kept, weigh_backoffs(kept))

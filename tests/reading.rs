@@ -11,6 +11,7 @@ use netra::ctc::{Char, Decoder};
 use netra::cut::{Cutter, Frame, Place, finder_scale, widen};
 use netra::heads::find_kinds;
 use netra::hyphens::{body_lines, gain, mark_joints};
+use netra::langid::{Evidence, Languages, respelled};
 use netra::language::Language;
 use netra::lines::Lines;
 use netra::lists::Look;
@@ -45,6 +46,7 @@ fn main() {
     head_rows(&mut out);
     sideways(&mut out);
     joints(&mut out, &language);
+    languages(&mut out, folder);
     scores(&mut out, &language);
 
     let (mut failures, mut count) = (0, 0);
@@ -209,7 +211,7 @@ fn pages(out: &mut String) {
         }
         for [x, y, ux, uy, length, height, bend] in PLACES {
             let (cx, cy) = (x * w as f64, y * h as f64);
-            cutter.line(&ink, &Place { cx, cy, ux, uy, length, height, bend }, &mut plane);
+            cutter.line(&ink, &Place { cx, cy, ux, uy, length, height, bend }, 0, &mut plane);
             let _ = write!(out, "crop {} {:08x} ", plane.w, crc_of_plane(&crc, &plane));
             widen(&plane, &mut wide);
             let _ = writeln!(out, "wider {} {:08x}", wide.w, crc_of_plane(&crc, &wide));
@@ -394,7 +396,8 @@ fn two_columns(out: &mut String) {
     let every_other = |x0: f64, x1: f64, y: f64| {
         (0..16).map(move |r| Box { x0, x1, y: y + 30.0 * r as f64, height: 12.0 })
     };
-    let boxes: Vec<Box> = every_other(0.0, 380.0, 0.0).chain(every_other(400.0, 780.0, 15.0)).collect();
+    let boxes: Vec<Box> =
+        every_other(0.0, 380.0, 0.0).chain(every_other(400.0, 780.0, 15.0)).collect();
     show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
 
     let halves = [vec![(0.0, 180.0), (186.0, 380.0)], vec![(400.0, 590.0), (596.0, 780.0)]];
@@ -467,7 +470,8 @@ fn lists(out: &mut String) {
                 let x0 = left + (m / 7 % 2 * 12) as f64;
                 boxes.push(Box { x0, x1: left + (120 + m / 11 % 100) as f64, y, height: 12.0 });
                 let mut entry = made_entry(kind, m, 3 * (c * rows + r));
-                let end = if n < 40 { format!("{}", m % 200) } else { ENDS[m as usize % 12].into() };
+                let end =
+                    if n < 40 { format!("{}", m % 200) } else { ENDS[m as usize % 12].into() };
                 // In some lists, the numbers stand apart.
                 let is_apart = n % 5 == 4;
                 if n >= 40 && !is_apart {
@@ -567,6 +571,70 @@ const SPLIT: [(usize, f64, f64, f64, &str); 20] = [
 ];
 const HALVES: [(&str, &str); 4] =
     [("ecii", "jg "), ("a gja", "beje "), ("cba iig dfj", "iµ."), ("f", "h")];
+const TEXTS: [&str; 10] = [
+    "a bad cab hid a big fig",
+    "ÉTÉ d'été, l'Être İzmir IĞDIR",
+    "3 x 5 = 15 a b c",
+    "",
+    "Straße 12",
+    "Привет мир abc",
+    "abcdefghij jihgfedcba",
+    "cade bade fade jade hade",
+    "gigi hihi jiji",
+    "đi đa şi ţa Đa ß",
+];
+const SPELLED: [&str; 5] =
+    ["aş Ţaţ Ş.", "Đađ", "n.° 5, N.° 12, 1.° de 20.°C e 5.°", "° .° n° n.°a", "3.°"];
+
+fn languages(out: &mut String, folder: &str) {
+    let languages = match Languages::read(&format!("{}models/latin/languages.nli", folder)) {
+        Ok(languages) => languages,
+        Err(error) => {
+            println!("FAILED {}", error.0);
+            std::process::exit(1);
+        }
+    };
+    for text in TEXTS {
+        let mut evidence = Evidence::default();
+        languages.add(text.chars(), &mut evidence);
+        let (name, foreign) = (languages.name(&evidence), languages.foreign(&evidence));
+        let _ = write!(out, "language {} {} {}", name, foreign, evidence.count);
+        for sum in &evidence.sums {
+            let _ = write!(out, " {}", sum);
+        }
+        out.push('\n');
+    }
+    for name in ["en", "ro", "is", "pt", ""] {
+        for text in SPELLED {
+            let mut chars: Vec<char> = text.chars().collect();
+            for i in 0..chars.len() {
+                let at = |i: usize| chars.get(i).copied().unwrap_or(' ');
+                let before = [at(i.wrapping_sub(2)), at(i.wrapping_sub(1))];
+                chars[i] = respelled(name, before, at(i), at(i + 1));
+            }
+            let _ = writeln!(out, "spelled {}", chars.iter().collect::<String>());
+        }
+    }
+    let (mut lines, mut boxes) = (Vec::new(), Vec::new());
+    for (k, text) in ["Vor-", "und Nach-", "of voor- en na-", "en"].into_iter().enumerate() {
+        lines.push(Line { text: String::from(text), ..Line::default() });
+        boxes.push(Box { x0: 0.0, x1: 500.0, y: 40.0 * k as f64, height: 30.0 });
+    }
+    for name in ["", "de", "nl"] {
+        let mut lines = lines.clone();
+        mark_joints(&mut lines, &boxes, None, name);
+        let _ =
+            writeln!(out, "{}", lines.iter().map(show_joint).collect::<Vec<String>>().join(" "));
+    }
+}
+
+fn show_joint(line: &Line) -> String {
+    match line.joint {
+        Some(joint) => format!("{}{}", joint.line, if joint.keeps_hyphen { '-' } else { '+' }),
+        None => String::from("."),
+    }
+}
+
 const LEADERS: [&str; 6] =
     ["1 Words .... 7", "Words ....", ". . . .", "Words ... 7", "a . . . .", "b.·•. c .."];
 
@@ -580,12 +648,9 @@ fn joints(out: &mut String, language: &Language) {
     }
     for language in [Some(language), None] {
         let mut lines = lines.clone();
-        mark_joints(&mut lines, &boxes, language);
-        let show = |line: &Line| match line.joint {
-            Some(joint) => format!("{}{}", joint.line, if joint.keeps_hyphen { '-' } else { '+' }),
-            None => String::from("."),
-        };
-        let _ = writeln!(out, "{}", lines.iter().map(show).collect::<Vec<String>>().join(" "));
+        mark_joints(&mut lines, &boxes, language, "");
+        let _ =
+            writeln!(out, "{}", lines.iter().map(show_joint).collect::<Vec<String>>().join(" "));
         for (block, text) in body_lines(&lines) {
             let _ = writeln!(out, "body {} {}", block, text);
         }
@@ -646,8 +711,7 @@ fn scores(out: &mut String, language: &Language) {
         }
         chooser.clear();
         texts.iter().for_each(|text| chooser.offer(text, 1.0));
-        let readings =
-            [(&a, &decoder.tops[..]), (&b, &second.tops[..]), (&c, &third.tops[..])];
+        let readings = [(&a, &decoder.tops[..]), (&b, &second.tops[..]), (&c, &third.tops[..])];
         let count = 2 + n as usize % 5 % 2;
         let chosen = chooser.choose(&readings[..count], &known, language);
         let text: String = chosen.iter().map(|c| c.char).collect();

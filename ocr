@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # usage: ocr FILE.pdf [--format text|body|markdown|html|word|excel|json|hocr|pdf]
 #                     [--output FILE] [--cores N] [--dpi N] [--pages 1-3,7] [--ocr-all]
-#                     [--password TEXT] [--models FOLDER] [--report FILE] [--stats]
+#                     [--language auto|en|de|..] [--password TEXT] [--models FOLDER]
+#                     [--report FILE] [--stats]
 #        ocr FOLDER --output FOLDER [--again] ..
 #
 # Reads a PDF and writes its text to standard output, or to a file. If it gets a folder, it reads all
@@ -24,6 +25,9 @@
 #   --pages LIST      which pages, such as 1-3,7 or 5- for all from the fifth on
 #   --ocr-all         read each page's image, even if the PDF has the page's text. With --format
 #                     pdf, this also replaces invisible text that some other program has added
+#   --language L      the language of all pages. Without it, each page's own words tell. English is
+#                     en, and the others are ca, cs, da, de, es, et, fi, fr, ga, hr, hu, is, it, lt,
+#                     lv, mt, nl, no, pl, pt, ro, sk, sl, sv and tr
 #   --password TEXT   opens an encrypted PDF
 #   --models FOLDER   other models than those that come with ocr
 #   --report FILE     a table of all pages, which spreadsheets open, with the share of the words on
@@ -35,16 +39,16 @@
 # the command, 3 if single pages failed, or single files of a folder.
 set -euo pipefail
 root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-usage() { sed -n '2,5s/^# *//p' "$0" >&2; exit 2; }
+usage() { sed -n '2,6s/^# *//p' "$0" >&2; exit 2; }
 wrong() { echo "ocr: $1" >&2; exit 2; }
 
-file=""; cores=$(nproc); models="$root/models"; engine=(); source=(); format=""; output=""
+file=""; cores=$(nproc); models="$root/models"; engine=(); source=(); format=""; output=""; language=auto
 report=""; name=""; again=no
 list='^[0-9]+(-[0-9]*)?(,[0-9]+(-[0-9]*)?)*$'
 while [ $# -gt 0 ]; do
   option=$1
   case $option in
-    --cores | --format | --output | --models | --dpi | --pages | --password | --report | --name)
+    --cores | --format | --language | --output | --models | --dpi | --pages | --password | --report | --name)
       [ $# -ge 2 ] || wrong "$option needs a value"
       value=$2; shift ;;
   esac
@@ -57,6 +61,10 @@ while [ $# -gt 0 ]; do
       [[ $value =~ ^(text|body|markdown|md|html|word|docx|excel|xlsx|json|hocr|pdf|look)$ ]] ||
         wrong "--format needs text, body, markdown, html, word, excel, json, hocr or pdf, not '$value'"
       format=$value ;;
+    --language)
+      [[ $value =~ ^(auto|[a-z]{2})$ ]] ||
+        wrong "--language needs a name of two letters such as de, or auto, not '$value'"
+      language=$value ;;
     --output) output=$value ;;
     --models) models=$value ;;
     --dpi)
@@ -119,7 +127,8 @@ find_engine() {
 }
 
 [ "${replaces:-}" != yes ] || [ "$format" != pdf ] || engine+=(--replace-text)
-options=(--format "$format" --models "$models" "${source[@]}")
+engine+=(--language "$language")
+options=(--format "$format" --models "$models" --language "$language" "${source[@]}")
 # What a heading or a table is shows in the page's picture, also if its text is known.
 case $format in markdown | md | html | word | docx | excel | xlsx | json | look) source+=(--with-pixels) ;; esac
 case $format in html | word | docx) source+=(--with-colors) ;; esac

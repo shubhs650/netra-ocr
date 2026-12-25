@@ -27,6 +27,7 @@ pub mod html;
 pub mod hyphens;
 pub mod jpeg;
 pub mod jpeg_writer;
+pub mod langid;
 pub mod language;
 pub mod lines;
 pub mod lists;

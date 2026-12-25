@@ -46,8 +46,8 @@ impl DocumentFormat {
 /// What a worker makes of a page. It gets its place in the output once all pages before are there.
 pub enum Made {
     Text(String),
-    /// The page's width and height in points, and what stands on it.
-    Blocks([f32; 2], Vec<Block>),
+    /// The page's width and height in points, its language, and what stands on it.
+    Blocks([f32; 2], String, Vec<Block>),
     /// `None` if the page stays as it is.
     Layer(Option<Layer>),
 }
@@ -79,7 +79,7 @@ impl Output {
             }
             Output::Document(format, structure) => {
                 let Ok((page, _)) = &finished.result else {
-                    return Made::Blocks([0.0; 2], Vec::new());
+                    return Made::Blocks([0.0; 2], String::new(), Vec::new());
                 };
                 let points = 72.0 / finished.dpi.max(1) as f32;
                 let size = [page.width as f32 * points, page.height as f32 * points];
@@ -90,7 +90,7 @@ impl Output {
                     add_pictures(page, &mut parts);
                 }
                 let blocks = blocks(finished.page, page, finished.dpi, &parts, image);
-                return Made::Blocks(size, blocks);
+                return Made::Blocks(size, page.language.clone(), blocks);
             }
             Output::Pdf(overlay) => overlay,
         };
@@ -109,7 +109,8 @@ impl Output {
     pub fn add(&self, progress: &mut Progress, made: Made, out: &mut Vec<u8>) {
         match (self, made) {
             (_, Made::Text(text)) => out.extend_from_slice(text.as_bytes()),
-            (_, Made::Blocks(size, blocks)) => {
+            (_, Made::Blocks(size, language, blocks)) => {
+                progress.document.count_language(language);
                 if progress.document.size == [0.0; 2] {
                     progress.document.size = size;
                 }
@@ -251,6 +252,9 @@ fn json(out: &mut String, finished: &Finished, structure: Option<&Structure>) {
     let (width, height, dpi) = (page.width, page.height, finished.dpi);
     out.push_str(&format!(",\"width\":{},\"height\":{},\"dpi\":{}", width, height, dpi));
     out.push_str(&format!(",\"source\":\"{}\"", source));
+    if !page.language.is_empty() {
+        out.push_str(&format!(",\"language\":\"{}\"", page.language));
+    }
     if let Some(quality) = quality(page).filter(|_| source == "ocr") {
         out.push_str(&format!(",\"quality\":{:.3}", quality));
     }
@@ -415,7 +419,11 @@ fn hocr(out: &mut String, finished: &Finished) {
         }
     };
     let whole = [0, 0, page.width as i32, page.height as i32];
-    out.push_str(&format!("  <div class='ocr_page' id='page_{}' title='", number));
+    out.push_str(&format!("  <div class='ocr_page' id='page_{}'", number));
+    if !page.language.is_empty() {
+        out.push_str(&format!(" lang='{}'", page.language));
+    }
+    out.push_str(" title='");
     out.push_str(&format!("{}; ppageno {}; ", bbox(whole), finished.page));
     out.push_str(&format!("scan_res {} {}'>\n", finished.dpi, finished.dpi));
     let mut word_number = 0;

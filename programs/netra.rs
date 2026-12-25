@@ -13,14 +13,16 @@ use netra::structure::Structure;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-const USAGE: &str = "usage: netra [--models FOLDER] [--cores N] [--stats] \
-     [--format text|body|json|hocr|markdown|html|word|excel]\n       \
+const USAGE: &str = "usage: netra [--models FOLDER] [--language auto|en|de|..] [--cores N] \
+     [--stats] [--format text|body|json|hocr|markdown|html|word|excel]\n       \
      netra --format pdf --original FILE [--replace-text] ..\n       \
      netra --report FILE [--name NAME] ..\n       \
      netra --list FILE ..";
 
 struct Options {
     models: String,
+    /// Of all pages, such as "de", or empty if each page has to tell.
+    language: String,
     format: Target,
     /// The PDF that the pages come from.
     original: Option<String>,
@@ -121,8 +123,13 @@ fn main() {
     };
     let start = Instant::now();
     let folder = &options.models;
-    let mut models = Models::load(folder)
+    let mut models = Models::load_for(folder, &options.language)
         .map_err(|error| format!("the models in {} don't load: {}", folder, error.0));
+    if let Err(message) = models.as_ref()
+        && !options.language.is_empty()
+    {
+        quit(message);
+    }
     if let Ok(models) = &mut models {
         models.sees_look =
             options.format.has_structure() || options.format == Target::Text(Format::Look);
@@ -245,6 +252,7 @@ fn options() -> Result<Options, String> {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut options = Options {
         models: String::from("models"),
+        language: String::new(),
         format: Target::Text(Format::Text),
         original: None,
         replaces_text: false,
@@ -269,6 +277,11 @@ fn options() -> Result<Options, String> {
             "--models" => match args.next() {
                 Some(folder) => options.models = folder,
                 None => return Err(String::from("--models needs a folder")),
+            },
+            "--language" => match args.next().as_deref() {
+                Some("auto") => options.language = String::new(),
+                Some(name) => options.language = String::from(name),
+                None => return Err(String::from("--language needs a name such as de, or auto")),
             },
             "--original" => match args.next() {
                 Some(file) => options.original = Some(file),

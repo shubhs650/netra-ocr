@@ -881,6 +881,44 @@ leader 0 0
 leader 0 0
 leader 1 1
 leader 1 0
+language ro 155 15 -46 -103 109
+language ro 190 20 -18 115 172
+language  0 0 0 0 0
+language  0 0 0 0 0
+language  67 6 -11 56 -18
+language  -10 3 5 -28 -5
+language is 108 20 -151 -43 -183
+language ro 156 20 -14 -60 142
+language  -88 12 49 -41 -39
+language  -27 10 -23 -50 -57
+spelled aş Ţaţ Ş.
+spelled Đađ
+spelled n.° 5, N.° 12, 1.° de 20.°C e 5.°
+spelled ° .° n° n.°a
+spelled 3.°
+spelled aș Țaț Ș.
+spelled Đađ
+spelled n.° 5, N.° 12, 1.° de 20.°C e 5.°
+spelled ° .° n° n.°a
+spelled 3.°
+spelled aş Ţaţ Ş.
+spelled Ðađ
+spelled n.° 5, N.° 12, 1.° de 20.°C e 5.°
+spelled ° .° n° n.°a
+spelled 3.°
+spelled aş Ţaţ Ş.
+spelled Đađ
+spelled n.º 5, N.º 12, 1.º de 20.°C e 5.º
+spelled ° .° n° n.°a
+spelled 3.º
+spelled aş Ţaţ Ş.
+spelled Đađ
+spelled n.° 5, N.° 12, 1.° de 20.°C e 5.°
+spelled ° .° n° n.°a
+spelled 3.°
+1+ 2+ 3+ .
+. 2+ 3+ .
+1+ . . .
 scores 0 101,8,16 103,16,24 32,24,32 101,32,40 102,40,48 32,48,56 99,56,64 176,64,72 97,72,80 99,80,88 176,88,96 97,96,104 104,104,112 105,112,120 32,120,128 103,128,136 105,136,144 102,152,160
 word eg 0 27 790
 word ef 32 51 736
