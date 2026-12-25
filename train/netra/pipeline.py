@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import devanagari
 from .heads import BODY, Seen, find_kinds
 from .hyphens import Joint, Split, find_joints
 from .langid import Languages, rows_of
@@ -1103,9 +1104,17 @@ class Reading:
     # The sum of the characters' confidences before the language model's help, and how many.
     certainty: float
     count: int
+    has_headline: bool
 
     def text(self) -> str:
         return "".join(char.char for char in self.chars)
+
+    def is_hindi(self) -> bool:
+        return any(devanagari.is_devanagari(char.char) for char in self.chars)
+
+    def is_plain(self) -> bool:
+        """Whether it has letters, and none of them are in Devanagari."""
+        return not self.is_hindi() and any(char.char.isalpha() for char in self.chars)
 
     def is_text(self) -> bool:
         return self.certainty >= LEAST_CERTAIN * self.count
@@ -1170,6 +1179,7 @@ class Readers:
         self.charset = texts["charset"]
         # Accents on capitals stand above a line's box, so some readers see a little more there.
         self.rise = int(texts.get("rise", 0))
+        self.is_shaped = devanagari.HOOK in self.charset
         careful = Path(reader).parent / "careful.ntr"
         self.careful = load(careful)[0] if careful.exists() else None
         beside = Path(reader).parent / "language.nlm"
@@ -1198,7 +1208,12 @@ class Readers:
                 numbers = [[self.charset.index(char.char) + 1 for char in text] for text in texts]
                 scores = [whole_scores(scores) for _, scores, _ in found]
                 chars = [texts[k][i] for k, i in choose(numbers, scores, self.charset, self.language)]
-        return Reading(chars, crop, certainty, count)
+        if self.is_shaped:
+            shapes = "".join(char.char for char in chars)
+            chars = [replace(chars[i], char=c) for i in devanagari.places(shapes) for c in devanagari.spelling(shapes[i])]
+        # What reads well is in the right script.
+        has_headline = certainty < SURE * count and devanagari.has_headline(crop)
+        return Reading(chars, crop, certainty, count, has_headline)
 
     def decoded(self, reader, crop: np.ndarray, scale=1.0) -> tuple[list[Char], np.ndarray, float]:
         """What a reader alone says, its scores as [steps, classes], and how many of the line's
@@ -1210,16 +1225,35 @@ class Readers:
         return decode(scores, self.charset, width), scores, width
 
 
+@dataclass
+class Probed:
+    """A page's first lines, and whether they read better upside down."""
+
+    readings: dict[int, Reading]
+    mean: float
+    is_flipped: bool
+    certainty: float
+
+
+def are_headed(readings: dict[int, Reading]) -> bool:
+    """Whether enough of the lines have a headline, so that the page may be in Devanagari."""
+    return 0 < len(readings) <= 3 * sum(reading.has_headline for reading in readings.values())
+
+
 class Models:
     """All models. `wanted` is the language of all pages, or "auto". `found` is that of the last page."""
 
     def __init__(self, finder: str, reader: str, language: str | None = None, wanted: str = "auto"):
         """Takes the careful reader next to the reader, if there is one. Also the language model,
-        if none is given, and the folder `latin` with the readers of other languages than English."""
+        if none is given, and the folders `latin`, with the readers of other languages in that script, and
+        `devanagari`, with those of Hindi."""
         self.finder, _ = load(finder)
         self.english = Readers(reader, language)
+        folder = Path(reader).parent / "devanagari"
+        is_there = (folder / "reader.ntr").exists() and wanted in ("auto", "hi")
+        self.hindi = Readers(folder / "reader.ntr") if is_there else None
         folder = Path(reader).parent / "latin"
-        is_there = (folder / "reader.ntr").exists() and wanted != "en"
+        is_there = (folder / "reader.ntr").exists() and wanted not in ("en", "hi")
         self.latin = Readers(folder / "reader.ntr") if is_there else None
         self.languages = Languages(folder / "languages.nli") if is_there else None
         self.wanted, self.found = wanted, ""
@@ -1228,7 +1262,7 @@ class Models:
         return self.english.read_line(page, place)
 
     def evidence(self, readings: list[Reading]) -> np.ndarray:
-        """The scores of each language for all that is text."""
+        """The scores of each language in Latin letters for all that is text."""
         return sum((self.languages.score(reading.text()) for reading in readings if reading.is_text()),
                    np.zeros(len(self.languages.names), np.int64))
 
@@ -1255,23 +1289,19 @@ class Models:
             return abs((fits[i].x1 - fits[i].x0) / fits[i].height - PROBE_LENGTH)
 
         sequence = sorted(range(len(fits)), key=lambda i: (far(i), i))
-        readings, turned, is_flipped = {}, {}, False
-        readers = self.english if self.wanted in ("auto", "en") or not self.latin else self.latin
-        while True:
-            some = sequence[len(readings) :][:PROBES]
-            readings |= {i: readers.read_line(page, places[i]) for i in some}
-            certainty, mean = sum_up(list(readings.values()))
-            if not readings or not turned and mean >= SURE:
-                break
-            turned |= {i: readers.read_line(page, turn_over(places[i])) for i in some}
-            other_certainty, other_mean = sum_up(list(turned.values()))
-            # Pictures can give many lines that are no text either way.
-            if abs(other_certainty - certainty) < PLAIN and len(readings) < len(fits):
-                continue
-            if other_mean > mean and other_certainty > certainty + FLIPPED:
-                mean, readings, is_flipped = other_mean, turned, True
-                places = [turn_over(place) for place in places]
-            break
+        first = {"auto": self.english, "en": self.english, "hi": self.hindi}.get(self.wanted, self.latin) or self.english
+        found = self.probe(page, places, sequence, first, self.hindi is not None and self.wanted == "auto")
+        if found is None:
+            found = self.probe(page, places, sequence, self.hindi, False)
+            other = None if found.mean >= SURE else self.probe(page, places, sequence, first, False)
+            if other and other.certainty >= found.certainty:
+                found = other
+            else:
+                first = self.hindi
+        readings, mean, is_flipped = found.readings, found.mean, found.is_flipped
+        if is_flipped:
+            places = [turn_over(place) for place in places]
+        readers = first
         # Which way is up shows in any language, and now also in which one.
         if self.latin and readers is self.english and self.is_foreign(list(readings.values())):
             readers = self.latin
@@ -1283,15 +1313,58 @@ class Models:
         read = count_telling(list(readings.values()))
         return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE, ends, read, readers)
 
+    def probe(self, page: Page, places: list[Line], sequence: list[int], readers: Readers, looks: bool) -> Probed | None:
+        """Reads the first lines of a sequence, and also upside down if need be. If it `looks`, it gives up
+        when lines have headlines."""
+        readings, turned, is_flipped = {}, {}, False
+        while True:
+            some = sequence[len(readings) :][:PROBES]
+            readings |= {i: readers.read_line(page, places[i]) for i in some}
+            certainty, mean = sum_up(list(readings.values()))
+            if looks and are_headed(readings):
+                return None
+            if not readings or not turned and mean >= SURE:
+                break
+            turned |= {i: readers.read_line(page, turn_over(places[i])) for i in some}
+            if looks and are_headed(turned):
+                return None
+            other_certainty, other_mean = sum_up(list(turned.values()))
+            # Pictures can give many lines that are no text either way.
+            if abs(other_certainty - certainty) < PLAIN and len(readings) < len(places):
+                continue
+            if other_mean > mean and other_certainty > certainty + FLIPPED:
+                mean, readings, is_flipped = other_mean, turned, True
+            break
+        # The other turn may have read fewer lines.
+        certainty, _ = sum_up([readings[i] for i in sequence[:PROBES] if i in readings])
+        return Probed(readings, mean, is_flipped, certainty)
+
     def settle_language(self, page: Page, attempt: Attempt):
         """Now that all lines tell the page's language, reads those again that the readers of another
         have read: the whole page if its first lines misled, or single lines."""
         readings, was_foreign = attempt.readings, attempt.readers is self.latin
-        if not self.latin or self.wanted != "auto":
+        is_hindi = attempt.readers is self.hindi
+        if is_hindi or self.hindi and self.wanted == "auto":
+            # Some lines may be in the other script.
+            for i in sorted(readings):
+                old = readings[i]
+                if is_hindi and old.is_plain():
+                    new = self.english.read_line(page, attempt.places[i])
+                elif not is_hindi and old.has_headline:
+                    new = self.hindi.read_line(page, attempt.places[i])
+                    if not new.is_hindi():
+                        continue
+                else:
+                    continue
+                if new.certainty * old.count >= old.certainty * new.count:
+                    readings[i] = new
+        if is_hindi or not self.latin or self.wanted != "auto":
             return
         is_foreign = self.is_foreign(list(readings.values()))
         for i in sorted(readings):
             old = readings[i]
+            if old.is_hindi():
+                continue
             is_other = is_foreign or self.is_foreign([old])
             if is_other == was_foreign:
                 continue
@@ -1302,6 +1375,10 @@ class Models:
                 readings[i] = new
 
     def language_of(self, readings: list[Reading]) -> str:
+        text = "".join(reading.text() for reading in readings if reading.is_text())
+        hindi = sum(map(devanagari.is_devanagari, text))
+        if self.wanted == "auto" and hindi > sum(c.isascii() and c.isalpha() for c in text):
+            return "hi"
         if self.wanted != "auto" or not self.languages:
             return "" if self.wanted == "auto" else self.wanted
         rows = sum(len(rows_of(reading.text())) for reading in readings if reading.is_text())

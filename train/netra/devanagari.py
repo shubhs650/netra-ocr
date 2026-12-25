@@ -16,6 +16,8 @@ reader gives, and `spelled` back. `src/devanagari.rs` does the latter in the eng
 import re
 import unicodedata
 
+import numpy as np
+
 from .charset import ENGLISH, short_leaders, to_charset
 
 CONSONANTS = "कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहळ"
@@ -140,6 +142,29 @@ def spelling(c: str) -> str:
 def spelled(given: str) -> str:
     """What the reader gave, in Unicode's order."""
     return "".join(spelling(given[i]) for i in places(given))
+
+
+HEADLINE = range(5, 15)  # rows of a line's crop that the headline can be in
+FOOT = 28
+LONG = 20  # columns; no letter of another script has a stroke as long as this
+HEADED = 4  # of ten columns with ink are below such strokes
+INKED = 0.35
+
+
+def has_headline(crop: np.ndarray) -> bool:
+    """Whether a line hangs from a headline, as words in Devanagari do. Other scripts and rules do so at times."""
+    inked = crop >= INKED
+    count = int(inked[HEADLINE.start : FOOT].any(0).sum())
+    longest = 0
+    for y in HEADLINE:
+        edges = np.flatnonzero(np.diff(np.concatenate([[False], inked[y] | inked[y + 1], [False]])))
+        runs = edges[1::2] - edges[::2]
+        longest = max(longest, int(runs[runs >= LONG].sum()))
+    return longest > 0 and 10 * longest >= HEADED * count
+
+
+def is_devanagari(c: str) -> bool:
+    return "\u0900" <= c < "\u0980"
 
 
 assert len(set(CHARSET)) == len(CHARSET)

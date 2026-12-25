@@ -6,6 +6,7 @@ use crate::choose::Chooser;
 use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
 use crate::cut::{Cutter, Frame, LINE_HEIGHT, Place, finder_scale, widen};
+use crate::devanagari::{HOOK, has_headline, is_devanagari, spell};
 use crate::heads::{find_kinds, mark_heads, upright_boxes};
 use crate::hyphens::mark_joints;
 use crate::langid::{Evidence, Languages, respelled};
@@ -67,8 +68,9 @@ const WIDER: f32 = 9.0 / 8.0;
 pub struct Models {
     finder: Net,
     english: Readers,
-    /// For the other languages in Latin script, if they are there.
-    latin: Option<Latin>,
+    /// For the other languages in Latin script, and for Hindi, if they are there.
+    latin: Option<Later>,
+    devanagari: Option<Later>,
     languages: Option<Languages>,
     /// The language of all pages, or nothing if each page has to tell.
     wanted: String,
@@ -77,12 +79,27 @@ pub struct Models {
     pub sees_look: bool,
 }
 
+/// Which readers read a line.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Set {
+    #[default]
+    English,
+    /// The other languages in that script.
+    Latin,
+    Devanagari,
+}
+
+/// The language that the readers of Devanagari know.
+const HINDI: &str = "hi";
+
 /// What reads the lines of some languages.
 struct Readers {
     reader: Net,
     /// A larger reader, if there is one. It reads the lines again that the first is unsure of.
     careful: Option<Net>,
     charset: Vec<char>,
+    /// Whether its classes are the shapes of Devanagari.
+    is_shaped: bool,
     /// Accents on capitals stand above a line's box, so some readers see so many rows more there.
     rise: usize,
     /// It helps with doubtful lines, if there is one.
@@ -128,18 +145,25 @@ impl Readers {
         let language = if is_there(&language) { Some(Language::read(&language)?) } else { None };
         let reader = new_reader(&file, charset.len())?;
         let known = language.as_ref().map(|language| language.classes(&charset));
-        Ok(Readers { reader, careful, charset, rise, language, classes: known.unwrap_or_default() })
+        let classes = known.unwrap_or_default();
+        let is_shaped = charset.contains(&HOOK);
+        Ok(Readers { reader, careful, charset, is_shaped, rise, language, classes })
     }
 }
 
 /// The readers of other languages are only loaded once a page needs them, so that English ones don't
 /// wait for that.
-struct Latin {
+struct Later {
     folder: String,
     readers: OnceLock<Result<Readers, Error>>,
 }
 
-impl Latin {
+impl Later {
+    /// Those in the folder, if it is there.
+    fn new(folder: String) -> Option<Later> {
+        is_there(&folder).then(|| Later { folder, readers: OnceLock::new() })
+    }
+
     fn readers(&self) -> Result<&Readers, &Error> {
         self.readers.get_or_init(|| Readers::load(&self.folder)).as_ref()
     }
@@ -150,8 +174,8 @@ fn is_there(path: &str) -> bool {
 }
 
 impl Models {
-    /// Loads `finder.ntr` and the readers of English and, from the folder `latin` in it, those of
-    /// other languages if they are there.
+    /// Loads `finder.ntr` and the readers of English and, from the folders `latin` and `devanagari` in
+    /// it, those of other languages if they are there.
     pub fn load(folder: &str) -> Result<Models, Error> {
         Models::load_for(folder, "")
     }
@@ -161,19 +185,32 @@ impl Models {
         let finder = Net::new(&File::read(&format!("{}/finder.ntr", folder))?)?;
         check(finder.output_channels() == 3, "finder: it should give 3 maps")?;
         let english = Readers::load(folder)?;
-        let folder = format!("{}/latin", folder);
-        let (mut latin, mut languages) = (None, None);
-        if language != "en" && is_there(&folder) {
-            languages = Some(Languages::read(&format!("{}/languages.nli", folder))?);
-            latin = Some(Latin { folder, readers: OnceLock::new() });
+        let mut models = Models {
+            finder,
+            english,
+            latin: None,
+            devanagari: None,
+            languages: None,
+            wanted: String::from(language),
+            sees_look: false,
+        };
+        if ["", HINDI].contains(&language) {
+            models.devanagari = Later::new(format!("{}/devanagari", folder));
         }
-        let is_known = ["", "en"].contains(&language)
-            || languages.as_ref().is_some_and(|languages: &Languages| languages.has(language));
+        if !["en", HINDI].contains(&language) {
+            models.latin = Later::new(format!("{}/latin", folder));
+        }
+        if let Some(latin) = &models.latin {
+            models.languages = Some(Languages::read(&format!("{}/languages.nli", latin.folder))?);
+        }
+        let is_known = match language {
+            "" | "en" => true,
+            HINDI => models.devanagari.is_some(),
+            _ => models.languages.as_ref().is_some_and(|languages| languages.has(language)),
+        };
         check(is_known, "there are no models for this language")?;
-        let wanted = String::from(language);
-        let models = Models { finder, english, latin, languages, wanted, sees_look: false };
         if !language.is_empty() {
-            models.readers(language != "en");
+            models.readers(models.first_set());
         }
         match models.failure() {
             Some(error) => Err(*error),
@@ -184,19 +221,41 @@ impl Models {
     /// Why the readers of other languages don't load, if a page has needed them. The ones of English
     /// have read it instead.
     pub fn failure(&self) -> Option<&Error> {
-        self.latin.as_ref()?.readers.get()?.as_ref().err()
+        let all = [&self.latin, &self.devanagari].into_iter().flatten();
+        all.filter_map(|later| later.readers.get()?.as_ref().err()).next()
     }
 
     /// The short names of the languages that these models can read.
     pub fn languages(&self) -> Vec<String> {
         let english = || vec![String::from("en")];
-        self.languages.as_ref().map_or_else(english, |languages| languages.names().to_vec())
+        let latin = self.languages.as_ref();
+        let mut names = latin.map_or_else(english, |languages| languages.names().to_vec());
+        names.extend(self.devanagari.iter().map(|_| String::from(HINDI)));
+        names
     }
 
-    /// What reads English, or the other languages.
-    fn readers(&self, is_foreign: bool) -> &Readers {
-        let latin = self.latin.as_ref().filter(|_| is_foreign);
-        latin.and_then(|latin| latin.readers().ok()).unwrap_or(&self.english)
+    /// What reads the lines of a set. If its readers don't load, those of English have to.
+    fn readers(&self, set: Set) -> &Readers {
+        let later = match set {
+            Set::English => None,
+            Set::Latin => self.latin.as_ref(),
+            Set::Devanagari => self.devanagari.as_ref(),
+        };
+        later.and_then(|later| later.readers().ok()).unwrap_or(&self.english)
+    }
+
+    /// What reads a page's first lines.
+    fn first_set(&self) -> Set {
+        match self.wanted.as_str() {
+            "" | "en" => Set::English,
+            HINDI => Set::Devanagari,
+            _ => Set::Latin,
+        }
+    }
+
+    /// Whether each page has to tell if it is in Devanagari.
+    fn looks_for_hindi(&self) -> bool {
+        self.wanted.is_empty() && self.devanagari.is_some()
     }
 
     fn is_foreign(&self, readings: &[Reading]) -> bool {
@@ -204,27 +263,44 @@ impl Models {
         languages.is_foreign(&evidence(languages, readings))
     }
 
-    fn language_of(&self, evidence: impl Fn(&Languages) -> Evidence) -> String {
-        match &self.languages {
-            Some(languages) if self.wanted.is_empty() => {
-                String::from(languages.name(&evidence(languages)))
-            }
-            _ => self.wanted.clone(),
+    /// The language of a page with these lines.
+    fn language_of<L: Iterator<Item = char>>(&self, lines: impl Fn() -> Vec<L>) -> String {
+        if !self.wanted.is_empty() {
+            return self.wanted.clone();
         }
+        let count = |test: &dyn Fn(char) -> bool| -> usize {
+            lines().into_iter().map(|line| line.filter(|&char| test(char)).count()).sum()
+        };
+        if count(&is_devanagari) > count(&|char| char.is_ascii_alphabetic()) {
+            return String::from(HINDI);
+        }
+        let Some(languages) = &self.languages else { return String::new() };
+        let mut evidence = Evidence::default();
+        lines().into_iter().for_each(|line| languages.add(line, &mut evidence));
+        String::from(languages.name(&evidence))
     }
 
-    /// The language model for pages in a language.
+    /// The language model for pages in a language. That of Hindi knows shapes, and not text.
     fn language_model(&self, name: &str) -> Option<&Language> {
-        self.readers(!["", "en"].contains(&name)).language.as_ref()
+        let set = match name {
+            "" | "en" => Set::English,
+            HINDI => return None,
+            _ => Set::Latin,
+        };
+        self.readers(set).language.as_ref()
     }
+}
+
+/// The characters of all lines with text.
+fn lines_with_text(readings: &[Reading]) -> Vec<impl Iterator<Item = char>> {
+    let some = readings.iter().filter(|reading| reading.is_text());
+    some.map(|reading| reading.chars.iter().map(|char| char.char)).collect()
 }
 
 /// What the letters of all lines with text say about their language.
 fn evidence(languages: &Languages, readings: &[Reading]) -> Evidence {
     let mut evidence = Evidence::default();
-    for reading in readings.iter().filter(|reading| reading.is_text()) {
-        languages.add(reading.chars.iter().map(|char| char.char), &mut evidence);
-    }
+    lines_with_text(readings).into_iter().for_each(|line| languages.add(line, &mut evidence));
     evidence
 }
 
@@ -301,8 +377,8 @@ struct Shared {
 struct Sheet {
     ink: Ink,
     places: Vec<Place>,
-    /// Whether the lines at the places are in another language than English.
-    is_foreign: bool,
+    /// What reads the lines at the places.
+    set: Set,
 }
 
 impl Shared {
@@ -341,12 +417,11 @@ pub fn help(models: &Models, share: &Share, work: &mut PageWork) {
     }
 }
 
-/// Reads the lines at `places` of the shared page, together with those who follow the `call`. They
-/// may be in another language than English.
+/// Reads the lines at `places` of the shared page, together with those who follow the `call`.
 fn read_lines(
     models: &Models,
     share: &Share,
-    (places, is_foreign): (Vec<Place>, bool),
+    (places, set): (Vec<Place>, Set),
     work: &mut PageWork,
     call: &impl Fn(&Share),
     watch: &mut Watch,
@@ -356,7 +431,7 @@ fn read_lines(
     readings.resize_with(places.len(), Reading::default);
     let mut left = places.len();
     let mut sheet = shared.lock();
-    (sheet.places, sheet.is_foreign) = (places, is_foreign);
+    (sheet.places, sheet.set) = (places, set);
     shared.next.store(0, Ordering::Relaxed);
     drop(sheet);
     let sheet = shared.sheet.read().unwrap_or_else(PoisonError::into_inner);
@@ -394,11 +469,27 @@ struct Reading {
     /// The sum of the characters' confidences before the language model's help, and how many.
     certainty: f32,
     count: usize,
+    /// Whether it is doubtful, and may be in Devanagari.
+    has_headline: bool,
 }
 
 impl Reading {
     fn is_text(&self) -> bool {
         !self.words.is_empty() && self.certainty >= LEAST_CERTAIN * self.count as f32
+    }
+
+    fn is_hindi(&self) -> bool {
+        self.chars.iter().any(|char| is_devanagari(char.char))
+    }
+
+    /// Whether it has letters, and none of them are in Devanagari.
+    fn is_plain(&self) -> bool {
+        !self.is_hindi() && self.chars.iter().any(|char| char.char.is_alphabetic())
+    }
+
+    /// Whether it reads at least as well as another reading of its line.
+    fn is_better(&self, other: &Reading) -> bool {
+        self.certainty * other.count as f32 >= other.certainty * self.count as f32
     }
 
     /// Whether it can tell which way is up. A rule in a chart reads as a sure row of dashes, and also
@@ -566,16 +657,16 @@ fn read_whole(
         }));
     } else {
         let others = sequence[probed.len()..].iter().map(|&i| places[i]).collect();
-        let others = (others, attempt.is_foreign);
+        let others = (others, attempt.set);
         let others = read_lines(models, &share, others, work, call, &mut watch);
         readings.resize_with(fits.len(), Reading::default);
         for (&i, reading) in sequence.iter().zip(probed.into_iter().chain(others)) {
             readings[i] = reading;
         }
-        let readings = (&mut readings[..], attempt.is_foreign);
+        let readings = (&mut readings[..], attempt.set);
         settle_language(models, &share, &places, readings, work, call, &mut watch);
     }
-    text.language = models.language_of(|languages| evidence(languages, &readings));
+    text.language = models.language_of(|| lines_with_text(&readings));
     if known.is_none() {
         for chars in readings.iter_mut().map(|reading| &mut reading.chars) {
             for i in 0..chars.len() {
@@ -707,13 +798,7 @@ pub fn complete(models: Option<&Models>, page: &mut PageText) {
     let boxes = upright_boxes(page);
     mark_heads(page, &boxes);
     if let Some(models) = models {
-        page.language = models.language_of(|languages| {
-            let mut evidence = Evidence::default();
-            for line in &page.lines {
-                languages.add(line.text.chars(), &mut evidence);
-            }
-            evidence
-        });
+        page.language = models.language_of(|| page.lines.iter().map(|l| l.text.chars()).collect());
     }
     let language = models.and_then(|models| models.language_model(&page.language));
     mark_joints(&mut page.lines, &boxes, language, &page.language);
@@ -725,31 +810,65 @@ fn settle_language(
     models: &Models,
     share: &Share,
     places: &[Place],
-    (readings, was_foreign): (&mut [Reading], bool),
+    (readings, set): (&mut [Reading], Set),
     work: &mut PageWork,
     call: &impl Fn(&Share),
     watch: &mut Watch,
 ) {
-    if !models.wanted.is_empty() {
+    settle_script(models, share, places, (&mut *readings, set), work, call, watch);
+    if !models.wanted.is_empty() || set == Set::Devanagari {
         return;
     }
+    let was_foreign = set == Set::Latin;
     let is_foreign = models.is_foreign(readings);
     let is_chosen = |&i: &usize| {
         let line = std::slice::from_ref(&readings[i]);
-        (is_foreign || models.is_foreign(line)) != was_foreign
+        !readings[i].is_hindi() && (is_foreign || models.is_foreign(line)) != was_foreign
     };
     let chosen: Vec<usize> = (0..readings.len()).filter(is_chosen).collect();
     if chosen.is_empty() {
         return;
     }
-    let some = (chosen.iter().map(|&i| places[i]).collect(), !was_foreign);
+    let other = if was_foreign { Set::English } else { Set::Latin };
+    let some = (chosen.iter().map(|&i| places[i]).collect(), other);
     let again = read_lines(models, share, some, work, call, watch);
     for (i, new) in chosen.into_iter().zip(again) {
         let old = &mut readings[i];
         // An English line of names can look like Italian, but it reads better as English.
-        let is_better = new.certainty * old.count as f32 >= old.certainty * new.count as f32;
-        if is_foreign || was_foreign || is_better {
+        if is_foreign || was_foreign || new.is_better(old) {
             *old = new;
+        }
+    }
+}
+
+/// Reads lines again that seem to be in another script than most of the page.
+fn settle_script(
+    models: &Models,
+    share: &Share,
+    places: &[Place],
+    (readings, set): (&mut [Reading], Set),
+    work: &mut PageWork,
+    call: &impl Fn(&Share),
+    watch: &mut Watch,
+) {
+    let is_hindi = set == Set::Devanagari;
+    if !is_hindi && !models.looks_for_hindi() {
+        return;
+    }
+    let is_chosen = |i: &usize| {
+        let reading = &readings[*i];
+        if is_hindi { reading.is_plain() } else { reading.has_headline }
+    };
+    let chosen: Vec<usize> = (0..readings.len()).filter(is_chosen).collect();
+    if chosen.is_empty() {
+        return;
+    }
+    let other = if is_hindi { Set::English } else { Set::Devanagari };
+    let some = (chosen.iter().map(|&i| places[i]).collect(), other);
+    let again = read_lines(models, share, some, work, call, watch);
+    for (i, new) in chosen.into_iter().zip(again) {
+        if new.is_better(&readings[i]) && (is_hindi || new.is_hindi()) {
+            readings[i] = new;
         }
     }
 }
@@ -764,8 +883,8 @@ struct Attempt {
     is_flipped: bool,
     certainty: f32,
     is_sure: bool,
-    /// Whether the page is in another language than English, as far as the probes tell.
-    is_foreign: bool,
+    /// What reads the page, as far as the probes tell.
+    set: Set,
     /// The left, top, right and bottom of the upright page, in the units of `fits`.
     ends: [f64; 4],
     /// Where the finder's image is on the page.
@@ -852,38 +971,31 @@ fn try_turn(
     let mut sequence: Vec<usize> = (0..fits.len()).collect();
     let far = |i: usize| (fits[i].length() / fits[i].height - PROBE_LENGTH).abs();
     sequence.sort_by(|&a, &b| far(a).total_cmp(&far(b)).then(a.cmp(&b)));
-    let (mut probed, mut flipped) = (Vec::new(), Vec::new());
-    let mut mean;
-    let mut is_flipped = false;
-    let mut is_foreign = !["", "en"].contains(&models.wanted.as_str());
-    loop {
-        let more = probed.len()..(probed.len() + PROBES).min(fits.len());
-        let mut some: Vec<Place> = sequence[more].iter().map(|&i| places[i]).collect();
-        probed.extend(read_lines(models, share, (some.clone(), is_foreign), work, call, watch));
-        let certainty;
-        (certainty, mean) = sum_up(&probed);
-        if probed.is_empty() || flipped.is_empty() && mean >= SURE {
-            break;
+    let mut set = models.first_set();
+    let ordered: Vec<Place> = sequence.iter().map(|&i| places[i]).collect();
+    let mut probe = |set: Set, looks: bool| {
+        probe(models, share, &ordered, (set, looks), &mut *work, call, &mut *watch)
+    };
+    let first = probe(set, models.looks_for_hindi());
+    let Probed { readings: mut probed, mut mean, is_flipped } = first.unwrap_or_else(|| {
+        let hindi = probe(Set::Devanagari, false).unwrap_or_default();
+        if hindi.mean < SURE {
+            let other = probe(set, false).unwrap_or_default();
+            if other.certainty() >= hindi.certainty() {
+                return other;
+            }
         }
-        some.iter_mut().for_each(turn_over);
-        flipped.extend(read_lines(models, share, (some, is_foreign), work, call, watch));
-        let (other_certainty, other_mean) = sum_up(&flipped);
-        // Pictures can give many lines that are no text either way.
-        let is_open = (other_certainty - certainty).abs() < PLAIN;
-        if is_open && probed.len() < fits.len() {
-            continue;
-        }
-        if other_mean > mean && other_certainty > certainty + FLIPPED {
-            (mean, probed, is_flipped) = (other_mean, flipped, true);
-            places.iter_mut().for_each(turn_over);
-        }
-        break;
+        set = Set::Devanagari;
+        hindi
+    });
+    if is_flipped {
+        places.iter_mut().for_each(turn_over);
     }
     // Which way is up shows in any language, and now also in which one.
-    if !is_foreign && models.is_foreign(&probed) {
-        is_foreign = true;
+    if set == Set::English && models.is_foreign(&probed) {
+        set = Set::Latin;
         let some = sequence[..probed.len()].iter().map(|&i| places[i]).collect();
-        probed = read_lines(models, share, (some, is_foreign), work, call, watch);
+        probed = read_lines(models, share, (some, set), work, call, watch);
         (_, mean) = sum_up(&probed);
     }
     sequence[probed.len()..].sort_unstable();
@@ -903,11 +1015,73 @@ fn try_turn(
         is_flipped,
         certainty,
         is_sure,
-        is_foreign,
+        set,
         ends,
         frame,
         rules,
         tiles,
+    }
+}
+
+/// A page's first lines, and whether they read better upside down.
+#[derive(Default)]
+struct Probed {
+    readings: Vec<Reading>,
+    mean: f32,
+    is_flipped: bool,
+}
+
+impl Probed {
+    /// Of as many lines as any turn has read.
+    fn certainty(&self) -> f32 {
+        sum_up(&self.readings[..PROBES.min(self.readings.len())]).0
+    }
+}
+
+/// Whether enough of the lines have a headline, so that the page may be in Devanagari.
+fn are_headed(readings: &[Reading]) -> bool {
+    let count = readings.iter().filter(|reading| reading.has_headline).count();
+    count > 0 && 3 * count >= readings.len()
+}
+
+/// Reads the first of these lines with one set, and also upside down if need be. If it `looks`, it
+/// gives up when lines have headlines.
+fn probe(
+    models: &Models,
+    share: &Share,
+    places: &[Place],
+    (set, looks): (Set, bool),
+    work: &mut PageWork,
+    call: &impl Fn(&Share),
+    watch: &mut Watch,
+) -> Option<Probed> {
+    let (mut readings, mut flipped) = (Vec::new(), Vec::new());
+    loop {
+        let more = readings.len()..(readings.len() + PROBES).min(places.len());
+        let mut some = places[more].to_vec();
+        readings.extend(read_lines(models, share, (some.clone(), set), work, call, watch));
+        let (certainty, mean) = sum_up(&readings);
+        if looks && are_headed(&readings) {
+            return None;
+        }
+        if readings.is_empty() || flipped.is_empty() && mean >= SURE {
+            return Some(Probed { readings, mean, is_flipped: false });
+        }
+        some.iter_mut().for_each(turn_over);
+        flipped.extend(read_lines(models, share, (some, set), work, call, watch));
+        if looks && are_headed(&flipped) {
+            return None;
+        }
+        let (other_certainty, other_mean) = sum_up(&flipped);
+        // Pictures can give many lines that are no text either way.
+        let is_open = (other_certainty - certainty).abs() < PLAIN;
+        if is_open && readings.len() < places.len() {
+            continue;
+        }
+        if other_mean > mean && other_certainty > certainty + FLIPPED {
+            return Some(Probed { readings: flipped, mean: other_mean, is_flipped: true });
+        }
+        return Some(Probed { readings, mean, is_flipped: false });
     }
 }
 
@@ -918,7 +1092,7 @@ fn read_line(
     work: &mut PageWork,
     watch: &mut Watch,
 ) -> Reading {
-    let readers = models.readers(sheet.is_foreign);
+    let readers = models.readers(sheet.set);
     work.cutter.line(&sheet.ink, place, readers.rise, &mut work.plane);
     watch.lap(&mut work.nanos, 5);
     let scores = readers.reader.run(&work.plane, &mut work.reader);
@@ -991,11 +1165,17 @@ fn read_line(
     } else if let Some(language) = language {
         decoder.improve(scores, &readers.charset, &readers.classes, language);
     }
+    if readers.is_shaped {
+        spell(&mut decoder.chars);
+    }
     decoder.split_words(&work.plane);
+    // What reads well is in the right script.
+    let is_unsure = certainty < SURE * count as f32;
+    let has_headline = is_unsure && models.looks_for_hindi() && has_headline(&work.plane);
     let (chars, words) = (decoder.chars.clone(), decoder.words.clone());
     let has_styles = models.sees_look && is_text;
     let styles = if has_styles { work.looker.styles(&work.plane, &words) } else { Vec::new() };
-    let reading = Reading { chars, words, styles, certainty, count };
+    let reading = Reading { chars, words, styles, certainty, count, has_headline };
     watch.lap(&mut work.nanos, 7);
     reading
 }
