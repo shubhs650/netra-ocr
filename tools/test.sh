@@ -13,21 +13,9 @@ if grep -rIi "netra[-_]bench" train; then
 fi
 tools/setup.sh
 mkdir -p build/tests/searchable
-tests=(parity malformed pipe reading odd_pages jpeg deflate pdf documents structure)
+. tools/tests.sh
 declare -A builds
-arguments() {
-  case $1 in
-    pipe) echo build/tests ;;
-    reading) echo tests/fixtures/reading.txt ;;
-    odd_pages) echo tests/fixtures/models ;;
-    jpeg) echo tests/fixtures/jpeg ;;
-    deflate) ;;
-    pdf) echo build/tests/searchable ;;
-    documents) echo build/tests ;;
-    structure) echo models/structure.ntr tests/fixtures/structure.z ;;
-    *) echo tests/fixtures/*.ntr ;;
-  esac
-}
+with_rustc=()
 
 have_rustc=yes
 command -v rustc >/dev/null || have_rustc=no
@@ -35,10 +23,13 @@ for t in "${tests[@]}"; do
   tools/rattle-build.sh "build/tests/$t" "tests/$t.rs" -O3 >"build/tests/$t.log" 2>&1 &
   builds["$t with rattle"]=$!
   if [ $have_rustc = yes ]; then
-    tools/rustc-build.sh "build/tests/$t-rustc" "tests/$t.rs" >"build/tests/$t-rustc.log" 2>&1 &
-    builds["$t with rustc"]=$!
+    with_rustc+=("build/tests/$t-rustc" "tests/$t.rs")
   fi
 done
+if [ $have_rustc = yes ]; then
+  tools/rustc-build.sh "${with_rustc[@]}" >build/tests/rustc.log 2>&1 &
+  builds["the tests with rustc"]=$!
+fi
 failed=no
 for name in "${!builds[@]}"; do
   wait "${builds[$name]}" || { echo "FAILED to build $name"; failed=yes; }
@@ -76,12 +67,17 @@ if command -v python3 >/dev/null; then
   python3 tests/page_source.py
   if python3 -c 'import pypdfium2_raw' 2>/dev/null; then
     python3 tests/folders.py
+    # windows/ocr.py is `ocr` for Windows, but runs here, too.
+    export NETRA_ENGINE="$PWD/build/netra"
+    python3 tests/front_ends.py
+    python3 tests/folders.py python3 "$PWD/windows/ocr.py"
+    unset NETRA_ENGINE
     python3 tests/scans.py
     python3 tests/text_layers.py
     python3 tests/searchable.py build/tests/searchable
     python3 tests/pictures.py
   else
-    echo "SKIPPED tests/scans.py, text_layers.py, searchable.py, pictures.py and folders.py, which need pypdfium2"
+    echo "SKIPPED tests/scans.py, text_layers.py, searchable.py, pictures.py, folders.py and front_ends.py, which need pypdfium2"
   fi
 fi
 echo "all tests passed"

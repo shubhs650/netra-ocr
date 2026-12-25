@@ -126,8 +126,8 @@ case $format in html | word | docx) source+=(--with-colors) ;; esac
 if [ -d "$file" ]; then
   [ -n "$output" ] || wrong "a folder needs --output with another folder"
   [ -z "$report" ] || wrong "the report on a folder is report.csv in the other folder"
-  find_engine
-  export NETRA_ENGINE=$program
+  [ -n "${NETRA_ENGINE:-}" ] || find_engine
+  export NETRA_ENGINE=${NETRA_ENGINE:-$program}
   . "$root/page-source/folder.sh"
   read_folder "$file" "$output"
 fi

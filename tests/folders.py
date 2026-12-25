@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reads a folder with `ocr`: every file once, on from where it stopped, and a report on each page.
 
-    python tests/folders.py
+    python tests/folders.py [COMMAND ..]      with another command than `ocr`, maybe on Windows
 """
 
 import csv
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -14,6 +15,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+COMMAND = sys.argv[1:] or [ROOT / "ocr"]
+IS_WINDOWS = os.name == "nt"
+QUOTED = "say so" if IS_WINDOWS else 'say "so"'
 COUNT = 200
 sys.path.insert(0, str(Path(__file__).parent))
 from made_pdf import MadePdf  # noqa: E402
@@ -29,16 +33,30 @@ def pdf(*texts) -> bytes:
     return made.finish()
 
 
-def start(*arguments):
+def start(*arguments, **options):
     environment = os.environ | {"NETRA_PYTHON": sys.executable}
-    command = [ROOT / "ocr", *arguments]
+    # So that a signal reaches only `ocr`, and not this test.
+    apart = {"creationflags": 0x10} if IS_WINDOWS else {"start_new_session": True}
     return subprocess.Popen(
-        command, stderr=subprocess.PIPE, text=True, env=environment, start_new_session=True
+        [*COMMAND, *arguments], stderr=subprocess.PIPE, text=True, env=environment, **apart, **options
     )
 
 
-def ocr(*arguments, status=0) -> str:
-    run = start(*arguments)
+def press_ctrl_c(run):
+    if IS_WINDOWS:
+        # Only a process at the same console can do it.
+        code = (
+            "import ctypes; api = ctypes.windll.kernel32; api.FreeConsole(); "
+            f"assert api.AttachConsole({run.pid}); api.SetConsoleCtrlHandler(None, True); "
+            "assert api.GenerateConsoleCtrlEvent(0, 0)"
+        )
+        subprocess.run([sys.executable, "-c", code], check=True)
+    else:
+        os.killpg(run.pid, signal.SIGINT)
+
+
+def ocr(*arguments, status=0, **options) -> str:
+    run = start(*arguments, **options)
     said = run.communicate()[1]
     assert run.returncode == status, (run.returncode, said)
     return said
@@ -60,19 +78,19 @@ def main():
         old, new = Path(folder) / "old", Path(folder) / "new"
         (old / "a, b" / "c").mkdir(parents=True)
         (old / "one.pdf").write_bytes(pdf("The first page", "The second page"))
-        (old / 'a, b/say "so".pdf').write_bytes(pdf("In a folder"))
+        (old / f"a, b/{QUOTED}.pdf").write_bytes(pdf("In a folder"))
         (old / "a, b/c/LOUD.PDF").write_bytes(pdf("In capitals"))
         (old / "note.txt").write_text("This is no PDF.")
         ocr(old, "--output", new)
-        found = {str(path.relative_to(new)): path.read_text() for path in new.rglob("*.txt")}
+        found = {path.relative_to(new).as_posix(): path.read_text(encoding="utf-8") for path in new.rglob("*.txt")}
         assert found == {
             "one.txt": "The first page\n\fThe second page\n\f",
-            'a, b/say "so".txt': "In a folder\n\f",
+            f"a, b/{QUOTED}.txt": "In a folder\n\f",
             "a, b/c/LOUD.PDF.txt": "In capitals\n\f",
         }, found
         pages = [(row["file"], row["page"], row["words"]) for row in rows(new)]
         assert pages == [
-            ("a, b/c/LOUD.PDF", "1", "2"), ('a, b/say "so".pdf', "1", "3"), ("one.pdf", "1", "3"), ("one.pdf", "2", "3"),
+            ("a, b/c/LOUD.PDF", "1", "2"), (f"a, b/{QUOTED}.pdf", "1", "3"), ("one.pdf", "1", "3"), ("one.pdf", "2", "3"),
         ], pages  # fmt: skip
 
         # Only a new file, a changed one and a broken one are read.
@@ -98,9 +116,12 @@ def main():
         assert len(qualities) == 2 and min(qualities) > 0.5, qualities
         assert "another folder" in ocr(old, "--output", old, "--format", "pdf", status=2)
         # The new PDFs aren't read as old ones the next time.
-        for _ in range(2):
-            ocr(old, "--output", old / "new", "--format", "pdf", status=3)
-        assert len(rows(old / "new")) == 5, rows(old / "new")
+        for source, output in [(old, old / "new"), ("old", Path("old/other"))]:
+            for _ in range(2):
+                ocr(source, "--output", output, "--format", "pdf", "--again", status=3, cwd=folder)
+                found = rows(Path(folder) / output)
+                assert len(found) == 5, found
+            shutil.rmtree(Path(folder) / output)
 
         # Ctrl-C leaves only whole files, twice or not, and the same command does the others.
         many, out = Path(folder) / "many", Path(folder) / "out"
@@ -114,7 +135,7 @@ def main():
             while len(times(out)) < before + 3:
                 time.sleep(0.01)
             for _ in range(count):
-                os.killpg(run.pid, signal.SIGINT)
+                press_ctrl_c(run)
                 time.sleep(0.02)
             said = run.communicate()[1]
             first = times(out)

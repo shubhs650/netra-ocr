@@ -1,0 +1,78 @@
+name: windows
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Packs the program for Windows, and keeps what the Linux one does with some documents.
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64
+      - run: pip install pypdfium2==5.16.0 markdown
+      - run: tools/windows.sh ci
+      - name: Print some documents, and read them on Linux
+        run: |
+          tools/rustc-build.sh --kernel avx2 build/netra-rustc programs/netra.rs
+          for name in BENCHMARK ENGINE; do
+            python -m markdown -x tables -x fenced_code docs/$name.md >$name.html
+            google-chrome --headless --no-sandbox --no-pdf-header-footer --print-to-pdf=$name.pdf $name.html
+          done
+          NETRA_ENGINE=$PWD/build/netra-rustc python tests/front_ends.py make compare BENCHMARK.pdf ENGINE.pdf
+          tar -czf compare.tar.gz compare
+      - name: Run the engine's tests on Linux, and build them for Windows
+        run: tools/windows-tests.sh build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packed
+          path: |
+            build/netra-ocr-ci-x86_64-windows.zip
+            build/windows-tests
+            compare.tar.gz
+            BENCHMARK.pdf
+
+  test:
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packed
+          path: packed
+      - name: Unpack, as a user would
+        run: |
+          mkdir -p "/c/Netra ä" && 7z x -bso0 packed/build/*.zip "-oC:\Netra ä"
+          mv "/c/Netra ä"/netra-ocr-ci-x86_64-windows "/c/Netra ä/ocr"
+          tar -xzf packed/compare.tar.gz
+          echo 'OCR=C:\Netra ä\ocr\ocr.exe' >>"$GITHUB_ENV"
+          powershell -NoProfile -Command '(Get-CimInstance Win32_OperatingSystem).Caption; (Get-CimInstance Win32_Processor).Name; $env:NUMBER_OF_PROCESSORS'
+      - name: The engine's tests give what they give on Linux
+        run: tools/windows-tests.sh run packed/build/windows-tests
+      - name: The page source's processes
+        run: python tests/page_source.py
+      - name: All commands do what they do on Linux
+        run: python -X utf8 tests/front_ends.py check compare "$OCR"
+      - name: Folders
+        run: python -X utf8 tests/folders.py "$OCR"
+      - name: What only Windows does
+        run: python -X utf8 tests/windows.py "$OCR"
+      - name: Damaged files
+        run: python -X utf8 tests/damaged_pdfs.py packed/BENCHMARK.pdf 150 -- "$OCR"
+      - name: Speed
+        run: |
+          for cores in 1 $NUMBER_OF_PROCESSORS; do
+            for i in 1 2 3; do
+              time "$OCR" packed/BENCHMARK.pdf --ocr-all --stats --cores $cores --output speed.txt
+            done
+          done
+          time "$OCR" compare/documents/text.pdf --output speed.txt

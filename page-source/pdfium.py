@@ -49,6 +49,7 @@ FUNCTIONS = {
     "FPDF_InitLibrary": (None,),
     "FPDF_GetLastError": (c_ulong,),
     "FPDF_LoadDocument": (c_void_p, c_char_p, c_char_p),
+    "FPDF_CloseDocument": (None, c_void_p),
     "FPDF_GetPageCount": (c_int, c_void_p),
     "FPDF_LoadPage": (c_void_p, c_void_p, c_int),
     "FPDF_ClosePage": (None, c_void_p),
@@ -133,8 +134,9 @@ class Pdfium:
 
 
 def find_library():
+    name = "pdfium.dll" if os.name == "nt" else "libpdfium.so"
     for folder in sys.path:
-        path = os.path.join(folder, "pypdfium2_raw", "libpdfium.so")
+        path = os.path.join(folder, "pypdfium2_raw", name)
         if os.path.exists(path):
             return path
     raise ImportError("no pypdfium2")
