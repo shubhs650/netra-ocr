@@ -6,7 +6,7 @@ use crate::choose::Chooser;
 use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
 use crate::cut::{Cutter, Frame, LINE_HEIGHT, Place, finder_scale, widen};
-use crate::devanagari::{HOOK, LONG, SPACED, has_headline, is_devanagari, spell};
+use crate::devanagari::{HOOK, LONG, SPACED, has_headline, is_devanagari, is_in_word, spell};
 use crate::heads::{find_kinds, mark_heads, upright_boxes};
 use crate::hyphens::mark_joints;
 use crate::langid::{Evidence, Languages, respelled};
@@ -39,6 +39,8 @@ const PROBE_LENGTH: f64 = 15.0;
 /// Upright text reads with at least this mean confidence. Below it, the reader also tries the
 /// page upside down, and maybe after a quarter turn.
 const SURE: f32 = 0.9;
+/// Single lines in Devanagari have at least this mean confidence.
+const LIKELY: f32 = 0.75;
 /// The page is upside down if the probes read better so, by more than this. That is a sum of
 /// confidences above `LEAST_CERTAIN`, so a few letters of one word aren't enough.
 const FLIPPED: f32 = 1.0;
@@ -532,13 +534,18 @@ impl Reading {
         !self.words.is_empty() && self.certainty >= LEAST_CERTAIN * self.count as f32
     }
 
+    /// Whether it has letters in Devanagari.
     fn is_hindi(&self) -> bool {
-        self.chars.iter().any(|char| is_devanagari(char.char))
+        self.chars.iter().any(|char| is_in_word(char.char))
     }
 
     /// Whether it has letters, and none of them are in Devanagari.
     fn is_plain(&self) -> bool {
         !self.is_hindi() && self.chars.iter().any(|char| char.char.is_alphabetic())
+    }
+
+    fn is_sure(&self) -> bool {
+        self.certainty >= SURE * self.count as f32
     }
 
     /// Whether it reads at least as well as another reading of its line.
@@ -923,20 +930,33 @@ fn settle_script(
     if !is_hindi && !models.looks_for_hindi() {
         return;
     }
-    let is_chosen = |i: &usize| {
-        let reading = &readings[*i];
-        if is_hindi { reading.is_plain() } else { reading.has_headline }
-    };
-    let chosen: Vec<usize> = (0..readings.len()).filter(is_chosen).collect();
-    if chosen.is_empty() {
-        return;
-    }
     let other = if is_hindi { Set::English } else { Set::Devanagari };
-    let some = (chosen.iter().map(|&i| places[i]).collect(), other);
-    let again = read_lines(models, share, some, work, call, watch);
-    for (i, new) in chosen.into_iter().zip(again) {
-        if new.is_better(&readings[i]) && (is_hindi || new.is_hindi()) {
-            readings[i] = new;
+    for is_second in [false, true] {
+        // The headlines of worn print have gaps. So if some lines are in Hindi, all doubtful ones may be.
+        if is_second && (is_hindi || !readings.iter().any(Reading::is_hindi)) {
+            return;
+        }
+        let is_chosen = |i: &usize| {
+            let reading = &readings[*i];
+            match (is_hindi, is_second) {
+                (true, _) => reading.is_plain(),
+                (_, false) => reading.has_headline,
+                (_, true) => !reading.is_hindi() && !reading.is_sure(),
+            }
+        };
+        let chosen: Vec<usize> = (0..readings.len()).filter(is_chosen).collect();
+        if chosen.is_empty() {
+            continue;
+        }
+        let some = (chosen.iter().map(|&i| places[i]).collect(), other);
+        let again = read_lines(models, share, some, work, call, watch);
+        for (i, new) in chosen.into_iter().zip(again) {
+            // In drawings, rows of marks can look like Hindi.
+            let is_likely =
+                is_hindi || new.is_hindi() && new.certainty >= LIKELY * new.count as f32;
+            if is_likely && new.is_better(&readings[i]) {
+                readings[i] = new;
+            }
         }
     }
 }

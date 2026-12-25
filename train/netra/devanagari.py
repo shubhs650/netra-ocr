@@ -192,4 +192,9 @@ def is_devanagari(c: str) -> bool:
     return "\u0900" <= c < "\u0980"
 
 
+def is_in_word(c: str) -> bool:
+    """Whether it is a letter or a sign on one."""
+    return is_devanagari(c) and not "\u0964" <= c <= "\u0970"
+
+
 assert len(set(CHARSET)) == len(CHARSET)

@@ -988,6 +988,7 @@ LEADER = 4  # dots that lead to what is right of them
 PROBES = 6  # lines that tell whether the page is turned right
 PROBE_LENGTH = 15.0  # in heights, if there is a choice
 SURE = 0.9  # upright text reads with at least this mean confidence
+LIKELY = 0.75  # and single lines in Devanagari with this
 FLIPPED = 1.0  # a page is upside down if the probes read better so, by more than this sum
 PLAIN = 5.0  # if the sums differ by less, more lines have to tell
 # A page that may have large letters is tried again at a quarter of its size, unless that is too
@@ -1111,7 +1112,8 @@ class Reading:
         return "".join(char.char for char in self.chars)
 
     def is_hindi(self) -> bool:
-        return any(devanagari.is_devanagari(char.char) for char in self.chars)
+        """Whether it has letters in Devanagari."""
+        return any(devanagari.is_in_word(char.char) for char in self.chars)
 
     def is_plain(self) -> bool:
         """Whether it has letters, and none of them are in Devanagari."""
@@ -1356,25 +1358,31 @@ class Models:
         certainty, _ = sum_up([readings[i] for i in sequence[:PROBES] if i in readings])
         return Probed(readings, mean, is_flipped, certainty)
 
+    def settle_script(self, page: Page, attempt: Attempt):
+        """Reads lines again that seem to be in another script than most of the page."""
+        readings, is_hindi = attempt.readings, attempt.readers is self.hindi
+        for is_second in (False, True):
+            # The headlines of worn print have gaps. So if some lines are in Hindi, all doubtful ones may be.
+            if is_second and (is_hindi or not any(reading.is_hindi() for reading in readings.values())):
+                return
+            for i in sorted(readings):
+                old = readings[i]
+                is_doubtful = not old.is_hindi() and old.certainty < SURE * old.count
+                if not (old.is_plain() if is_hindi else is_doubtful if is_second else old.has_headline):
+                    continue
+                new = (self.english if is_hindi else self.hindi).read_line(page, attempt.places[i])
+                # In drawings, rows of marks can look like Hindi.
+                is_likely = is_hindi or new.is_hindi() and new.certainty >= LIKELY * new.count
+                if is_likely and new.certainty * old.count >= old.certainty * new.count:
+                    readings[i] = new
+
     def settle_language(self, page: Page, attempt: Attempt):
         """Now that all lines tell the page's language, reads those again that the readers of another
         have read: the whole page if its first lines misled, or single lines."""
         readings, was_foreign = attempt.readings, attempt.readers is self.latin
         is_hindi = attempt.readers is self.hindi
         if is_hindi or self.hindi and self.wanted == "auto":
-            # Some lines may be in the other script.
-            for i in sorted(readings):
-                old = readings[i]
-                if is_hindi and old.is_plain():
-                    new = self.english.read_line(page, attempt.places[i])
-                elif not is_hindi and old.has_headline:
-                    new = self.hindi.read_line(page, attempt.places[i])
-                    if not new.is_hindi():
-                        continue
-                else:
-                    continue
-                if new.certainty * old.count >= old.certainty * new.count:
-                    readings[i] = new
+            self.settle_script(page, attempt)
         if is_hindi or not self.latin or self.wanted != "auto":
             return
         is_foreign = self.is_foreign(list(readings.values()))
