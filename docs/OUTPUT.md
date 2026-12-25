@@ -24,7 +24,7 @@ Lines come in reading order. [PIPELINE.md](https://github.com/shubhs650/netra-oc
 
 ```json
 {"pages":[
-{"page":1,"width":1700,"height":2200,"dpi":200,"source":"ocr","lines":[
+{"page":1,"width":1700,"height":2200,"dpi":200,"source":"ocr","language":"en","lines":[
  {"text":"Figure 2: Flow","confidence":0.998,"box":[347,205,551,235],"block":0,"kind":"body","words":[
   {"text":"Figure","confidence":0.999,"box":[347,205,431,235]}, ...]}]},
 {"page":2,"error":"PDFium crashed"}
@@ -37,6 +37,7 @@ Lines come in reading order. [PIPELINE.md](https://github.com/shubhs650/netra-oc
 | `width`, `height`, `dpi` | The size in pixels that all boxes refer to, and its dots per inch. A box divided by `dpi` is in inches. `dpi` is 200 unless `--dpi` says otherwise, or less for a huge page or a coarse scan |
 | `quality` | The share of the page's words that are most likely right, from 0 to 1. Only for a page that was read from its image and has words |
 | `source` | `ocr` if the page was read from its image, or `text layer` if the PDF had its text |
+| `language` | The language that most of the page is in, such as `en` or `de`. It is left out if the page has too few words to tell |
 | `error` | Why the page failed. Such a page has only this and `page` |
 | `text` | The line's words with a space between them, or a word |
 | `confidence` | From 0 to 1. For a text layer it is always 1 |

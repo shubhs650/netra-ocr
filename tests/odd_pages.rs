@@ -5,6 +5,7 @@
 //! that are known already are put into the lines of the same pages.
 
 use netra::crc::Crc;
+use netra::langid::{Evidence, Languages};
 use netra::language::Language;
 use netra::page::{GreyPage, Line, PageText, Word};
 use netra::read::{Models, PageWork, place_words, read_page};
@@ -62,6 +63,7 @@ fn main() {
     }
     broken_pages(&models, &mut work);
     damaged_languages(&folder, &mut random);
+    damaged_tables(&folder, &mut random);
     println!("{} pages, {} lines, {} words, hash {:016x}", PAGES, lines, words, hash);
     println!("{} of {} known words are on paper with ink and got a place", placed, given);
     if lines < PAGES {
@@ -138,6 +140,32 @@ fn damaged_languages(folder: &str, random: &mut Random) {
         }
     }
     println!("{} damaged language models, {} of them loaded", COPIES, loaded);
+}
+
+/// The same with the table that tells the language.
+fn damaged_tables(folder: &str, random: &mut Random) {
+    let bytes = std::fs::read(&format!("{}/latin/languages.nli", folder)).unwrap_or_default();
+    let (mut loaded, crc) = (0, Crc::new());
+    for n in 0..COPIES / 10 {
+        let mut bytes = bytes.clone();
+        for _ in 0..random.below(3) {
+            let end = if n % 2 == 0 { 32 } else { bytes.len() };
+            bytes[random.below(end)] = random.below(256) as u8;
+        }
+        if n % 7 == 0 {
+            bytes.truncate(random.below(if n % 2 == 0 { 40 } else { bytes.len() }));
+        }
+        if bytes.len() >= 20 {
+            let sum = crc.of(&bytes[20..]);
+            bytes[8..12].copy_from_slice(&sum.to_le_bytes());
+        }
+        let Ok(languages) = Languages::parse(&bytes) else { continue };
+        loaded += 1;
+        let mut evidence = Evidence::default();
+        languages.add("Zwölf Boxkämpfer, \u{1F600} \u{10FFFF}ab".chars(), &mut evidence);
+        assert!(evidence.count > 0 && languages.name(&evidence).len() <= 4, "a name is too long");
+    }
+    println!("{} damaged tables of languages, {} of them loaded", COPIES / 10, loaded);
 }
 
 fn made(n: usize, random: &mut Random) -> GreyPage {

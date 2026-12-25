@@ -78,7 +78,12 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 6. **Windows.** `tools/windows.sh VERSION` packs a zip with `ocr.exe` on Linux. The workflow "windows" runs
    exactly that zip on Windows Server 2025 and compares all outputs with those on Linux. Not tested:
    Windows 10 and 11, network drives, and what virus scanners say to a program without a signature.
-7. **Next:** other parts that are taken for tables, such as lists of authors, then figures that come out in several
+7. **25 more languages of Europe, and Latin.** `models/latin` has readers and a language model of its own,
+   and a table that tells the language of each page (`src/langid.rs`, `settle_language` in `src/read.rs`).
+   English pages are read as before, and as fast. On 453 pages of 2026 in these languages, 1.0% of the
+   characters are wrong, against 3.4% with Tesseract. [docs/MODEL_CARD.md](docs/MODEL_CARD.md) has
+   each language, and `train/read_languages.py --tesseract` measures it.
+8. **Next:** a careful reader for these languages, which only English has so far; other parts that are taken for tables, such as lists of authors, then figures that come out in several
    pieces because their panels lie far apart.
 
 ## Next

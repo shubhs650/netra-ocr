@@ -44,7 +44,7 @@ const SIZES: [usize; 6] = [36, 30, 26, 24, 22, 22];
 /// `None` if the document is too large for a Word file.
 pub fn write(document: &Document) -> Option<Vec<u8>> {
     let body = body(document);
-    let (styles, bullets) = (styles(), bullets());
+    let (styles, bullets) = (styles(document.language()), bullets());
     let with_start = |text: &str| format!("{}{}", XML, text);
     let pictures: Vec<&Image> = pictures(document).collect();
     let mut links = with_start(LINKS);
@@ -258,11 +258,48 @@ fn cell(out: &mut String, cell: Option<&TableCell>, row: usize, count: usize) {
     out.push_str("</w:p></w:tc>");
 }
 
-fn styles() -> String {
+/// How Word calls a language, which it needs to check the spelling.
+fn word_name(language: &str) -> &'static str {
+    match language {
+        "ca" => "ca-ES",
+        "cs" => "cs-CZ",
+        "da" => "da-DK",
+        "de" => "de-DE",
+        "es" => "es-ES",
+        "et" => "et-EE",
+        "fi" => "fi-FI",
+        "fr" => "fr-FR",
+        "ga" => "ga-IE",
+        "hr" => "hr-HR",
+        "hu" => "hu-HU",
+        "is" => "is-IS",
+        "it" => "it-IT",
+        "la" => "la-VA",
+        "lt" => "lt-LT",
+        "lv" => "lv-LV",
+        "mt" => "mt-MT",
+        "nl" => "nl-NL",
+        "no" => "nb-NO",
+        "pl" => "pl-PL",
+        "pt" => "pt-PT",
+        "ro" => "ro-RO",
+        "sk" => "sk-SK",
+        "sl" => "sl-SI",
+        "sv" => "sv-SE",
+        "tr" => "tr-TR",
+        _ => "en-US",
+    }
+}
+
+fn styles(language: &str) -> String {
     let mut out = format!("{}<w:styles xmlns:w=\"{}\">", XML, MAIN);
     out.push_str(
         "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" \
-         w:cs=\"Calibri\"/><w:sz w:val=\"22\"/><w:lang w:val=\"en-US\"/></w:rPr></w:rPrDefault>\
+         w:cs=\"Calibri\"/><w:sz w:val=\"22\"/>",
+    );
+    out.push_str(&format!("<w:lang w:val=\"{}\"/>", word_name(language)));
+    out.push_str(
+        "</w:rPr></w:rPrDefault>\
          <w:pPrDefault><w:pPr><w:spacing w:after=\"120\" w:line=\"264\" w:lineRule=\"auto\"/></w:pPr>\
          </w:pPrDefault></w:docDefaults>\n\
          <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>\n",

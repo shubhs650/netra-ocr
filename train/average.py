@@ -15,7 +15,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).parent))
 from netra import models  # noqa: E402
-from netra.charset import CHARSET, CLASSES  # noqa: E402
+from netra.pipeline import load  # noqa: E402
 from netra.graph import Net  # noqa: E402
 from netra.paths import RUNS  # noqa: E402
 
@@ -34,14 +34,17 @@ def main():
     runs = [torch.load(RUNS / run / "last.pt", map_location="cpu") for run in a.of]
     arch, = {run["arch"] for run in runs}
     is_reader = (RUNS / a.of[0] / "reader.ntr").exists()
-    net = Net(models.READERS[arch](CLASSES) if is_reader else models.FINDERS[arch]())
+    kept = {}
+    if is_reader:
+        kept = {k: v for k, v in load(RUNS / a.of[0] / "reader.ntr")[1].items() if k in ("charset", "rise")}
+    net = Net(models.READERS[arch](len(kept["charset"]) + 1) if is_reader else models.FINDERS[arch]())
     net.load_state_dict(average([run["mean"] for run in runs]))
     folder = RUNS / a.run
     folder.mkdir(parents=True, exist_ok=True)
     weights = net.state_dict()
     torch.save({"net": weights, "mean": weights, "step": 0, "log": [], "arch": arch, "of": a.of}, folder / "average.pt")
     (folder / "average.pt").rename(folder / "last.pt")
-    texts = {"model": "reader", "charset": CHARSET} if is_reader else {"model": "finder"}
+    texts = {"model": "reader" if is_reader else "finder", **kept}
     net.export({**texts, "arch": arch, "average": " ".join(a.of)}).write(folder / f"{texts['model']}.ntr")
 
 

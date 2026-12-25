@@ -62,7 +62,7 @@ pub fn without_line_numbers(page: &PageText, language: Option<&Language>) -> Opt
         line.joint = None;
     }
     let boxes: Vec<Box> = page.lines.iter().map(|line| line.place).collect();
-    mark_joints(&mut page.lines, &boxes, language);
+    mark_joints(&mut page.lines, &boxes, language, &page.language);
     Some(page)
 }
 

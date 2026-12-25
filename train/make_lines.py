@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+from netra.languages import RISE  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 
 SHARD = 4096
@@ -47,9 +48,15 @@ def shard(job):
 
     cv2.setNumThreads(1)
 
-    path, split, seed, level, short = job
+    path, split, seed, level, short, languages = job
     if split not in _maker:
-        _maker[split] = LineMaker(split, 0)
+        if languages is None:
+            _maker[split] = LineMaker(split, 0)
+        else:
+            from netra.languagetext import LanguageText
+
+            _maker[split] = LineMaker(split, 0, text=lambda split, rng: LanguageText(split, rng, tuple(languages)))
+            _maker[split].rise = RISE
     maker = _maker[split]
     maker.rng.seed(seed)
     maker.short = short
@@ -66,10 +73,11 @@ def main():
     p.add_argument("--split", default="train")
     p.add_argument("--level", type=float, default=None)
     p.add_argument("--short", type=float, default=0.0, help="the share of lines with only a number or the like")
+    p.add_argument("--languages", nargs="*", help="lines for the reader of all languages, in these or in all")
     a = p.parse_args()
     out = DATA / "lines" / a.name
     out.mkdir(parents=True, exist_ok=True)
-    jobs = [(out / f"{i:05d}.npz", a.split, f"{a.name} {i}", a.level, a.short) for i in range(a.first, a.first + a.shards)]
+    jobs = [(out / f"{i:05d}.npz", a.split, f"{a.name} {i}", a.level, a.short, a.languages) for i in range(a.first, a.first + a.shards)]
     jobs = [j for j in jobs if not j[0].exists()]
     start = time.time()
     with ProcessPoolExecutor(a.workers) as pool:

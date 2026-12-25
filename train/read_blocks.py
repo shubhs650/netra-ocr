@@ -20,7 +20,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_pdfs import LIST, PDFS  # noqa: E402
-from netra.charset import CLASS, plain  # noqa: E402
+from netra.charset import ENGLISH, plain  # noqa: E402
 from netra.score import distance  # noqa: E402
 
 BLOCKS = 4  # of one page
@@ -38,7 +38,7 @@ def blocks(page, least):
     with anything between their lines whose text isn't sure, such as a formula, are left out, and so
     are those with fewer than `least` characters."""
     lines, others = page.layout()
-    sure = {id(line) for line in lines if all(c in CLASS for c in line.text) and is_printed(page.grey, line.box)}
+    sure = {id(line) for line in lines if all(c in ENGLISH for c in line.text) and is_printed(page.grey, line.box)}
     others = others + [line.box for line in lines if id(line) not in sure]
     out = []
     for b in sorted((line for line in lines if id(line) in sure), key=lambda line: line.box[2]):

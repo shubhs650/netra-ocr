@@ -19,6 +19,7 @@ import numpy as np
 
 from .heads import BODY, Seen, find_kinds
 from .hyphens import Joint, Split, find_joints
+from .langid import Languages, rows_of
 from .language import Language, best_text, choose, find_steps, whole_scores
 from .lists import Look, are_numbers, find_lists, look
 from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, WIDER, Frame, Line, Page, halve, widen
@@ -1103,6 +1104,9 @@ class Reading:
     certainty: float
     count: int
 
+    def text(self) -> str:
+        return "".join(char.char for char in self.chars)
+
     def is_text(self) -> bool:
         return self.certainty >= LEAST_CERTAIN * self.count
 
@@ -1141,6 +1145,7 @@ class Attempt:
     is_sure: bool
     ends: tuple[float, float]  # the top and the bottom of the upright page, in the units of `fits`
     read: int  # characters in the first lines that were read
+    readers: "Readers"  # those of the page's language
 
     def may_be_large(self, dpi: float) -> bool:
         """Whether the letters may be too large for the finder, as in the title of a poster. It
@@ -1157,31 +1162,22 @@ UNSURE = 0.9
 HARD = 0.95
 
 
-class Models:
-    def __init__(self, finder: str, reader: str, language: str | None = None):
-        """Takes the careful reader next to the reader, if there is one. Also the language model,
-        if none is given."""
-        self.finder, _ = load(finder)
+class Readers:
+    """The reader, and what may lie next to it: the careful reader and their language model."""
+
+    def __init__(self, reader: str, language: str | None = None):
         self.reader, texts = load(reader)
         self.charset = texts["charset"]
+        # Accents on capitals stand above a line's box, so some readers see a little more there.
+        self.rise = int(texts.get("rise", 0))
         careful = Path(reader).parent / "careful.ntr"
         self.careful = load(careful)[0] if careful.exists() else None
         beside = Path(reader).parent / "language.nlm"
         path = language or (beside if beside.exists() else None)
         self.language = Language(path) if path else None
 
-    def lines(self, page: Page, turn: Turn) -> tuple[list[Fit], Frame]:
-        # A tenth of a degree isn't worth sampling the whole page at an angle.
-        slope = 0.0 if abs(turn.slope) < 2 else turn.slope / SLOPE_UNITS
-        image, frame = page.finder_input(turn.turns, slope, finder_scale(page, turn))
-        cropped = crop_to_ink(image, frame)
-        if cropped is None:
-            return [], frame
-        image, frame = cropped
-        return find_lines(run(self.finder, image)), frame
-
     def read_line(self, page: Page, place: Line) -> Reading:
-        crop = page.cut(place)
+        crop = page.cut(place, self.rise) if self.rise else page.cut(place)
         found = [self.decoded(self.reader, crop)]
         is_doubtful = any(char.confidence < UNSURE for char in found[0][0])
         if self.careful and is_doubtful:
@@ -1213,6 +1209,42 @@ class Models:
         scores = scores.T.reshape(-1, classes)
         return decode(scores, self.charset, width), scores, width
 
+
+class Models:
+    """All models. `wanted` is the language of all pages, or "auto". `found` is that of the last page."""
+
+    def __init__(self, finder: str, reader: str, language: str | None = None, wanted: str = "auto"):
+        """Takes the careful reader next to the reader, if there is one. Also the language model,
+        if none is given, and the folder `latin` with the readers of other languages than English."""
+        self.finder, _ = load(finder)
+        self.english = Readers(reader, language)
+        folder = Path(reader).parent / "latin"
+        is_there = (folder / "reader.ntr").exists() and wanted != "en"
+        self.latin = Readers(folder / "reader.ntr") if is_there else None
+        self.languages = Languages(folder / "languages.nli") if is_there else None
+        self.wanted, self.found = wanted, ""
+
+    def read_line(self, page: Page, place: Line) -> Reading:
+        return self.english.read_line(page, place)
+
+    def evidence(self, readings: list[Reading]) -> np.ndarray:
+        """The scores of each language for all that is text."""
+        return sum((self.languages.score(reading.text()) for reading in readings if reading.is_text()),
+                   np.zeros(len(self.languages.names), np.int64))
+
+    def is_foreign(self, readings: list[Reading]) -> bool:
+        return self.languages.is_foreign(self.evidence(readings))
+
+    def lines(self, page: Page, turn: Turn) -> tuple[list[Fit], Frame]:
+        # A tenth of a degree isn't worth sampling the whole page at an angle.
+        slope = 0.0 if abs(turn.slope) < 2 else turn.slope / SLOPE_UNITS
+        image, frame = page.finder_input(turn.turns, slope, finder_scale(page, turn))
+        cropped = crop_to_ink(image, frame)
+        if cropped is None:
+            return [], frame
+        image, frame = cropped
+        return find_lines(run(self.finder, image)), frame
+
     def try_turn(self, page: Page, turn: Turn) -> Attempt:
         """Finds the lines after a turn, and reads a few of them, also upside down if need be."""
         fits, frame = self.lines(page, turn)
@@ -1224,13 +1256,14 @@ class Models:
 
         sequence = sorted(range(len(fits)), key=lambda i: (far(i), i))
         readings, turned, is_flipped = {}, {}, False
+        readers = self.english if self.wanted in ("auto", "en") or not self.latin else self.latin
         while True:
             some = sequence[len(readings) :][:PROBES]
-            readings |= {i: self.read_line(page, places[i]) for i in some}
+            readings |= {i: readers.read_line(page, places[i]) for i in some}
             certainty, mean = sum_up(list(readings.values()))
             if not readings or not turned and mean >= SURE:
                 break
-            turned |= {i: self.read_line(page, turn_over(places[i])) for i in some}
+            turned |= {i: readers.read_line(page, turn_over(places[i])) for i in some}
             other_certainty, other_mean = sum_up(list(turned.values()))
             # Pictures can give many lines that are no text either way.
             if abs(other_certainty - certainty) < PLAIN and len(readings) < len(fits):
@@ -1239,11 +1272,40 @@ class Models:
                 mean, readings, is_flipped = other_mean, turned, True
                 places = [turn_over(place) for place in places]
             break
+        # Which way is up shows in any language, and now also in which one.
+        if self.latin and readers is self.english and self.is_foreign(list(readings.values())):
+            readers = self.latin
+            readings = {i: readers.read_line(page, places[i]) for i in readings}
+            _, mean = sum_up(list(readings.values()))
         # The other turn may have read fewer lines.
         certainty, _ = sum_up([readings[i] for i in sequence[:PROBES]])
         ends = page_ends(frame, page.levels[0].shape, is_flipped)
         read = count_telling(list(readings.values()))
-        return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE, ends, read)
+        return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE, ends, read, readers)
+
+    def settle_language(self, page: Page, attempt: Attempt):
+        """Now that all lines tell the page's language, reads those again that the readers of another
+        have read: the whole page if its first lines misled, or single lines."""
+        readings, was_foreign = attempt.readings, attempt.readers is self.latin
+        if not self.latin or self.wanted != "auto":
+            return
+        is_foreign = self.is_foreign(list(readings.values()))
+        for i in sorted(readings):
+            old = readings[i]
+            is_other = is_foreign or self.is_foreign([old])
+            if is_other == was_foreign:
+                continue
+            new = (self.latin if is_other else self.english).read_line(page, attempt.places[i])
+            # An English line of names can look like Italian, but it reads better as English.
+            is_better = new.certainty * old.count >= old.certainty * new.count
+            if is_foreign or was_foreign or is_better:
+                readings[i] = new
+
+    def language_of(self, readings: list[Reading]) -> str:
+        if self.wanted != "auto" or not self.languages:
+            return "" if self.wanted == "auto" else self.wanted
+        rows = sum(len(rows_of(reading.text())) for reading in readings if reading.is_text())
+        return self.languages.name(self.evidence(readings), rows)
 
     def try_page(self, page: Page) -> Attempt:
         """Finds the page's lines after the turn that reads best."""
@@ -1270,7 +1332,11 @@ class Models:
         fits, places, readings = attempt.fits, attempt.places, attempt.readings
         for i in range(len(fits)):
             if i not in readings:
-                readings[i] = self.read_line(page, places[i])
+                readings[i] = attempt.readers.read_line(page, places[i])
+        self.settle_language(page, attempt)
+        self.found = self.language_of(list(readings.values()))
+        for reading in readings.values():
+            reading.chars = respell(reading.chars, self.found)
 
         words = [split_words(readings[i].chars, readings[i].crop) for i in range(len(fits))]
         kept = [i for i in range(len(fits)) if words[i] and readings[i].is_text() and not readings[i].has_only_dashes()]
@@ -1325,14 +1391,33 @@ class Models:
                     else:
                         lines.append(line)
                         uprights.append(replace(boxes[piece]))
+        readers = self.latin if self.latin and self.found not in ("", "en") else self.english
         splits = [
             Split(b.x0, b.x1, b.y, b.height, line.text, line.block, line.kind)
             for b, line in zip(uprights, lines)
         ]
-        for line, joint in zip(lines, find_joints(splits, self.language)):
+        for line, joint in zip(lines, find_joints(splits, readers.language, self.found)):
             line.joint = joint
             line.place = larger(line.place, times)
         return lines
+
+
+# Letters that look alike are one for the reader. The page's language tells which one it is.
+SPELLED = {"ro": {"ş": "ș", "Ş": "Ș", "ţ": "ț", "Ţ": "Ț"}, "is": {"Đ": "Ð"}}
+ORDINALS = "es", "it", "pt"  # "1.º" and "n.º" have a raised letter, and "20 °C" has a degree
+
+
+def respell(chars: list[Char], language: str) -> list[Char]:
+    letters = SPELLED.get(language, {})
+    out = [replace(char, char=letters.get(char.char, char.char)) for char in chars]
+    if language in ORDINALS:
+        for i, char in enumerate(out):
+            before = "".join(c.char for c in out[max(i - 2, 0) : i])
+            after = out[i + 1].char if i + 1 < len(out) else " "
+            is_first = len(before) == 2 and before[1] == "." and before[0] in "0123456789nN"
+            if char.char == "°" and is_first and not after.isalnum():
+                char.char = "º"
+    return out
 
 
 def run(net, image: np.ndarray) -> np.ndarray:

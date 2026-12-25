@@ -18,13 +18,21 @@ NARROW = 160  # most lines up to this wide get no empty columns, as in the engin
 MOST_LINES = 256
 
 
+def lower(lines, rows: int):
+    """The lines as if they had been cut so many rows further up, where there was only paper."""
+    if not rows:
+        return lines
+    return [(np.pad(pixels, ((rows, 0), (0, 0)))[:-rows], text) for pixels, text in lines]
+
+
 class Lines:
     """Endless batches of about the same number of pixels, each of lines of about one width.
 
-    `counts` says how many shards of each folder are in use at once, and so how the lines mix."""
+    `counts` says how many shards of each folder are in use at once, and so how the lines mix. The lines
+    of the folders in `lowered` are moved down by that many rows."""
 
-    def __init__(self, counts: dict[Path, int], seed: int, columns: int):
-        self.counts, self.columns = counts, columns
+    def __init__(self, counts: dict[Path, int], seed: int, columns: int, lowered: dict[Path, int] = {}):
+        self.counts, self.columns, self.lowered = counts, columns, lowered
         self.rng = random.Random(seed)
         self.uses: dict[Path, int] = {}
 
@@ -42,7 +50,7 @@ class Lines:
 
     def __iter__(self):
         while True:
-            lines = [line for p in self.shards() for line in read(p)]
+            lines = [line for p in self.shards() for line in lower(read(p), self.lowered.get(p.parent, 0))]
             buckets: dict[int, list] = {}
             batches = []
             self.rng.shuffle(lines)

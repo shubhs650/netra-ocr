@@ -13,6 +13,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "page-source"))
 import pages  # noqa: E402
+import text_layer  # noqa: E402
 from made_pdf import MadePdf  # noqa: E402
 from pdfium import Pdfium  # noqa: E402
 
@@ -106,6 +107,17 @@ def fault(child, i, lines):
     return "has ink outside the boxes" if min(page) < INK else None
 
 
+# Whether letters are taken for those of words.
+LETTERS = {
+    "Czech": (True, "Tato směrnice zajišťuje, že příslušné orgány členských států mohou účinně vymáhat požadavky. "),
+    "Finnish": (True, "Tämä asetus tulee voimaan kahdentenakymmenentenä päivänä sen jälkeen, kun se on julkaistu. "),
+    "Vietnamese": (True, "Tất cả mọi người sinh ra đều được tự do và bình đẳng về nhân phẩm và quyền lợi. "),
+    "Russian": (True, "Все люди рождаются свободными и равными в своём достоинстве и правах. "),
+    "Russian in an old font": (False, "Âñå ëþäè ðîæäàþòñÿ ñâîáîäíûìè è ðàâíûìè â ñâî¸ì äîñòîèíñòâå. "),
+    "a shifted font": (False, "Cnn jwocp dgkpiu ctg dqtp htgg cpf gswcn kp fkipkva cpf tkijvu. "),
+}
+
+
 def main():
     pdf, is_good = Pdfium(), True
     with tempfile.TemporaryDirectory() as folder:
@@ -117,6 +129,10 @@ def main():
             if reason := fault(child, i, lines):
                 is_good = False
                 print(f"FAILED: a page with {name} {reason}")
+    for name, (are_words, text) in LETTERS.items():
+        if text_layer.are_words([c for c in (3 * text).lower() if c.isalpha()]) != are_words:
+            is_good = False
+            print(f"FAILED: text in {name} is {'not ' if are_words else ''}taken for words")
     if is_good:
         print(f"{len(CASES)} text layers have their words in order and in place")
     sys.exit(not is_good)

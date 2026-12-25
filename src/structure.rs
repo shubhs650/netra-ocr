@@ -19,31 +19,27 @@ use crate::weights::{Error, File};
 
 /// Stands for a neighbor or a rule that isn't there.
 const FAR: f64 = 9.0;
-const CAPTIONS: [&str; 12] = [
-    "fig", "figure", "table", "chart", "plate", "scheme", "box", "map", "image", "graph",
-    "exhibit", "source",
-];
-const TITLES: [&str; 19] = [
-    "abstract",
-    "introduction",
-    "background",
-    "methods",
-    "materials",
-    "results",
-    "discussion",
-    "conclusion",
-    "conclusions",
-    "references",
-    "acknowledgements",
-    "acknowledgments",
-    "appendix",
-    "annex",
-    "summary",
-    "contents",
-    "foreword",
-    "funding",
-    "overview",
-];
+/// What captions start with, up to the first letter with a mark. English is first.
+const CAPTIONS: &str = "\
+    fig figure table chart plate scheme box map image graph exhibit source abb abbildung tab \
+    tabelle grafik karte schema bild quelle tableau carte encadr figura cuadro tabla mapa fuente \
+    quadro tabela fonte tabella grafico figuur tabel grafiek afb afbeelding rys rysunek wykres \
+    schemat obr tabulka graf tabu slika tablica preglednica figur tabell diagram kuva kuvio \
+    taulukko joonis att tabula pav lentel tablo resim tafla mynd";
+/// Headings of a single word that many papers and reports have.
+const TITLES: &str = "\
+    abstract introduction background methods materials results discussion conclusion conclusions \
+    references acknowledgements acknowledgments appendix annex summary contents foreword funding \
+    overview zusammenfassung einleitung hintergrund methoden methodik ergebnisse diskussion \
+    schlussfolgerung schlussfolgerungen fazit literatur literaturverzeichnis danksagung anhang \
+    inhalt inhaltsverzeichnis vorwort sommaire remerciements annexe annexes bibliographie resumen \
+    resultados conclusiones referencias agradecimientos anexo anexos resumo sumario agradecimentos \
+    bibliografia introduzione metodi risultati discussione conclusioni riassunto sommario \
+    ringraziamenti allegato inleiding samenvatting methode resultaten discussie conclusie \
+    conclusies literatuur bijlage inhoud streszczenie metody wyniki dyskusja wnioski literatura \
+    souhrn abstrakt diskuse diskusia sammanfattning inledning metod resultat referenser bilaga \
+    litteratur johdanto tulokset rezumat introducere concluzii bibliografie uvod metode rezultati \
+    rasprava";
 const BULLETS: &str = "•·●○◦▪■□►▶➢✓–—-*§";
 const MARKS: &str = ".:,;-?!)";
 
@@ -364,14 +360,14 @@ fn number_kind(word: &str) -> usize {
 pub fn is_caption(word: &str) -> bool {
     let lower = word.to_lowercase();
     let end = lower.find(|c: char| !c.is_ascii_lowercase()).unwrap_or(lower.len());
-    CAPTIONS.contains(&&lower[..end])
+    CAPTIONS.split(' ').any(|word| word == &lower[..end])
 }
 
 fn is_title(text: &str) -> bool {
     let lower = text.to_lowercase();
     let mut words = lower.split(|c: char| !c.is_ascii_lowercase()).filter(|word| !word.is_empty());
     let first = words.next().unwrap_or("");
-    words.next().is_none() && TITLES.contains(&first)
+    words.next().is_none() && TITLES.split(' ').any(|word| word == first)
 }
 
 fn end_mark(text: &str) -> usize {

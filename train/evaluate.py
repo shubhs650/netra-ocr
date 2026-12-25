@@ -77,7 +77,7 @@ class Cut:
     def __init__(self, crop):
         self.crop = crop
 
-    def cut(self, _):
+    def cut(self, _, rise=0):
         return self.crop
 
 

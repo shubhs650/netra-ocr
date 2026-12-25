@@ -92,15 +92,26 @@ def is_only_number(words: list[str]) -> bool:
     )
 
 
+# What stands beside a page's number in some languages, as in "Page 3 of 12".
+PAGE_WORDS = (
+    "page", "of", "p", "seite", "von", "s", "sur", "página", "pagina", "pág", "pag", "pàgina", "de", "di", "van", "blz",
+    "strona", "str", "z", "strana", "oldal", "din", "stranica", "stran", "od", "sida", "side", "av", "af", "sivu", "lk",
+    "lpp", "psl", "sayfa", "leathanach",
+)  # fmt: skip
+
+
 def is_page_number(text: str) -> bool:
     """Also "Page 3" and "3 of 12"."""
-    words = [word for word in text.split() if _bare(word).lower() not in ("page", "of", "p")]
+    words = [word for word in text.split() if _bare(word).lower() not in PAGE_WORDS]
     return is_only_number(words)
 
 
 SIGNS = ("©", "doi", "www.", "http", ".org", "vol.", "page", "et al", "journal", "copyright", "manuscript")
 
-CAPTIONS = ("fig", "table", "chart", "plate", "scheme")
+CAPTIONS = (
+    "fig", "table", "chart", "plate", "scheme", "abb.", "tabelle", "tableau", "tabla", "tabela", "tabella", "tabell",
+    "tablica", "tabulka", "obr.", "rys.",
+)  # fmt: skip
 
 
 def _middle(values: list[tuple[float, int]]) -> float:

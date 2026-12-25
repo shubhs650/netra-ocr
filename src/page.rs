@@ -113,6 +113,8 @@ impl Line {
 pub struct PageText {
     pub width: usize,
     pub height: usize,
+    /// Its short name, such as "de", or nothing if that isn't known.
+    pub language: String,
     /// In reading order.
     pub lines: Vec<Line>,
     /// Ruled lines, in the units of `Line::place`, if somebody wants to know.

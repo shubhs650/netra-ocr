@@ -84,9 +84,13 @@ class Training:
             self.mean, self.step, self.log = state["mean"], state["step"], state["log"]
             print(f"goes on from step {self.step}")
         elif a.start:
-            self.mean = torch.load(RUNS / a.start / "last.pt", map_location=self.device)["mean"]
+            self.mean = self.started(torch.load(RUNS / a.start / "last.pt", map_location=self.device)["mean"])
             self.net.load_state_dict(self.mean)
             self.mean = self.weights()
+
+    def started(self, weights: dict) -> dict:
+        """What another run's weights become at the start of this one."""
+        return weights
 
     def weights(self):
         return {k: v.detach().clone() for k, v in self.net.state_dict().items()}

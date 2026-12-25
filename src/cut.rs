@@ -190,14 +190,14 @@ impl Cutter {
     }
 
     /// The line as the reader's input: 32 rows of dark text on light ground, at full contrast.
-    pub fn line(&mut self, ink: &Ink, place: &Place, out: &mut Plane) {
+    pub fn line(&mut self, ink: &Ink, place: &Place, rise: usize, out: &mut Plane) {
         let step = place.height * LINE_ROOM / LINE_HEIGHT as f64;
         let columns = (place.length / step + 0.5).floor() + 2.0 * END_ROOM as f64;
         let w = columns.min(LONGEST_LINE) as usize;
         let (ux, uy) = (place.ux * step, place.uy * step);
         // From the center back to the start, then by the room before it, and half a line up.
         let back = place.length / step / 2.0 + END_ROOM as f64;
-        let up = LINE_HEIGHT as f64 / 2.0;
+        let up = LINE_HEIGHT as f64 / 2.0 + rise as f64;
         let frame = Frame {
             ox: place.cx - back * ux + up * uy,
             oy: place.cy - back * uy - up * ux,

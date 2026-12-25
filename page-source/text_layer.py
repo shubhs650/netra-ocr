@@ -12,6 +12,10 @@ LEAST = 16  # characters in a text layer that can stand in for the page's image
 PLAIN = "0123456789+-\u2212\u2013"
 RAISED = dict(zip(PLAIN, "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁻"))
 LOWERED = dict(zip(PLAIN[:10], "₀₁₂₃₄₅₆₇₈₉"))
+# The Windows package has no `unicodedata`, which could take off the accents.
+VOWELS = frozenset(
+    "aeiouyæøœıàáâãäåèéêëìíîïòóôõöùúûüýÿāăąēĕėęěĩīĭįōŏőũūŭůűųŷơưǎǐǒǔǖǘǚǜǟǡǣǫǭǻǽǿȁȃȅȇȉȋȍȏȕȗȧȩȫȭȯȱȳ"
+)
 
 
 def sound_words(pdf, page, width, height):
@@ -101,11 +105,8 @@ def is_sound(pdf, page, codes):
     digits = sum(c.isdigit() for c in shown)
     if len(letters) + digits < 0.4 * len(shown):
         return False
-    # A font with a wrong character map gives letters, but not words.
-    if len(letters) > 100:
-        vowels = sum(c in "aeiouy" for c in letters) / len(letters)
-        if not 0.2 < vowels < 0.6:
-            return False
+    if not are_words(letters):
+        return False
     # Text over a scan comes from some other OCR engine, or is only a stamp.
     box = Rect()
     pdf.GetPageBoundingBox(page, box)
@@ -118,6 +119,19 @@ def is_sound(pdf, page, codes):
         wide = min(r.value, box.right) - max(l.value, box.left)
         covered += max(0, wide) * max(0, min(t.value, box.top) - max(b.value, box.bottom))
     return covered < 0.5 * area
+
+
+def are_words(letters):
+    """Whether small letters can be those of words. A font with a wrong character map gives others. Scripts
+    other than Latin may have fewer vowels, and nothing here can read them from the image."""
+    latin = [c for c in letters if c < "\u0250"]
+    if len(latin) <= 100:
+        return True
+    # Vietnamese has a mark on every third letter. More of them stand for another script.
+    if sum(c > "\x7f" for c in latin) > 0.5 * len(latin):
+        return False
+    vowels = sum(c in VOWELS for c in latin)
+    return 0.2 < vowels / len(latin) < 0.6
 
 
 def character(code):

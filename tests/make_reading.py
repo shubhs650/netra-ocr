@@ -20,8 +20,10 @@ from make_language import Counts, choose_nodes, choose_symbols, weigh_backoffs  
 from make_language import write as write_language  # noqa: E402
 from netra import pipeline as p  # noqa: E402
 from netra.boxes import repaint  # noqa: E402
+from netra.charset import ENGLISH  # noqa: E402
 from netra.heads import Seen, find_kinds  # noqa: E402
 from netra.hyphens import Split, body_lines, find_joints, gain  # noqa: E402
+from netra.langid import ROWS, Languages, rows_of, write as write_languages  # noqa: E402
 from netra.language import Language, choose, whole_scores  # noqa: E402
 from netra.page import Frame, Line, Page, widen  # noqa: E402
 from netra.sideways import find_sideways  # noqa: E402
@@ -326,6 +328,7 @@ def layouts():
 
 
 CHARSET = " abcdefghij°µ"
+LATIN = " abcdefghij°.şţđĐ"
 
 
 MODELS = Path(__file__).parent / "fixtures" / "models"
@@ -348,7 +351,8 @@ HEADS = (
     "Vol. 12, No. 3", "https://example.org/a", "© 2026 The Authors", "Journal of Pumps", "119",
     "chapter two", "and so it went on for a long while, until the water was gone.", "Fig. 2. A valve",
     "Table 4", "It was the best of pumps, and it was the worst of pumps in the whole of that town",
-    "which", "2019.", "Émile ÉTÉ", "• 5 kg", "²³ Id.", "", "The valve is shut before the pump starts, or it",
+    "which", "2019.", "Émile ÉTÉ", "• 5 kg", "²³ Id.", "", "SEITE 7 von 12", "PÁGINA 3 de 12", "Tableau 4 : débits", "Abb. 3",
+    "The valve is shut before the pump starts, or it",
 )
 
 
@@ -433,6 +437,29 @@ def joints():
         yield f"leader {' '.join(str(int(x)) for x in p.leader(text))}"
 
 
+TEXTS = [
+    "a bad cab hid a big fig", "ÉTÉ d'été, l'Être İzmir IĞDIR", "3 x 5 = 15 a b c", "", "Straße 12", "Привет мир abc",
+    "abcdefghij jihgfedcba", "cade bade fade jade hade", "gigi hihi jiji", "đi đa şi ţa Đa ß",
+]
+SPELLED = ["aş Ţaţ Ş.", "Đađ", "n.° 5, N.° 12, 1.° de 20.°C e 5.°", "° .° n° n.°a", "3.°"]
+
+
+def languages():
+    """The language of texts, by a made-up table, and what letters become in it."""
+    found = Languages(MODELS / "latin" / "languages.nli")
+    for text in TEXTS:
+        sums, rows = found.score(text), len(rows_of(text))
+        yield f"language {found.name(sums, rows)} {found.foreign(sums)} {rows} {' '.join(map(str, sums))}"
+    for name in ("en", "ro", "is", "pt", ""):
+        for text in SPELLED:
+            chars = p.respell([p.Char(char, 1.0, 0.0, 0.0) for char in text], name)
+            yield f"spelled {''.join(char.char for char in chars)}"
+    lines = [Split(0, 500, 40.0 * k, 30.0, text, 0) for k, text in enumerate(["Vor-", "und Nach-", "of voor- en na-", "en"])]
+    for name in ("", "de", "nl"):
+        joints = find_joints(lines, None, name)
+        yield " ".join(f"{j.line}{'-' if j.keeps_hyphen else '+'}" if j else "." for j in joints)
+
+
 def scores():
     language = Language(MODELS / "language.nlm")
     for n, (steps, per_column) in enumerate(((40, 1), (64, 2), (1, 1), (90, 1))):
@@ -458,14 +485,14 @@ def scores():
         yield f"chosen {n} {''.join(CHARSET[texts[k][i] - 1] for k, i in chosen)}|"
 
 
-def made_up_reader():
+def made_up_reader(charset):
     from netra.graph import Graph, Net
 
     g = Graph()
     x = g.conv(0, 8, (4, 3), stride=(4, 2), pad=(0, 1), act="relu")
     x = g.conv(x, 16, (8, 1), pad=(0, 0), act="relu")
     x = g.depthwise(x, (1, 5), stride=(1, 2), act="relu")
-    g.conv(x, len(CHARSET) + 1)
+    g.conv(x, len(charset) + 1)
     return Net(g, batch_norm=False)
 
 
@@ -480,10 +507,10 @@ def write_models(folder):
     x = g.conv(g.depthwise(x, 5, stride=2, act="relu"), 8, act="relu")
     g.conv(x, 3)
     finder = Net(g, batch_norm=False)
-    reader = made_up_reader()
+    reader = made_up_reader(CHARSET)
     # Scales each output so that it varies on a page of noise as a trained model's does.
     noise = torch.rand(1, 1, 160, 160)
-    careful = made_up_reader()
+    careful = made_up_reader(CHARSET)
     core, height, score = (-1.0, 4.0), (0.0, 0.3), (0.0, 8.0)
     readers = {"reader": reader, "careful": careful}
     wanted = [(finder, noise, [core, core, height])]
@@ -499,16 +526,33 @@ def write_models(folder):
     finder.eval().export({"model": "finder"}).write(folder / "finder.ntr")
     for name, net in readers.items():
         net.eval().export({"model": "reader", "charset": CHARSET}).write(folder / f"{name}.ntr")
+    # The same for other languages, whose reader sees more of what is above the lines.
+    (folder / "latin").mkdir(exist_ok=True)
+    for name in readers:
+        net = made_up_reader(LATIN)
+        last = net.convs[str(len(net.graph.nodes) - 1)]
+        with torch.no_grad():
+            found = net(noise[:, :, :32])[0].flatten(1)
+            for c in range(len(LATIN) + 1):
+                scale = 8.0 / float(found[c].std())
+                last.weight[c] *= scale
+                last.bias[c] = -scale * (float(found[c].mean()) - float(last.bias[c]))
+        texts = {"model": "reader", "charset": LATIN, "rise": "2"}
+        net.eval().export(texts).write(folder / "latin" / f"{name}.ntr")
+    names = ["en", "is", "ro"]
+    row, language = np.mgrid[0:ROWS, 0 : len(names)]
+    table = mix(row, language + 1).astype(np.int64) % 64 - 32
+    write_languages(folder / "latin" / "languages.nli", names, table)
 
 
-def write_made_up_language(path):
+def write_made_up_language(path, charset):
     """A language model of lines of 40 made-up words."""
-    letters = CHARSET.strip()
+    letters = charset.strip()
     length = [int(n) for n in 1 + mix(np.arange(40), 7) % 6]
     words = ["".join(letters[int(mix(k, n) % 12)] for k in range(length[n])) for n in range(40)]
     lines = [" ".join(words[int(mix(n, k) % 40)] for k in range(12)) for n in range(500)]
     text = "\n".join(lines)
-    symbols = choose_symbols(text)
+    symbols = choose_symbols(text, ENGLISH)
     kept = choose_nodes(Counts(text, symbols, 6), 600, max(symbols.values()) + 1)
     write_language(path, symbols, kept, weigh_backoffs(kept))
 
@@ -516,8 +560,9 @@ def write_made_up_language(path):
 if __name__ == "__main__":
     MODELS.mkdir(exist_ok=True)
     write_models(MODELS)
-    write_made_up_language(MODELS / "language.nlm")
-    lines = [line for part in (pages, boxes, maps, two_columns, lists, layouts, head_rows, sideways, joints, scores) for line in part()]
+    write_made_up_language(MODELS / "language.nlm", CHARSET)
+    write_made_up_language(MODELS / "latin" / "language.nlm", LATIN)
+    lines = [line for part in (pages, boxes, maps, two_columns, lists, layouts, head_rows, sideways, joints, languages, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")

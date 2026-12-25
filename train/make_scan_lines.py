@@ -24,7 +24,7 @@ from fetch_fonts import get  # noqa: E402
 from fetch_scans import LIST, SCANS  # noqa: E402
 from fetch_text import MIRROR  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
-from netra.charset import CLASS, plain, to_charset  # noqa: E402
+from netra.charset import ENGLISH, plain, to_charset  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
 from netra.score import distance  # noqa: E402
 
@@ -152,7 +152,7 @@ def label(read: str, text: str, start: int, end: int, near: float) -> str | None
     true = text[start:end].strip()
     if is_split:
         true += "-"
-    if len(true) < 4 or not all(c in CLASS for c in true) or re.search(r"[\[\]*|^{}~<>\\]", true):
+    if len(true) < 4 or not all(c in ENGLISH for c in true) or re.search(r"[\[\]*|^{}~<>\\]", true):
         return None
     a, b = plain(true), plain(read)
     if distance(a.lower(), b.lower()) > near * len(a):

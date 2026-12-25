@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .charset import CLASS, short_leaders
+from .charset import CLASS, short_leaders, to_charset
 from .damage import damage, random_level
 from .fastpage import FastPage
 from .fonts import CATEGORIES, Font, Fonts
@@ -183,12 +183,13 @@ MARGIN = 40  # bare paper around a line's strip
 class LineMaker:
     """Makes lines for the reader: its input and the text that it should give."""
 
-    def __init__(self, split: str, seed: int, categories=CATEGORIES):
+    def __init__(self, split: str, seed: int, categories=CATEGORIES, text=Text):
         self.rng = random.Random(seed)
         self.fonts = Fonts(split)
-        self.text = Text(split, self.rng)
+        self.text = text(split, self.rng)
         self.categories = categories
         self.short = 0.0  # the share of lines with only a number or the like
+        self.rise = 0.0  # rows that the crop is moved up by, for the reader of all languages
 
     def size(self) -> float:
         """Of the em, at 200 dpi. Most text has 7 to 13 pt."""
@@ -259,6 +260,7 @@ class LineMaker:
         x1 += r.uniform(-4, 8) * step * jitter
         more = max(0.0, 2.25 - 0.25 * len(text)) if text else 0.0  # 2 for one letter, and 0 from 9 on
         cy = (top + bottom) / 2 + r.gauss(0, 0.035 * (1 + more / 2)) * high * jitter
+        cy -= self.rise * step
         off = r.gauss(0.01 + 0.06 * more, 0.055 * (1 + more))
         high *= 1 + max(-0.16 - 0.05 * more, min(0.2 + 0.35 * more, off)) * jitter
         # The slope that is left once the page is straight, but no more than a long line can take.
@@ -283,7 +285,12 @@ class LineMaker:
         r = self.rng
         while True:
             text = self.text.short() if self.short and r.random() < self.short else self.text.line(self.length())
-            style = self.style = random_style(self.fonts, r, self.size(), self.categories)
+            style = random_style(self.fonts, r, self.size(), self.categories)
+            for _ in range(20):  # a font without a language's letters isn't used for it
+                if style.font.chars.issuperset(self.text.letters_of(text)):
+                    break
+                style = random_style(self.fonts, r, self.size(), self.categories)
+            self.style = style
             capitals = None
             if r.random() < 0.06:
                 text, capitals = self.capitals(text)
@@ -333,4 +340,4 @@ def fewest_columns(text: str) -> int:
 
 
 def encode(text: str) -> list[int]:
-    return [CLASS[c] for c in short_leaders(text)]
+    return [CLASS[c] for c in short_leaders(to_charset(text))]

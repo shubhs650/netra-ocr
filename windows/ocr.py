@@ -24,7 +24,8 @@ from spawn import APART, IS_WINDOWS, Source  # noqa: E402
 HELP = """\
 usage: ocr FILE.pdf [--format text|body|markdown|html|word|excel|json|hocr|pdf]
                     [--output FILE] [--cores N] [--dpi N] [--pages 1-3,7] [--ocr-all]
-                    [--password TEXT] [--models FOLDER] [--report FILE] [--stats]
+                    [--language auto|en|de|..] [--password TEXT] [--models FOLDER]
+                    [--report FILE] [--stats]
        ocr FOLDER --output FOLDER [--again] ..
 
 Reads a PDF and writes its text to standard output, or to a file. If it gets a folder, it reads all
@@ -47,6 +48,9 @@ command again after a stop, and it goes on where it was.
   --pages LIST      which pages, such as 1-3,7 or 5- for all from the fifth on
   --ocr-all         read each page's image, even if the PDF has the page's text. With --format
                     pdf, this also replaces invisible text that some other program has added
+  --language L      the language of all pages. Without it, each page's own words tell. English is
+                    en, and the others are ca, cs, da, de, es, et, fi, fr, ga, hr, hu, is, it, la,
+                    lt, lv, mt, nl, no, pl, pt, ro, sk, sl, sv and tr
   --password TEXT   opens an encrypted PDF
   --models FOLDER   other models than those that come with ocr
   --report FILE     a table of all pages, which spreadsheets open, with the share of the words on
@@ -105,7 +109,7 @@ class Command:
     def __init__(self, arguments):
         self.source = Options()
         self.file = self.format = self.output = self.report = None
-        self.name, self.models = "", str(ROOT / "models")
+        self.name, self.models, self.language = "", str(ROOT / "models"), "auto"
         self.cores = getattr(os, "process_cpu_count", os.cpu_count)() or 1
         self.has_stats = self.is_new = self.replaces = False
         rest = iter(arguments)
@@ -139,7 +143,7 @@ class Command:
 
     VALUES = {
         "--" + name
-        for name in "cores format output models dpi pages password report name".split()
+        for name in "cores format language output models dpi pages password report name".split()
     }
 
     def set(self, name, value):
@@ -160,6 +164,10 @@ class Command:
                 known = "text, body, markdown, html, word, excel, json, hocr or pdf"
                 raise Wrong(f"--format needs {known}, not '{value}'")
             self.format = value
+        elif name == "language":
+            if value != "auto" and not re.fullmatch("[a-z]{2}", value):
+                raise Wrong(f"--language needs a name of two letters such as de, or auto, not '{value}'")
+            self.language = value
         elif name == "password":
             self.source.password = value
         else:
@@ -167,7 +175,7 @@ class Command:
 
 
 def usage():
-    return "\n".join(line.strip() for line in HELP.split("\n")[:4])
+    return "\n".join(line.strip() for line in HELP.split("\n")[:5])
 
 
 class Engines:
@@ -183,7 +191,7 @@ class Engines:
         engine = [os.environ["NETRA_ENGINE"], "--models", command.models, "--cores", str(cores)]
         if command.replaces and command.format == "pdf":
             engine.append("--replace-text")
-        engine += ["--format", command.format, *options]
+        engine += ["--format", command.format, "--language", command.language, *options]
         try:
             process = subprocess.Popen(
                 engine, stdin=subprocess.PIPE, stdout=output, stderr=errors, bufsize=0, **APART

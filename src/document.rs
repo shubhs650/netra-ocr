@@ -181,9 +181,29 @@ pub struct Document {
     /// The width and height of the first page, in points.
     pub size: [f32; 2],
     pub blocks: Vec<Block>,
+    /// Those of its pages, and how many pages each has.
+    pub languages: Vec<(String, usize)>,
 }
 
 impl Document {
+    /// Takes down the language of the next page, which is empty if nobody knows it.
+    pub fn count_language(&mut self, language: String) {
+        if language.is_empty() {
+            return;
+        }
+        match self.languages.iter_mut().find(|(name, _)| *name == language) {
+            Some((_, count)) => *count += 1,
+            None => self.languages.push((language, 1)),
+        }
+    }
+
+    /// The language of most pages, or nothing. If two have as many, it is the first.
+    pub fn language(&self) -> &str {
+        let most = self.languages.iter().map(|(_, count)| *count).max();
+        let found = self.languages.iter().find(|(_, count)| Some(*count) == most);
+        found.map_or("", |(name, _)| name)
+    }
+
     /// Adds what stands on the next page. A paragraph may go on from the page before, or after a
     /// table or a caption that stands in its middle.
     pub fn add(&mut self, blocks: Vec<Block>) {

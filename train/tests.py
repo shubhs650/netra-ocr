@@ -171,6 +171,37 @@ def test_strays():
     assert count_strays(truth, found, counts) == 1
 
 
+def test_letters_of_languages():
+    """The reader of all languages knows every letter of each, and a new one starts as a plain one."""
+    from netra.charset import BASES, ENGLISH
+    from netra.languages import LANGUAGES
+
+    for language in LANGUAGES.values():
+        used = language.letters + language.letters.upper().replace("SS", "") + "".join(language.quotes)
+        assert not set(to_charset(used)) - set(CHARSET), language.name
+    assert len(set(CHARSET)) == len(CHARSET) and all(BASES[c] in ENGLISH for c in CHARSET[len(ENGLISH) :])
+
+
+def test_languages():
+    """A table made from a sentence of each language tells them apart, and signs and digits say nothing."""
+    from netra.langid import ROWS, UNIT, Languages, rows_of, write
+
+    texts = {"de": "Der Vertrag endet nach drei Jahren, wenn ihn niemand verlängert.",
+             "en": "The contract ends after three years unless somebody renews it."}
+    counts = np.full((ROWS, 2), 0.01)
+    for k, text in enumerate(texts.values()):
+        np.add.at(counts[:, k], rows_of(text), 1)
+    logs = np.log(counts) * UNIT
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder, "languages.nli")
+        write(path, list(texts), np.round(logs - logs.mean(1, keepdims=True)))
+        table = Languages(path)
+    for name, text in texts.items():
+        sums = table.score(text)
+        assert table.name(sums, len(rows_of(text))) == name and table.is_foreign(sums) == (name == "de")
+    assert not rows_of("12 + 3 = 15 € (x) Привет") and table.name(table.score("12"), 0) == ""
+
+
 def test_average():
     """The average of two runs gives what the middle of their weights gives."""
     import torch

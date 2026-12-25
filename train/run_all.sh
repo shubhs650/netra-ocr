@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # usage: train/run_all.sh [full | small]
 #
-# Trains all three networks from nothing: downloads the fonts and texts, makes the data, trains, and
-# measures the result. Run the same command again after a stop, and it goes on where it was.
+# Trains all networks from nothing: downloads the fonts and texts, makes the data, trains, and
+# measures the result. First come the line finder and the readers of English, and then, from these, the
+# readers of the other languages in Latin letters. Run the same command again after a stop, and it goes on where it was.
 #
 #   full    for a computer with a GPU: about 12 million lines, each seen about 4 times
 #   small   for 4 CPU cores and a night
@@ -106,4 +107,26 @@ python train/quantize.py --finder "$data/runs/$size-finder/finder.ntr" \
   --careful "$data/runs/$size-careful/reader.ntr" --out models --workers "$cores"
 python train/evaluate.py lines --finder models/finder.ntr --reader models/reader.ntr
 python train/evaluate.py pages --finder models/finder.ntr --reader models/reader.ntr
+
+# The other languages in Latin letters: 25 of today, and Latin itself.
+[ -f "$data/languages.done" ] || { python train/fetch_languages.py && touch "$data/languages.done"; }
+mkdir -p models/latin
+python train/make_languages.py models/latin/languages.nli
+python train/make_language.py models/latin/language.nlm --languages --nodes 1200000 --workers "$cores"
+python train/make_lines.py --name latin-val --languages --split test --shards 1 --workers 1
+python train/make_lines.py --name latin --languages --shards "$shards" --workers "$makers"
+if [ ! -f "$data/latin-pdf.done" ]; then
+  for round in $(seq 0 $((rounds - 1))); do
+    python train/make_pdf_lines.py --languages --workers "$cores" --round "$round"
+  done
+  python train/make_pdf_lines.py --languages --workers "$cores" --split test
+  python train/make_pdf_lines.py --languages --workers "$cores" --short
+  touch "$data/latin-pdf.done"
+fi
+latin=(--languages 2 --data latin --real 1 --modern 1 --short 1 --check latin-val latin-pdf-test val-clean real-test pdf-test)
+python train/train_reader.py --run "$size-latin" --arch "${ARCH:-tall}" --start "$size-reader" "${latin[@]}" "${again[@]}"
+python train/train_reader.py --run "$size-latin-careful" --arch large --start "$size-careful" "${latin[@]}" "${again[@]}"
+python train/quantize.py --lines latin latin-pdf real --reader "$data/runs/$size-latin/reader.ntr" \
+  --careful "$data/runs/$size-latin-careful/reader.ntr" --out models/latin --workers "$cores"
+python train/read_languages.py --program build/netra
 echo "Done. The new models are in models/."

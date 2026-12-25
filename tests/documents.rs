@@ -49,7 +49,7 @@ fn page(number: usize, parts: Vec<(Role, Vec<Line>, Option<Grid>)>) -> Vec<Block
         found.push(Part { role, lines: (first..page.lines.len()).collect(), grid, area });
     }
     let boxes: Vec<Box> = page.lines.iter().map(|line| line.place).collect();
-    mark_joints(&mut page.lines, &boxes, None);
+    mark_joints(&mut page.lines, &boxes, None, "");
     page.view = Frame { ox: 0.0, oy: 0.0, ux: 1.0, uy: 0.0 };
     blocks(number, &page, 200, &found, Some(&image()))
 }

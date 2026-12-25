@@ -11,6 +11,7 @@ It needs pypdfium2, and NETRA_ENGINE with the engine to use.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -42,7 +43,8 @@ LINES = [
 OTHERS = [
     [], ["--help"], ["--wrong"], ["text.pdf", "scan.pdf"], ["--cores"], ["text.pdf", "--cores", "0"],
     ["text.pdf", "--cores", "x"], ["text.pdf", "--dpi", "0"], ["text.pdf", "--pages", "1,,2"],
-    ["text.pdf", "--format", "doc"], ["missing.pdf"], ["wrong.pdf"], ["text.pdf", "--pages", "7-"],
+    ["text.pdf", "--format", "doc"], ["text.pdf", "--language", "DE"], ["text.pdf", "--language", "xx"],
+    ["missing.pdf"], ["wrong.pdf"], ["text.pdf", "--pages", "7-"],
     ["folder"], ["folder", "--output", "x", "--report", "y"], ["-"],
     ["folder", "--output", "folder", "--format", "pdf"], ["empty", "--output", "out/empty"],
     ["text.pdf", "--output", "missing/text.txt"], ["folder", "--output", "text.pdf"],
@@ -126,6 +128,7 @@ def run(command, arguments, folder):
         # There, paths may have a \ where others have a /, and what no page says has other line ends.
         said = said.replace("\r\n", "\n").replace("\\", "/")
         out = out.replace(b"\r\n", b"\n") if arguments == ["--help"] else out
+    said = re.sub("in /.*/models |in [A-Z]:/.*/models ", "in models ", said)  # wherever they are
     return {"code": done.returncode, "out": out.hex(), "said": said}
 
 

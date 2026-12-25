@@ -17,7 +17,19 @@ from .language import Language
 LEAST_GAIN = 256
 CONTEXT = 8  # characters of the line before that the language model sees
 OPEN, CLOSED = "([", ")]°"  # signs beside a hyphen that joins, as in names of chemicals
-NOT_SPLIT = ("and", "or", "to")  # after "pre-", as in "pre- and post-war"
+# After "pre-", as in "pre- and post-war", in any language and in single ones.
+NOT_SPLIT = ("and", "or", "to")
+NOT_SPLIT_IN = {
+    "de": ("und", "oder", "bzw.", "sowie"),
+    "nl": ("en", "of"),
+    "da": ("og", "eller"),
+    "no": ("og", "eller"),
+    "sv": ("och", "eller"),
+    "is": ("og", "eða"),
+    "fi": ("ja", "tai", "sekä"),
+    "et": ("ja", "või", "ning"),
+    "hu": ("és", "vagy"),
+}
 
 
 @dataclass
@@ -62,7 +74,7 @@ def drops_hyphen(first: str, second: str, language: Language | None) -> bool:
     return language is None or gain(first, second, language) > LEAST_GAIN
 
 
-def joins(one: str, two: str, is_same_block: bool, language: Language | None) -> bool | None:
+def joins(one: str, two: str, is_same_block: bool, language: Language | None, name: str = "") -> bool | None:
     """Whether a line that ends in a hyphen and the next one share a word: None if they don't, and
     otherwise whether its hyphen stays."""
     if len(one) < 2 or not (one[-2].isalnum() or one[-2] in CLOSED):
@@ -71,7 +83,7 @@ def joins(one: str, two: str, is_same_block: bool, language: Language | None) ->
         return None
     first = one[:-1]
     last_word, next_word = one.split(" ")[-1], two.split(" ")[0]
-    if next_word in NOT_SPLIT or "://" in next_word:
+    if next_word in NOT_SPLIT or next_word in NOT_SPLIT_IN.get(name, ()) or "://" in next_word:
         return None
     letters = 0
     while letters < len(two) and two[letters].isalpha():
@@ -91,8 +103,9 @@ def joins(one: str, two: str, is_same_block: bool, language: Language | None) ->
     return True
 
 
-def find_joints(lines: list[Split], language: Language | None) -> list[Joint | None]:
-    """For each line of a page the one that has the other half of its last word."""
+def find_joints(lines: list[Split], language: Language | None, name: str = "") -> list[Joint | None]:
+    """For each line of a page the one that has the other half of its last word. `name` is the
+    language that the page is in, if that is known."""
     joints: list[Joint | None] = [None] * len(lines)
     taken = set()
     for i, one in enumerate(lines):
@@ -112,7 +125,7 @@ def find_joints(lines: list[Split], language: Language | None) -> list[Joint | N
         found = (below or others)[:1]
         if not found or found[0] in taken or not lines[found[0]].text:
             continue
-        keeps = joins(one.text, lines[found[0]].text, bool(below), language)
+        keeps = joins(one.text, lines[found[0]].text, bool(below), language, name)
         if keeps is not None:
             joints[i] = Joint(found[0], keeps)
             taken.add(found[0])

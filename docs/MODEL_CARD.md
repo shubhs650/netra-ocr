@@ -1,6 +1,6 @@
 # Model card
 
-Netra OCR's models read printed English from page images. They are trained from scratch by the
+Netra OCR's models read printed English and 26 other languages in Latin letters from page images. They are trained from scratch by the
 programs in `train/`, and their weights are Apache 2.0, like the code.
 
 | File in `models/` | What it does | Parameters | Size | Multiply-adds |
@@ -10,8 +10,11 @@ programs in `train/`, and their weights are Apache 2.0, like the code.
 | `careful.ntr` | Reads lines again that have a doubtful character | 587,000 | 0.69 MB | 174 M for such a line |
 | `language.nlm` | Helps to choose between texts for doubtful lines | 300,000 strings | 1.15 MB | |
 | `structure.ntr` | Finds headings, paragraphs, lists and tables | 1,480 decision trees | 0.43 MB | |
+| `latin/languages.nli` | Tells which language a text is in | 8,192 rows for 27 languages | 0.22 MB | |
+| `latin/reader.ntr` | Reads lines in other languages than English | 451,000 | 0.53 MB | 87 M for a line of 1,024 pixels |
+| `latin/language.nlm` | Helps with doubtful lines in these languages | 1,370,000 strings | 4.63 MB | |
 
-The first three are networks of convolutions only, with 8-bit weights in most layers.
+The engine only loads the folder `latin` once a page needs it. The finder and the readers are networks of convolutions only, with 8-bit weights in most layers.
 [MODELS.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/MODELS.md) describes how they are
 trained, [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) how the engine uses
 them, and [LANGUAGE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/LANGUAGE.md) the language model.
@@ -21,6 +24,10 @@ them, and [LANGUAGE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/LA
 Printed English in PDFs and scans: books, reports, papers, forms, tables, typewritten pages, and
 labels in drawings. The readers know 274 characters: Latin letters with accents, digits, punctuation,
 units, Greek letters, and technical signs such as ° ± µ Ø.
+
+The readers in `latin` know 354 characters, for German, French, Spanish, Portuguese, Italian, Dutch,
+Polish, Czech, Slovak, Hungarian, Romanian, Croatian, Slovenian, Swedish, Danish, Norwegian, Icelandic,
+Finnish, Estonian, Latvian, Lithuanian, Turkish, Irish, Maltese and Catalan, and for Latin in old books.
 
 ## Not meant for
 
@@ -37,6 +44,7 @@ units, Greek letters, and technical signs such as ° ± µ Ø.
 | Made lines | 942,000 | Printed by our generator in 1,896 open-licence font files, three quarters of them with scan damage. Their words come from public-domain books, US regulations and science abstracts, or are made up |
 | Real lines of old print | 160,000 | Internet Archive scans of 900 English books printed until 1928, and of 73 books in seven other languages, with Project Gutenberg's proofread text |
 | Lines of modern print | 147,000 | 1,294 PDFs first published in 2026 under open licences, drawn and damaged by our programs. Their text comes from the PDF itself |
+| Lines in other languages | 459,000 made, 195,000 of modern print | Made by the same generator, with the letters, quotes, dates and numbers of each language, and cut out of 1,032 PDFs of 2026: EU documents, papers, and what people put on Zenodo. The words come from these, from leaflets of the European Medicines Agency, from 567 public-domain books, EU acts and the sentences of Tatoeba |
 | Pages for the line finder | 9,500 made, 4,929 real | Made by our generator, or from the same PDFs |
 | Documents for the structure | 3,549 | 749 of the same PDFs, where the paper's text in XML or the PDF's own tags say what is a heading, a paragraph, a list or a table, and 2,800 that `train/make_documents.py` prints with the papers' text in other layouts, such as reports, laws, pages with three columns and tables with dots between labels and numbers |
 
@@ -67,6 +75,35 @@ usual print. A single page holds 74% of the errors of the 40 clean pages.
 [BENCHMARK.md](BENCHMARK.md) compares Netra with seven other engines on public pages: 0.040 edit
 distance on modern print (OmniDocBench) and 3.7% wrong characters on old print (BHL). The weights of v0.1
 had 0.045 and 3.5%.
+
+Other languages, on 453 pages of 138 documents of 2026 that training never saw, half of them damaged
+like prints that were scanned. Tesseract 5.3.4 got the same pixels and was told each page's language.
+Netra found out itself, rightly on all pages but one. Clean pages have 0.58% errors (Tesseract 1.89%)
+and damaged ones 1.46% (5.04%).
+
+| | Pages | Netra | Tesseract | | Pages | Netra | Tesseract |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| Catalan | 7 | 2.78 | 4.57 | Latvian | 1 | 0.45 | 3.90 |
+| Croatian | 29 | 1.91 | 2.36 | Lithuanian | 15 | 0.33 | 7.47 |
+| Czech | 8 | 0.30 | 2.06 | Maltese | 10 | 1.54 | 9.32 |
+| Danish | 33 | 1.13 | 2.44 | Norwegian | 15 | 1.21 | 7.40 |
+| Dutch | 22 | 0.36 | 1.08 | Polish | 14 | 0.21 | 1.24 |
+| Estonian | 17 | 0.31 | 1.13 | Portuguese | 17 | 2.83 | 7.18 |
+| Finnish | 23 | 0.85 | 4.26 | Romanian | 31 | 1.11 | 4.84 |
+| French | 20 | 0.54 | 1.16 | Slovak | 12 | 1.65 | 2.68 |
+| German | 34 | 1.09 | 3.47 | Slovenian | 20 | 0.10 | 1.31 |
+| Hungarian | 23 | 0.12 | 0.75 | Spanish | 30 | 1.29 | 3.54 |
+| Icelandic | 8 | 1.22 | 4.54 | Swedish | 26 | 1.12 | 5.30 |
+| Irish | 7 | 0.44 | 6.20 | Turkish | 5 | 0.61 | 1.34 |
+| Italian | 26 | 1.20 | 2.70 | All | 453 | 1.01 | 3.44 |
+
+With few pages, one bad page decides: a page whose back shines through holds most of the Croatian
+errors, and another one half of the Italian ones.
+
+On the benchmark's 433 pages of old print, these models lower the errors from 3.7% to 3.5%: French from
+3.4 to 3.2%, and English from 3.8 to 3.7%, since such books have names and quotes in other languages.
+German stays at 2.5 to 2.6%, and the 12 pages in Latin got worse, from 11.6 to 12.1%. On modern English
+nothing changes.
 
 Structure, on documents that training never saw. A unit counts if it has exactly its lines and its kind,
 so one line too many makes it wrong. "Papers" are 550 pages with their text in XML. "Made" are 868 pages
