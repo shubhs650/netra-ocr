@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from folders import press_ctrl_c  # noqa: E402
+from folders import hear_ctrl_c, press_ctrl_c  # noqa: E402
 from front_ends import text_pdf  # noqa: E402
 
 OCR = sys.argv[1]
@@ -88,6 +88,7 @@ def killed(folder):
 
 
 def main():
+    hear_ctrl_c()
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder).resolve()
         (folder / "text.pdf").write_bytes(text_pdf(2))

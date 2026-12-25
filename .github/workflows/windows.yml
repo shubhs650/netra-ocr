@@ -59,16 +59,22 @@ jobs:
       - name: The engine's tests give what they give on Linux
         run: tools/windows-tests.sh run packed/build/windows-tests
       - name: The page source's processes
+        if: success() || failure()
         run: python tests/page_source.py
       - name: All commands do what they do on Linux
+        if: success() || failure()
         run: python -X utf8 tests/front_ends.py check compare "$OCR"
       - name: Folders
+        if: success() || failure()
         run: python -X utf8 tests/folders.py "$OCR"
       - name: What only Windows does
+        if: success() || failure()
         run: python -X utf8 tests/windows.py "$OCR"
       - name: Damaged files
+        if: success() || failure()
         run: python -X utf8 tests/damaged_pdfs.py packed/BENCHMARK.pdf 150 -- "$OCR"
       - name: Speed
+        if: success() || failure()
         run: |
           for cores in 1 $NUMBER_OF_PROCESSORS; do
             for i in 1 2 3; do

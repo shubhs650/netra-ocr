@@ -42,6 +42,18 @@ def start(*arguments, **options):
     )
 
 
+def hear_ctrl_c():
+    """Undoes it if this test was started in a way in which programs, and those that they start, don't
+    get Ctrl-C."""
+    if IS_WINDOWS:
+        import ctypes
+
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+    else:
+        # The background jobs of a shell ignore it.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
 def press_ctrl_c(run):
     if IS_WINDOWS:
         # Only a process at the same console can do it.
@@ -72,8 +84,7 @@ def times(folder: Path) -> dict:
 
 
 def main():
-    # The background jobs of a shell ignore Ctrl-C, and so would the programs that are started here.
-    signal.signal(signal.SIGINT, signal.default_int_handler)
+    hear_ctrl_c()
     with tempfile.TemporaryDirectory() as folder:
         old, new = Path(folder) / "old", Path(folder) / "new"
         (old / "a, b" / "c").mkdir(parents=True)

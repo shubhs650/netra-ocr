@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build/tests/searchable
 
 build() {
-  local dir=build/windows-tests t here=() there=()
+  local dir=build/windows-tests t here=() there=() jobs=()
   mkdir -p "$dir/linux"
   for t in "${tests[@]}"; do
     here+=("$dir/linux/$t" "tests/$t.rs")
@@ -18,7 +18,10 @@ build() {
   tools/rustc-build.sh "${here[@]}"
   tools/rustc-build.sh --windows --kernel avx2 "${there[@]}" "$dir/kernel-avx2.exe" int8/check/src/main.rs
   tools/rustc-build.sh --windows --kernel wide "$dir/kernel-wide.exe" int8/check/src/main.rs
-  for t in "${tests[@]}"; do "$dir/linux/$t" $(arguments "$t") >"$dir/$t.out"; done
+  for t in "${tests[@]}"; do
+    "$dir/linux/$t" $(arguments "$t") >"$dir/$t.out" & jobs+=($!)
+  done
+  for t in "${jobs[@]}"; do wait "$t"; done
   rm -r "$dir/linux"
 }
 
