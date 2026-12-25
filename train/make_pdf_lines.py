@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from fetch_languages import LIST as LANGUAGE_LIST  # noqa: E402
 from fetch_pdfs import LIST, PDFS  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
-from netra.charset import plain, to_charset  # noqa: E402
+from netra.charset import CHARSET, ENGLISH, plain, to_charset  # noqa: E402
 from netra.languages import LANGUAGES, RISE  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 
@@ -125,7 +125,7 @@ def document(job):
             page = Page(doc, number, dpi)
             if page.page.get_rotation() or max(page.grey.shape) > 6000:
                 continue
-            lines = [line for line in page.lines() if line.size * 200 / dpi > 12 and line.size > 11]
+            lines = [line for line in page.lines(CHARSET if language else ENGLISH) if line.size * 200 / dpi > 12 and line.size > 11]
         except (pypdfium2.PdfiumError, ValueError):
             continue
         rng.shuffle(lines)

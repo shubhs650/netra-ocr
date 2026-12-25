@@ -40,12 +40,16 @@ class LanguageText(Text):
         self.shares = {x: LANGUAGES[x].share for x in only or LANGUAGES if self.texts[x]}
         self.language = next(iter(self.shares))
 
-    def line(self, length: int) -> str:
+    def choose(self):
+        """Goes on in another language."""
         self.language = self.rng.choices([*self.shares], [*self.shares.values()])[0]
+
+    def line(self, length: int) -> str:
+        self.choose()
         return super().line(length)
 
     def short(self) -> str:
-        self.language = self.rng.choices([*self.shares], [*self.shares.values()])[0]
+        self.choose()
         return super().short()
 
     def letters_of(self, text: str) -> str:

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pypdfium2.raw as pdf
 
-from .charset import CLASS, to_charset
+from .charset import ENGLISH, to_charset
 from .textgen import LOWERED, RAISED
 
 GAP = 1.5  # box heights between letters that end a line, as in docs/PIPELINE.md
@@ -102,8 +102,9 @@ class Page:
         pdf.FPDFText_ClosePage(text)
         return out
 
-    def lines(self) -> list[PdfLine]:
-        return [line for line in self.layout()[0] if all(c in CLASS for c in line.text)]
+    def lines(self, known: str = ENGLISH) -> list[PdfLine]:
+        """Those that have only known characters."""
+        return [line for line in self.layout()[0] if all(c in known for c in line.text)]
 
     def layout(self):
         self.others = []

@@ -2,8 +2,9 @@
 """Counts what follows what in the training texts, and writes the reader's language model.
 
     python train/make_language.py models/language.nlm
+    python train/make_language.py models/latin/language.nlm --languages --nodes 1200000
 
-It takes about a minute and 4 GB of memory. The texts are those that the lines are made from, in
+The second is for the reader of all languages. It takes about a minute and 4 GB of memory. The texts are those that the lines are made from, in
 the same mix, so data_sources and DATA_LICENSES.md list them all.
 """
 
@@ -20,25 +21,37 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from netra.charset import ENGLISH  # noqa: E402
+from netra.charset import CHARSET, ENGLISH, to_charset  # noqa: E402
 from netra.language import MAGIC, MOST_COST, NO_BACKOFF, UNIT  # noqa: E402
 
 BITS = 8  # for a symbol
 OTHER = 0  # the symbol of rare characters
 ALIKE = ("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹", "₀₁₂₃₄₅₆₇₈₉")  # those of one group share a symbol: 1, 2, 3
+ENGLISH_SHARE = 0.12  # of the lines in the model of all languages
 WORST = 1e-4  # share of the probability that is left for what has no node
 
 
 def make_texts(job) -> str:
     from netra.textgen import SOURCES, Text
 
-    split, part, count, more = job
+    split, part, count, more, languages = job
     rng = random.Random(f"language {split} {part}")
     text = Text(split, rng, SOURCES | more)
-    return "\n".join(
-        text.line(rng.randint(8, 130)) if rng.random() < 0.4 else text.prose(rng.randint(30, 400))
-        for _ in range(count)
-    )
+    others = None
+    if languages:
+        from netra.languagetext import LanguageText
+
+        others = LanguageText(split, rng)
+
+    def one():
+        maker = others if others and rng.random() > ENGLISH_SHARE else text
+        if rng.random() < 0.4:
+            return maker.line(rng.randint(8, 130))
+        if maker is others:
+            others.choose()
+        return maker.prose(rng.randint(30, 400))
+
+    return "\n".join(to_charset(one()) for _ in range(count))
 
 
 def choose_symbols(text: str, charset: str) -> dict[str, int]:
@@ -209,20 +222,21 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--articles", type=int, default=40)
     p.add_argument("--register", type=int, default=30)
+    p.add_argument("--languages", action="store_true", help="for the reader of all languages")
     a = p.parse_args()
     more = {k: n for k, n in (("articles", a.articles), ("register", a.register)) if n}
     start = time.time()
-    jobs = [("train", part, a.lines // 16, more) for part in range(16)]
+    jobs = [("train", part, a.lines // 16, more, a.languages) for part in range(16)]
     with ProcessPoolExecutor(a.workers) as pool:
         text = "\n".join(pool.map(make_texts, jobs))
     print(f"{len(text) / 1e6:.1f} M characters, {time.time() - start:.0f} s", flush=True)
-    symbols = choose_symbols(text, ENGLISH)
+    symbols = choose_symbols(text, CHARSET if a.languages else ENGLISH)
     counts = Counts(text, symbols, a.order)
     kept = choose_nodes(counts, a.nodes, max(symbols.values()) + 1)
     write(a.out, symbols, kept, weigh_backoffs(kept))
     print(f"{a.out}: {a.out.stat().st_size / 1e6:.2f} MB, nodes of each length:",
           *(len(keys) for keys, _ in kept), flush=True)
-    bits = bits_per_character(make_texts(("test", 0, 400, more)), a.out)
+    bits = bits_per_character(make_texts(("test", 0, 400, more, a.languages)), a.out)
     print(f"{bits:.3f} bits a character on unseen texts, {time.time() - start:.0f} s")
 
 
