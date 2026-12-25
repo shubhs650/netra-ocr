@@ -70,7 +70,7 @@ def shard(job):
     maker = _maker[split]
     maker.rng.seed(seed)
     maker.short = short
-    write(path, [maker.make(level) for _ in range(SHARD)])
+    write(path, [maker.make(level) for _ in range(SHARD)], small=languages == "broad")  # these travel to another machine
     return path
 
 
