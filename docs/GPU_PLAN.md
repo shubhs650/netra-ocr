@@ -53,14 +53,16 @@ alone would take over a second. So all sizes get trained, and the engine's own m
 All of them read English, 26 more languages and signs of mathematics with one set of 420 characters.
 The four readers of 0.6 have these errors on the sets that the training checks, with a fifth of the lines:
 
-| Reader of 0.6 | val-clean | val-mixed | real-test | pdf-test | score |
-| --- | --- | --- | --- | --- | --- |
-| English, fast | 1.85 | 4.24 | 0.40 | 1.51 | 1.47 |
-| English, careful | 1.59 | 4.01 | 0.39 | 1.29 | 1.34 |
-| All languages, fast | 2.18 | 4.94 | 0.44 | 1.81 | 1.71 |
-| All languages, careful | 1.87 | 4.45 | 0.40 | 1.50 | 1.49 |
+| Reader of 0.6 | val-clean | val-mixed | real-test | pdf-test | score | other languages |
+| --- | --- | --- | --- | --- | --- | --- |
+| English, fast | 1.85 | 4.24 | 0.40 | 1.51 | 1.47 | 1.26 |
+| English, careful | 1.59 | 4.01 | 0.39 | 1.29 | 1.34 | 1.02 |
+| All languages, fast | 2.18 | 4.94 | 0.44 | 1.81 | 1.71 | 1.14 |
+| All languages, careful | 1.87 | 4.45 | 0.40 | 1.50 | 1.49 | 1.03 |
 
-The score is the geometric mean, and what `choose.py` compares.
+The score is the geometric mean of the four English sets, and what `choose.py` compares. The last column is
+`real-test-languages`, all 1,381 lines of old books in other languages. It isn't in the score. The training
+shows it, so that a gain in English that costs the other languages doesn't go unseen.
 
 ## Hours
 
