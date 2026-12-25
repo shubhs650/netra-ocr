@@ -244,7 +244,8 @@ def main():
         rows = [r for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split and a.source in (None, r["source"])]
     languages = {r["name"]: r.get("language") for r in rows if not a.languages or r["language"] in a.languages}
     urls = {r["name"]: r["url"] if a.more else None for r in rows}
-    names = [n for n in languages if a.more or (PDFS / f"{n}.pdf").exists()]
+    # arXiv asks for one download at a time, so its papers have to be there already.
+    names = [n for n in languages if a.more and not n.startswith("arxiv") or (PDFS / f"{n}.pdf").exists()]
     rng = random.Random(a.round)
     rng.shuffle(names)
     jobs = [(n, reader, a.round, a.clean, a.short, languages[n], urls[n]) for n in names[: a.documents]]

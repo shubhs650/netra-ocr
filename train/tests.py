@@ -302,6 +302,14 @@ def test_supervisor():
         [[job]]
         name = "broken"
         command = "exit 1"
+        [[job]]
+        name = "last"
+        ended = ["broken"]
+        command = "true"
+        [[job]]
+        name = "never"
+        after = ["broken"]
+        command = "true"
         """
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "plan.toml").write_text(plan.format(folder))
@@ -309,7 +317,8 @@ def test_supervisor():
         options = ["--every", "0.05", "--wait", "0.1", "--patience", "0.005", "--at-end", f"touch {folder}/end"]
         subprocess.run([sys.executable, program, f"{folder}/plan.toml", "--work", folder, *options], check=True, capture_output=True, timeout=50)
         jobs = __import__("json").loads((Path(folder) / "state.json").read_text())["jobs"]
-        assert {n: j["state"] for n, j in jobs.items()} == {"first": "done", "second": "done", "filler": "done", "broken": "failed"}
+        assert {n: j["state"] for n, j in jobs.items()} == {"first": "done", "second": "done", "filler": "done", "broken": "failed",
+                                                              "last": "done", "never": "waiting"}
         assert "2" in (Path(folder) / "order").read_text() and (Path(folder) / "end").exists()
 
 

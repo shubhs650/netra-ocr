@@ -97,6 +97,9 @@ class BroadReader(LongRun):
         for part in self.a.mix:
             name, share = part.split("=")
             name, _, rise = name.partition(":")
+            if not (DATA / "packed" / f"{name}.npz").exists():
+                print(f"  {name} isn't there, and the others take its share", flush=True)
+                continue
             shares[Corpus(DATA / "packed" / name, int(rise or 0))] = float(share)
         for corpus, share in shares.items():
             print(f"  {corpus.name}: {len(corpus):,} lines, {share / sum(shares.values()):.0%} of the batches", flush=True)
