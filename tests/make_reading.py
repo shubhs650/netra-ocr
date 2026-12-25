@@ -351,7 +351,8 @@ HEADS = (
     "Vol. 12, No. 3", "https://example.org/a", "© 2026 The Authors", "Journal of Pumps", "119",
     "chapter two", "and so it went on for a long while, until the water was gone.", "Fig. 2. A valve",
     "Table 4", "It was the best of pumps, and it was the worst of pumps in the whole of that town",
-    "which", "2019.", "Émile ÉTÉ", "• 5 kg", "²³ Id.", "", "The valve is shut before the pump starts, or it",
+    "which", "2019.", "Émile ÉTÉ", "• 5 kg", "²³ Id.", "", "SEITE 7 von 12", "PÁGINA 3 de 12", "Tableau 4 : débits", "Abb. 3",
+    "The valve is shut before the pump starts, or it",
 )
 
 

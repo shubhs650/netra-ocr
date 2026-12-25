@@ -274,6 +274,7 @@ fn word_name(language: &str) -> &'static str {
         "hu" => "hu-HU",
         "is" => "is-IS",
         "it" => "it-IT",
+        "la" => "la-VA",
         "lt" => "lt-LT",
         "lv" => "lv-LV",
         "mt" => "mt-MT",

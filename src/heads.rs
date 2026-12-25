@@ -63,7 +63,13 @@ const SIGNS: [&str; 11] = [
     "copyright",
     "manuscript",
 ];
-const CAPTIONS: [&str; 5] = ["fig", "table", "chart", "plate", "scheme"];
+const CAPTIONS: &str = "\
+    fig table chart plate scheme abb. tabelle tableau tabla tabela tabella tabell tablica tabulka \
+    obr. rys.";
+/// What stands beside a page's number in some languages, as in "Page 3 of 12".
+const PAGE_WORDS: &str = "\
+    page of p seite von s sur página pagina pág pag pàgina de di van blz strona str z strana oldal \
+    din stranica stran od sida side av af sivu lk lpp psl sayfa leathanach";
 
 /// The kinds of the lines with these boxes and texts, on an upright page that reaches from `top`
 /// to `bottom`.
@@ -218,7 +224,7 @@ impl<'a> Edges<'a> {
             away > 0.2,
             k > 0,
             words.len() > 9,
-            CAPTIONS.iter().any(|start| small.starts_with(start)),
+            CAPTIONS.split(' ').any(|start| small.starts_with(start)),
             SIGNS.iter().any(|sign| small.contains(sign)) || words.iter().any(|word| is_year(word)),
         ]
     }
@@ -303,8 +309,8 @@ fn is_only_number(words: &[&str]) -> bool {
 /// Also "Page 3" and "3 of 12".
 fn is_page_number(text: &str) -> bool {
     let is_name = |word: &str| {
-        let word = bare(word);
-        ["page", "of", "p"].iter().any(|name| word.eq_ignore_ascii_case(name))
+        let word = bare(word).to_lowercase();
+        PAGE_WORDS.split(' ').any(|name| name == word)
     };
     let words: Vec<&str> = text.split_whitespace().filter(|word| !is_name(word)).collect();
     is_only_number(&words)

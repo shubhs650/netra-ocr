@@ -43,4 +43,5 @@ LANGUAGES = {
     "ga": Language("Irish", "GLE", "áéíóú", ("“”", "\"\"", "‘’"), 2),
     "mt": Language("Maltese", "MLT", "ċġħżà", ("“”", "\"\""), 2),
     "ca": Language("Catalan", "CAT", "àçèéíïòóúü·", ("«»", "“”", "\"\""), 3),
+    "la": Language("Latin", "LAT", "æœëâêôûàèò", ("“”", "«»", "\"\""), 2),  # names of species and old books
 }

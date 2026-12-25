@@ -81,17 +81,20 @@ class LanguageText(Text):
         value = r.random() * 10 ** r.randint(0, 6)
         places = r.choice((0, 0, 1, 1, 2, 2, 3))
         form = "#,##0" + ("." + "0" * places if places else "")
-        return self.to_charset(format_decimal(value, form, locale=self.language))
+        return self.to_charset(format_decimal(value, form, locale=self.locale()))
+
+    def locale(self) -> str:
+        return "it" if self.language == "la" else self.language
 
     def date(self) -> str:
         r = self.rng
         day = datetime.date(r.randint(1850, 2030), r.randint(1, 12), r.randint(1, 28))
-        return self.to_charset(format_date(day, r.choice(("short", "medium", "long", "full", "MMMM y", "d. M. y")), locale=self.language))
+        return self.to_charset(format_date(day, r.choice(("short", "medium", "long", "full", "MMMM y", "d. M. y")), locale=self.locale()))
 
     def money(self) -> str:
         r = self.rng
         currency = CURRENCIES.get(self.language, "EUR") if r.random() < 0.6 else "EUR"
-        return self.to_charset(format_currency(r.random() * 10 ** r.randint(1, 7), currency, locale=self.language))
+        return self.to_charset(format_currency(r.random() * 10 ** r.randint(1, 7), currency, locale=self.locale()))
 
     def field(self) -> str:
         """The label of a field in a form, and its value."""

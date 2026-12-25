@@ -234,6 +234,9 @@ def download(rows: list[dict]) -> dict[str, str]:
     return results
 
 
+PRINTED = [x for x in LANGUAGES if x not in ("en", "la")]  # that people still write
+
+
 def update(names):
     kept = []
     if LIST.exists():
@@ -243,10 +246,9 @@ def update(names):
     for name in names:
         jobs = 4 if name == "eu" else 1
         with ThreadPoolExecutor(jobs) as pool:
-            for language, some in zip(LANGUAGES, pool.map(SOURCES_OF[name], LANGUAGES)):
-                if language != "en":
-                    rows += some
-                    print(name, language, len(some), flush=True)
+            for language, some in zip(PRINTED, pool.map(SOURCES_OF[name], PRINTED)):
+                rows += some
+                print(name, language, len(some), flush=True)
     PDFS.mkdir(parents=True, exist_ok=True)
     results = download(rows)
     print(Counter((r["source"], results[r["name"]]) for r in rows), flush=True)
@@ -291,7 +293,7 @@ def book(number: str) -> list[str]:
 
 def acts(language: str, count: int = 60) -> list[tuple[str, list[str]]]:
     """Paragraphs of acts and of judgments, by their number."""
-    if language in ("tr", "ca", "no", "is"):
+    if language in ("tr", "ca", "no", "is", "la"):
         return []
     items = eu_items(LANGUAGES[language].iso3, ("REG_IMPL", "CONS_TEXT", "JUDG", "NOTICE"), "xhtml")
     works = {i["work"].rsplit("/", 1)[1]: i["file"] for i in items if i["file"].endswith("DOC_1")}

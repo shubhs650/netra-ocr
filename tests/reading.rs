@@ -757,7 +757,7 @@ fn show_chars(out: &mut String, decoder: &mut Decoder, crop: &Plane) {
     }
 }
 
-const HEADS: [&str; 24] = [
+const HEADS: [&str; 28] = [
     "12",
     "– 7 –",
     "(iv)",
@@ -781,6 +781,10 @@ const HEADS: [&str; 24] = [
     "• 5 kg",
     "²³ Id.",
     "",
+    "SEITE 7 von 12",
+    "PÁGINA 3 de 12",
+    "Tableau 4 : débits",
+    "Abb. 3",
     "The valve is shut before the pump starts, or it",
 ];
 
@@ -830,7 +834,7 @@ fn head_rows(out: &mut String) {
             let is_edge = r < 3 || r + 3 >= count || mix(r, n) % 12 == 0;
             let mut x = if is_edge { 10.0 * (mix(r, n + 3) % 20) as f64 } else { 20.0 };
             for k in 0..1 + mix(r, n + 5) % 3 / 2 {
-                let which = if is_edge { mix(9 * r + k, n + 7) as usize % HEADS.len() } else { 23 };
+                let which = if is_edge { mix(9 * r + k, n + 7) as usize % HEADS.len() } else { 27 };
                 let text = HEADS[which];
                 let height = 14.0 + (mix(r + k, n + 9) % 5) as f64;
                 let width = 0.45 * height * text.chars().count() as f64;

@@ -15,10 +15,29 @@ from .truth import KINDS
 FAR = 9.0  # stands for a neighbor or a rule that isn't there
 NOTHING = 1e9  # stands for a score that isn't there
 NEAREST = 12  # lines on each side whose places are compared
-CAPTIONS = ("fig", "figure", "table", "chart", "plate", "scheme", "box", "map", "image", "graph", "exhibit", "source")
-TITLES = (
+# What captions start with, up to the first letter with a mark: in English, and in other languages.
+CAPTIONS = (
+    "fig", "figure", "table", "chart", "plate", "scheme", "box", "map", "image", "graph", "exhibit", "source",
+    "abb", "abbildung", "tab", "tabelle", "grafik", "karte", "schema", "bild", "quelle", "tableau", "carte", "encadr",
+    "figura", "cuadro", "tabla", "mapa", "fuente", "quadro", "tabela", "fonte", "tabella", "grafico", "figuur", "tabel",
+    "grafiek", "afb", "afbeelding", "rys", "rysunek", "wykres", "schemat", "obr", "tabulka", "graf", "tabu", "slika",
+    "tablica", "preglednica", "figur", "tabell", "diagram", "kuva", "kuvio", "taulukko", "joonis", "att", "tabula", "pav",
+    "lentel", "tablo", "resim", "tafla", "mynd",
+)  # fmt: skip
+TITLES = (  # headings of a single word that many papers and reports have
     "abstract", "introduction", "background", "methods", "materials", "results", "discussion", "conclusion", "conclusions",
-    "references", "acknowledgements", "acknowledgments", "appendix", "annex", "summary", "contents", "foreword", "funding", "overview",
+    "references", "acknowledgements", "acknowledgments", "appendix", "annex", "summary", "contents", "foreword", "funding",
+    "overview",
+    "zusammenfassung", "einleitung", "hintergrund", "methoden", "methodik", "ergebnisse", "diskussion", "schlussfolgerung",
+    "schlussfolgerungen", "fazit", "literatur", "literaturverzeichnis", "danksagung", "anhang", "inhalt",
+    "inhaltsverzeichnis", "vorwort", "sommaire", "remerciements", "annexe", "annexes", "bibliographie", "resumen",
+    "resultados", "conclusiones", "referencias", "agradecimientos", "anexo", "anexos", "resumo", "sumario",
+    "agradecimentos", "bibliografia", "introduzione", "metodi", "risultati", "discussione", "conclusioni", "riassunto",
+    "sommario", "ringraziamenti", "allegato", "inleiding", "samenvatting", "methode", "resultaten", "discussie",
+    "conclusie", "conclusies", "literatuur", "bijlage", "inhoud", "streszczenie", "metody", "wyniki", "dyskusja", "wnioski",
+    "literatura", "souhrn", "abstrakt", "diskuse", "diskusia", "sammanfattning", "inledning", "metod", "resultat",
+    "referenser", "bilaga", "litteratur", "johdanto", "tulokset", "rezumat", "introducere", "concluzii", "bibliografie",
+    "uvod", "metode", "rezultati", "rasprava",
 )  # fmt: skip
 BULLETS = "•·●○◦▪■□►▶➢✓–—-*§"
 MARKS = ".:,;-?!)"
