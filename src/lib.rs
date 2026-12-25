@@ -6,6 +6,7 @@
 //! builds the same source as a check, since their outputs have to match bit for bit.
 
 pub mod act;
+pub mod attention;
 pub mod beam;
 pub mod boxes;
 pub mod choose;
@@ -23,6 +24,7 @@ pub mod dwconv;
 pub mod elementwise;
 pub mod excel;
 pub mod forest;
+pub mod formula;
 pub mod gemm;
 pub mod heads;
 pub mod html;
