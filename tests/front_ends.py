@@ -168,7 +168,7 @@ def check(folder, command):
     wanted = json.loads((folder / "expected.json").read_text())
     found = run_all(command, folder / "documents", results)
     differences = [
-        f"{arguments}: {name} is {mine[name][:400]!r} instead of {its[name][:400]!r}"
+        f"{arguments}: {name} is {mine[name]!r:.400} instead of {its[name]!r:.400}"
         for (arguments, its), (_, mine) in zip(wanted, found)
         for name in its if mine[name] != its[name]
     ]

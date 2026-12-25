@@ -4,8 +4,9 @@
     python train/make_language.py models/language.nlm
     python train/make_language.py models/latin/language.nlm --languages --nodes 1200000
 
-The second is for the reader of all languages. It takes about a minute and 4 GB of memory. The texts are those that the lines are made from, in
-the same mix, so data_sources and DATA_LICENSES.md list them all.
+The second is for the reader of all languages. It takes about a minute and 4 GB of memory. The texts
+are those that the lines are made from, in the same mix, so data_sources and DATA_LICENSES.md list
+them all.
 """
 
 import argparse
