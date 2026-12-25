@@ -89,7 +89,13 @@ impl Reader for PageReader {
         call: &impl Fn(&Share),
     ) -> Result<PageText, String> {
         let models = self.models.as_ref().map_err(|message| message.clone())?;
-        Ok(read_shared_page(models, page, memory, call))
+        let text = read_shared_page(models, page, memory, call);
+        match models.failure() {
+            Some(error) if !["", "en"].contains(&text.language.as_str()) => {
+                Err(format!("the models of other languages don't load: {}", error.0))
+            }
+            _ => Ok(text),
+        }
     }
 
     fn place(

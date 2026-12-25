@@ -23,7 +23,7 @@ use crate::tensor::{Plane, Tensor};
 use crate::weights::{Error, File};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock, RwLockWriteGuard};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock, RwLockWriteGuard};
 use std::time::Instant;
 
 /// Positions on a page up to this size fit 16 bits before the point and 16 after it.
@@ -70,7 +70,7 @@ pub struct Models {
     finder: Net,
     english: Readers,
     /// For the other languages in Latin script, if they are there.
-    latin: Option<Readers>,
+    latin: Option<Latin>,
     languages: Option<Languages>,
     /// The language of all pages, or nothing if each page has to tell.
     wanted: String,
@@ -134,6 +134,19 @@ impl Readers {
     }
 }
 
+/// The readers of other languages are only loaded once a page needs them, so that English ones don't
+/// wait for that.
+struct Latin {
+    folder: String,
+    readers: OnceLock<Result<Readers, Error>>,
+}
+
+impl Latin {
+    fn readers(&self) -> Result<&Readers, &Error> {
+        self.readers.get_or_init(|| Readers::load(&self.folder)).as_ref()
+    }
+}
+
 fn is_there(path: &str) -> bool {
     std::fs::metadata(path).is_ok()
 }
@@ -153,14 +166,27 @@ impl Models {
         let folder = format!("{}/latin", folder);
         let (mut latin, mut languages) = (None, None);
         if language != "en" && is_there(&folder) {
-            latin = Some(Readers::load(&folder)?);
             languages = Some(Languages::read(&format!("{}/languages.nli", folder))?);
+            latin = Some(Latin { folder, readers: OnceLock::new() });
         }
         let is_known = ["", "en"].contains(&language)
             || languages.as_ref().is_some_and(|languages: &Languages| languages.has(language));
         check(is_known, "there are no models for this language")?;
         let wanted = String::from(language);
-        Ok(Models { finder, english, latin, languages, wanted, sees_look: false })
+        let models = Models { finder, english, latin, languages, wanted, sees_look: false };
+        if !language.is_empty() {
+            models.readers(language != "en");
+        }
+        match models.failure() {
+            Some(error) => Err(*error),
+            None => Ok(models),
+        }
+    }
+
+    /// Why the readers of other languages don't load, if a page has needed them. The ones of English
+    /// have read it instead.
+    pub fn failure(&self) -> Option<&Error> {
+        self.latin.as_ref()?.readers.get()?.as_ref().err()
     }
 
     /// The short names of the languages that these models can read.
@@ -171,7 +197,8 @@ impl Models {
 
     /// What reads English, or the other languages.
     fn readers(&self, is_foreign: bool) -> &Readers {
-        self.latin.as_ref().filter(|_| is_foreign).unwrap_or(&self.english)
+        let latin = self.latin.as_ref().filter(|_| is_foreign);
+        latin.and_then(|latin| latin.readers().ok()).unwrap_or(&self.english)
     }
 
     fn is_foreign(&self, readings: &[Reading], least: i64) -> bool {
