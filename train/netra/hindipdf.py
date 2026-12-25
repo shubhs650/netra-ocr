@@ -23,7 +23,7 @@ SOUND = 0.82  # of a document's Hindi words are in the books, or else its fonts 
 WORD = re.compile("[\u0900-\u0963\u0970\u0972-\u097f]+")
 TORN = re.compile("(?<![\u0900-\u097f])[\u0916-\u0939]ि(?![\u0900-\u097f])")  # a syllable that is no word
 ALONE = frozenset("वनएओईआऔक०१२३४५६७८९")  # words of one letter
-_words: set[str] = set()
+_words: Counter = Counter()
 
 
 def old_fonts(letters) -> set[str]:
@@ -62,13 +62,13 @@ def text_of(letters, old: set[str]) -> str:
     return " ".join(text.split())
 
 
-def words() -> set[str]:
-    """Those that books and sentences have more than once."""
+def words() -> Counter:
+    """Those that books and sentences have more than once, and how often."""
     if not _words:
         count = Counter()
         for path in (DATA / "text" / "hindi").glob("train-[bs]*.txt"):
             count.update(WORD.findall(path.read_text()))
-        _words.update(w for w, n in count.items() if n > 1)
+        _words.update({w: n for w, n in count.items() if n > 1})
     return _words
 
 
@@ -118,7 +118,7 @@ def is_sure(text: str) -> bool:
     """Whether a line has some Hindi, and only words that can be right."""
     found, known = WORD.findall(text), words()
     right = sum(w in known and (len(w) > 1 or w in ALONE) for w in found)
-    if any(a + b in known and not (a in known and b in known) for a, b in zip(found, found[1:])):
+    if any(known[a + b] > 20 * min(known[a], known[b]) for a, b in zip(found, found[1:])):
         return False  # there may be a space too many
     if any(w not in known and any(w[:i] in known and w[i:] in known for i in range(3, len(w) - 2)) for w in found):
         return False  # or one is missing

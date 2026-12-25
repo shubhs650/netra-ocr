@@ -26,6 +26,11 @@ WRONG = re.compile(
     "|(?<![\u0900-\u097f])[\u0916-\u0939]\u093f(?![\u0900-\u097f])"
 )
 MOST_WRONG = 0.02  # of the words
+# If one of the commonest letters and signs is rarer than this among so many, a font calls it by another one.
+COMMON, RARE, ENOUGH = "\u093e\u093f\u0947\u0915\u0924\u0928\u0930\u0938", 0.008, 300
+SIGNS = "\u0901-\u0903\u093c\u093e-\u094d"
+# Spaces before a sign, and a sign that comes twice, are in many PDFs. Neither can be meant.
+EXCESS = re.compile(f"[ \xa0]+(?=[{SIGNS}])|([{SIGNS}])(?=\\1)")
 # Fonts like Kruti Dev print Devanagari for Latin letters. These are the commonest words of Hindi then.
 OLD_WORDS = frozenset(("ds", "esa", "dh", "gS", "dk", "vkSj", "ls", "dks", "gSA", "gSa", "Hkh", "fd"))
 MOST_OLD = 0.03
@@ -151,8 +156,12 @@ def are_words(letters):
 def is_hindi_sound(text):
     """Whether the words in Devanagari can be right, if there are any, and those in Latin letters aren't Hindi
     in an old font."""
-    words = len(HINDI.findall(text))
-    if words > 10 and len(WRONG.findall(text)) > MOST_WRONG * words:
+    text = EXCESS.sub("", text)
+    words = HINDI.findall(text)
+    if len(words) > 10 and len(WRONG.findall(text)) > MOST_WRONG * len(words):
+        return False
+    letters = "".join(words)
+    if len(letters) >= ENOUGH and any(letters.count(c) < RARE * len(letters) for c in COMMON):
         return False
     words = text.split()
     old = sum(word in OLD_WORDS for word in words)
@@ -262,8 +271,11 @@ def words_of(pdf, page, textpage, width, height):
         line += 1
         start = len(words)
 
-    for i, code in enumerate(codes):
-        c = character(code)
+    text = "".join(map(character, codes))
+    excess = {i for found in EXCESS.finditer(text) for i in range(*found.span())}
+    for i, c in enumerate(text):
+        if i in excess:
+            continue
         if c in "\r\n":
             if c == "\n":
                 end_line()
@@ -280,7 +292,7 @@ def words_of(pdf, page, textpage, width, height):
                     min(box[0], l.value), min(box[1], b.value),
                     max(box[2], r.value), max(box[3], t.value),
                 ]
-        if code == HYPHEN:
+        if codes[i] == HYPHEN:
             end_line()
     end_line()
     for _, own in itertools.groupby(words, key=lambda word: word[1]):

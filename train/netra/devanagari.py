@@ -45,6 +45,7 @@ _TYPED = {
     "ॄ": "ृ", "ॠ": "ऋ", "ऩ": "न", "ऱ": "र", "ऴ": "ळ", "\u200c": "", "\u200d": "", "\ufeff": "",
 }
 _TYPED_ANY = re.compile("|".join(sorted(_TYPED, key=len, reverse=True)))
+_TWICE = re.compile(f"([{SIGNS}{DOTS}{HALANT}])\\1+")  # some PDFs have the signs of a syllable twice
 _CONSONANT = f"[{FULL}]"
 SYLLABLE = re.compile(f"((?:{_CONSONANT}{HALANT})*)({_CONSONANT})(?!{HALANT})([{SIGNS}]*)([{DOTS}]*)")
 ENDS = re.compile(f"({_CONSONANT}){HALANT}")
@@ -58,7 +59,7 @@ def cleaned(text: str) -> str:
     before = None
     while before != text:
         before, text = text, _TYPED_ANY.sub(lambda m: _TYPED[m[0]], text)
-    return text
+    return _TWICE.sub(r"\1", text)
 
 
 _VISARGA = re.compile(r"(?<=[\u0900-\u097f]):(?=[\u0900-\u097f])|(?:(?<=[\u0900-\u097f]त)|(?<=अत)|(?<=पुन)|(?<=प्राय)|(?<=\bछ)):")
