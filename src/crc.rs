@@ -26,8 +26,14 @@ impl Crc {
     }
 
     pub fn of(&self, bytes: &[u8]) -> u32 {
+        self.of_more(0, bytes)
+    }
+
+    /// The checksum of what has the checksum `before`, with more bytes after it. That of nothing
+    /// is 0.
+    pub fn of_more(&self, before: u32, bytes: &[u8]) -> u32 {
         let t = &self.tables;
-        let mut crc = !0u32;
+        let mut crc = !before;
         let whole = bytes.len() / 8 * 8;
         let mut i = 0;
         while i < whole {
