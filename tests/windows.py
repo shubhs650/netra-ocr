@@ -53,13 +53,16 @@ def open_output(folder):
 
 
 def start_long(folder):
-    """A run that takes some seconds, when it is in the middle of its work."""
+    """A run that takes a minute, when it is in the middle of its work."""
     console = subprocess.CREATE_NEW_CONSOLE
-    command = [OCR, folder / "long.pdf", "--ocr-all", "--output", folder / "long.txt"]
+    command = [OCR, folder / "long.pdf", "--output", folder / "long.txt"]
+    command += ["--ocr-all", "--dpi", "600", "--cores", "1"]
     process = subprocess.Popen(command, stderr=subprocess.PIPE, creationflags=console)
     while not any(part.stat().st_size for part in folder.glob("long.txt.*.part")):
         assert process.poll() is None, process.stderr.read()
         time.sleep(0.01)
+    # ocr.exe, the engine, and the two Pythons of the command and of its page source.
+    assert len(programs()) == 4 and process.poll() is None, programs()
     return process
 
 
@@ -80,7 +83,6 @@ def ctrl_c(folder):
 
 def killed(folder):
     process = start_long(folder)
-    assert len(programs()) >= 4, programs()
     process.kill()
     process.wait()
     time.sleep(1)
@@ -92,7 +94,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder).resolve()
         (folder / "text.pdf").write_bytes(text_pdf(2))
-        (folder / "long.pdf").write_bytes(text_pdf(300))
+        (folder / "long.pdf").write_bytes(text_pdf(3000))
         for check in (long_paths, open_output, ctrl_c, killed):
             check(folder)
             print(f"{check.__name__.replace('_', ' ')}: as it should be")
