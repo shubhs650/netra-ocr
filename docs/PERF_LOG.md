@@ -1231,3 +1231,24 @@ what the readers see, where they take it for a part of a neighbour, or outside o
 | Torn pairs of 35,824 in reading order (`--split test --pages 12`) | 744 | 744 |
 
 A page takes the same time: 98 to 104 ms before and 99 to 101 ms now, for the plain build on one core.
+## 2026-12-25: single lines of names on English pages (machine A)
+
+On an English page, a line that looks like another language was read again by the readers of those, and
+their text was taken if they were surer. Mostly these are lines of names, but also formulas. On 264 of our
+English training PDFs, up to 12 pages of each, that is 1,156 lines. Compared with the PDFs' own text:
+
+| Which of these lines take the new text | Better | Worse | Wrong characters in the lines that differ |
+| --- | --- | --- | --- |
+| All, if the readers are surer | 35 | 39 | 628, then 647 |
+| Only lines with 70% letters, no raised or lowered digits | 19 | 17 | 376, then 374 |
+| **Only lines with 70% letters, if nothing but letters and spaces changes** | **14** | **10** | 225, then 221 |
+
+- **The other readers know more accents** (Nørgaard, Käpylä, Křenek, Karakuş), **but are worse at raised digits
+  and formulas.** In five of the ten worse lines, it's the PDF's own text that lacks an accent, as in
+  RUHR-UNIVERSITAT.
+- **Single lines do as well without the language model** of the other languages. So it is only loaded
+  for a page in one of them, or if a quarter of a page's lines are. Of 80 English PDFs, 4 load it now, and 56 did.
+- That brings the memory back to what v0.3 took. One worker, proved engine: 53.6 MB instead of 60.5 for the
+  paper of 33 pages, and 45.6 instead of 52.7 for the one of 15 pages.
+
+Pages that are in another language as a whole read as before.
