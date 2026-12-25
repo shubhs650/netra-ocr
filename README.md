@@ -9,7 +9,7 @@ Code and weights are Apache 2.0.
 | --- | ---: | ---: | ---: |
 | Pages a second on one core | 4.2 | 1.2 | 1.0 |
 | Pages a second on four cores | 14.3 | 4.2 | 3.4 |
-| Memory with one worker | 71 MB | 483 MB | 116 MB |
+| Memory with one worker | 74 MB | 483 MB | 116 MB |
 | Errors in modern print (OmniDocBench, edit distance) | 0.040 | 0.083 | 0.090 |
 | Errors in old print (BHL, wrong characters) | 3.5% | 5.7% | 6.4% |
 
