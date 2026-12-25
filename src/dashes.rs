@@ -7,7 +7,7 @@
 //! `train/netra/dashes.py` is the plain version.
 
 use crate::lines::Fit;
-use crate::tensor::Plane;
+use crate::tensor::Shades;
 
 /// Lengths are in heights of the line's box. A dash lies so close to the line's middle, up or down ...
 const MIDDLE: f64 = 0.18;
@@ -26,7 +26,7 @@ const SHORTEST: f64 = 0.15;
 const LONGEST: f64 = 0.9;
 
 /// Makes lines longer by the dashes beside them. `image` is the finder's, with the lines in its pixels.
-pub fn reach_dashes(lines: &mut [Fit], image: &Plane) {
+pub fn reach_dashes(lines: &mut [Fit], image: &Shades) {
     for line in lines {
         if let Some(start) = find_dash(line, image, -1) {
             stretch(line, start, line.x1);
@@ -53,7 +53,7 @@ enum Seen {
 }
 
 /// The far end of a dash that sticks out of the line's start (`way` is -1) or its end (1).
-fn find_dash(line: &Fit, image: &Plane, way: i64) -> Option<f64> {
+fn find_dash(line: &Fit, image: &Shades, way: i64) -> Option<f64> {
     let see = |x: i64| look(line, image, x);
     let edge = if way < 0 { line.x0.floor() as i64 } else { line.x1.ceil() as i64 - 1 };
     let mut x = edge;
@@ -82,7 +82,7 @@ fn find_dash(line: &Fit, image: &Plane, way: i64) -> Option<f64> {
 }
 
 /// What a column of the image shows at the height of the line.
-fn look(line: &Fit, image: &Plane, x: i64) -> Seen {
+fn look(line: &Fit, image: &Shades, x: i64) -> Seen {
     if x < 0 || x >= image.w as i64 {
         return Seen::Paper;
     }
@@ -90,7 +90,7 @@ fn look(line: &Fit, image: &Plane, x: i64) -> Seen {
     let row = |by: f64| ((y + by * line.height).floor().max(0.0) as usize).min(image.h);
     let darkest = |from: usize, to: usize| {
         let rows = from..to.min(image.h);
-        rows.map(|r| image.data[r * image.w + x as usize]).fold(0.0f32, f32::max)
+        rows.map(|r| image.at(r, x as usize)).fold(0.0f32, f32::max)
     };
     let (high, low) = (row(-MIDDLE), row(MIDDLE) + 1);
     if darkest(row(-AROUND), high).max(darkest(low, row(AROUND) + 1)) > PAPER {

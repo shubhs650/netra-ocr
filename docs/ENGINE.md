@@ -53,6 +53,8 @@ let scores = net.run(&image, &mut work)?;
   slot after its last reader. For a page, the strip order makes 8 rows of the first layer, then
   what each later layer can make of them, and so on down the page. A result then keeps only the
   rows that a later layer still needs, in a ring, so the data stays in the second-level cache.
+- `net.run_by_rows` passes the result on in parts, a few rows at a time, and never keeps all of it. The line
+  finder uses it. The image can be a `Plane` of `f32` or `Shades`, with one byte per pixel.
 - A global mean needs its whole input, so a model with one can't save much by strips.
 - `net.run` returns an `Err` for an image that doesn't fit the model. It doesn't panic.
 - Set `work.is_timed` to collect the time of each layer. `bench/network.rs` prints it, with joined

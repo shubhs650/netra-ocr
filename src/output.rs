@@ -41,6 +41,11 @@ impl DocumentFormat {
             _ => None,
         }
     }
+
+    /// The others have no place for the files.
+    fn has_pictures(self) -> bool {
+        matches!(self, DocumentFormat::Html | DocumentFormat::Word)
+    }
 }
 
 /// What a worker makes of a page. It gets its place in the output once all pages before are there.
@@ -70,6 +75,11 @@ impl Output {
         }
     }
 
+    /// Whether `page` needs the pages' images.
+    pub fn has_pictures(&self) -> bool {
+        matches!(self, Output::Document(format, _) if format.has_pictures())
+    }
+
     /// The page that is at place `turn` in the output. It fails if it can't be written. Pictures
     /// come from its image.
     pub fn page(&self, turn: usize, finished: &mut Finished, image: Option<&GreyPage>) -> Made {
@@ -85,8 +95,7 @@ impl Output {
                 let size = [page.width as f32 * points, page.height as f32 * points];
                 let page = page.bare();
                 let mut parts = structure.parts(page);
-                // The others have no place for the files.
-                if matches!(format, DocumentFormat::Html | DocumentFormat::Word) {
+                if format.has_pictures() {
                     add_pictures(page, &mut parts);
                 }
                 let blocks = blocks(finished.page, page, finished.dpi, &parts, image);

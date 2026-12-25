@@ -8,6 +8,7 @@
 
 use crate::cut::{Frame, Place};
 use crate::tensor::Tensor;
+use std::ops::Range;
 
 /// The finder's pixels for one cell of the core map.
 const CELL_W: f64 = 4.0;
@@ -115,13 +116,20 @@ impl Lines {
                 * size_of::<Region>()
     }
 
-    /// Finds the lines in the finder's three maps.
-    pub fn find(&mut self, maps: &Tensor) {
-        self.quantize(maps);
+    /// Makes room for new maps.
+    pub fn clear(&mut self) {
+        self.w = 0;
+        self.core.clear();
+        self.heights.clear();
+        self.found.clear();
+    }
+
+    /// Finds the lines in the finder's three maps, all of whose rows have been added.
+    pub fn find(&mut self) {
         self.runs.clear();
         self.waiting.clear();
         self.regions.clear();
-        for r in 0..2 * maps.h {
+        for r in 0..self.core.len() / self.w.max(1) {
             self.push_runs(r, 0, self.w, THRESHOLDS[0]);
         }
         self.link(0, 0);
@@ -162,11 +170,10 @@ impl Lines {
         self.straighten();
     }
 
-    fn quantize(&mut self, maps: &Tensor) {
+    /// Adds the next rows of the maps.
+    pub fn add(&mut self, maps: &Tensor, rows: Range<usize>) {
         self.w = maps.w;
-        self.core.clear();
-        self.heights.clear();
-        for y in 0..maps.h {
+        for y in rows {
             let run = maps.run(y, 0);
             for half in 0..2 {
                 for v in run {

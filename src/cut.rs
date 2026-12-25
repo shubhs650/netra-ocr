@@ -6,10 +6,10 @@
 
 use crate::clean::{Image, Ink, LEVELS, histogram};
 use crate::skew::Turn;
-use crate::tensor::Plane;
+use crate::tensor::{Plane, Shades, scale_values};
 use std::simd::cmp::{SimdOrd, SimdPartialEq, SimdPartialOrd};
 use std::simd::num::{SimdInt, SimdUint};
-use std::simd::{Select, f32x8, i32x8, i32x16, u8x8, u8x16, u16x8, u16x16, u32x8};
+use std::simd::{Select, i32x8, i32x16, u8x8, u8x16, u16x8, u16x16, u32x8};
 
 /// Rows of the reader's input.
 pub const LINE_HEIGHT: usize = 32;
@@ -144,7 +144,7 @@ impl Cutter {
         turns: usize,
         slope: f64,
         is_whole: bool,
-        out: &mut Plane,
+        out: &mut Shades,
     ) -> Frame {
         let (w, h) = (ink.levels[0].w as f64, ink.levels[0].h as f64);
         let length = (1.0 + slope * slope).sqrt();
@@ -169,6 +169,8 @@ impl Cutter {
             ux,
             uy,
         };
+        // The image is made in the memory of `out`, so that there is only one of this size.
+        std::mem::swap(&mut self.crop.data, &mut out.data);
         self.sample(ink, frame, out_h, out_w, None);
         let most = ink.contrast();
         let [x0, y0, x1, y1] = if is_whole {
@@ -176,11 +178,15 @@ impl Cutter {
         } else {
             inked_part(&self.crop, (most as usize * LEAST_INK).div_ceil(100) as u8)
         };
-        (out.h, out.w) = (y1 - y0, x1 - x0);
-        out.data.resize(out.h * out.w, 0.0);
-        for y in y0..y1 {
-            let to = &mut out.data[(y - y0) * out.w..(y - y0 + 1) * out.w];
-            scale_values(&self.crop.row(y)[x0..x1], 0, 0, most, to);
+        std::mem::swap(&mut self.crop.data, &mut out.data);
+        (out.h, out.w, out.most) = (y1 - y0, x1 - x0, most);
+        if out.w < out_w {
+            for y in 0..out.h {
+                let from = (y0 + y) * out_w + x0;
+                out.data.copy_within(from..from + out.w, y * out.w);
+            }
+        } else {
+            out.data.copy_within(y0 * out_w..y1 * out_w, 0);
         }
         if out.h == 0 {
             return frame;
@@ -595,19 +601,5 @@ pub fn widen(from: &Plane, out: &mut Plane) {
             }
         }
         to[w..].fill(0.0);
-    }
-}
-
-/// Puts `paper` at 0, and `span` above it at 1, after inverting the pixels if `flip` is 255.
-fn scale_values(from: &[u8], flip: u8, paper: u8, span: u8, out: &mut [f32]) {
-    let one = |v: u8| (v ^ flip).saturating_sub(paper).min(span) as f32 / span as f32;
-    let n = from.len() / 8 * 8;
-    for (v, o) in from[..n].chunks_exact(8).zip(out[..n].chunks_exact_mut(8)) {
-        let v = u8x8::from_slice(v) ^ u8x8::splat(flip);
-        let v = v.saturating_sub(u8x8::splat(paper)).simd_min(u8x8::splat(span));
-        (v.cast::<f32>() / f32x8::splat(span as f32)).copy_to_slice(o);
-    }
-    for (&v, o) in from[n..].iter().zip(&mut out[n..]) {
-        *o = one(v);
     }
 }

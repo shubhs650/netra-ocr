@@ -4,7 +4,7 @@
 //! strokes of each word are.
 
 use crate::ctc::Span;
-use crate::tensor::Plane;
+use crate::tensor::{Picture, Plane, Shades};
 
 /// A straight line that somebody drew, as between the rows of a table.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -49,8 +49,8 @@ struct Group {
 }
 
 /// Finds the ruled lines on an upright image of a page. Places are in its pixels.
-pub fn find_rules(plane: &Plane) -> Vec<Rule> {
-    let (h, w) = (plane.h, plane.w);
+pub fn find_rules(image: &Shades) -> Vec<Rule> {
+    let (h, w) = (image.h, image.w);
     if h <= 2 * BESIDE || w <= 2 * BESIDE {
         return Vec::new();
     }
@@ -59,9 +59,16 @@ pub fn find_rules(plane: &Plane) -> Vec<Rule> {
     let mut open: Vec<Run> = vec![Run { from: 0, to: 0, count: 0 }; w];
     let mut is_inked = vec![false; w];
     let mut runs: Vec<Run> = Vec::new();
+    // The last rows of the image, each in the place of the oldest.
+    const KEPT: usize = 2 * BESIDE + 1;
+    let mut rows: [Vec<f32>; KEPT] = std::array::from_fn(|_| vec![0.0; w]);
+    for y in 0..KEPT - 1 {
+        image.copy_row(y, &mut rows[y]);
+    }
     for y in BESIDE..h - BESIDE {
-        let row = plane.row(y);
-        let (above, below) = (plane.row(y - BESIDE), plane.row(y + BESIDE));
+        image.copy_row(y + BESIDE, &mut rows[(y + BESIDE) % KEPT]);
+        let row = &rows[y % KEPT];
+        let (above, below) = (&rows[(y - BESIDE) % KEPT], &rows[(y + BESIDE) % KEPT]);
         for (((is, &v), &a), &b) in is_inked.iter_mut().zip(row).zip(above).zip(below) {
             *is = (v >= LEAST_INK) & (v > CONTRAST * a) & (v > CONTRAST * b);
         }
@@ -178,14 +185,16 @@ pub struct Tiles {
 }
 
 impl Tiles {
-    pub fn new(plane: &Plane) -> Tiles {
-        let (across, down) = (plane.w.div_ceil(TILE), plane.h.div_ceil(TILE));
+    pub fn new(image: &Shades) -> Tiles {
+        let (across, down) = (image.w.div_ceil(TILE), image.h.div_ceil(TILE));
         let mut levels = Vec::with_capacity(across * down);
         let mut sums = vec![0.0f32; across];
+        let mut pixels = vec![0.0f32; image.w];
         for y in 0..down {
             sums.fill(0.0);
-            for row in y * TILE..((y + 1) * TILE).min(plane.h) {
-                for (sum, pixels) in sums.iter_mut().zip(plane.row(row).chunks(TILE)) {
+            for row in y * TILE..((y + 1) * TILE).min(image.h) {
+                image.copy_row(row, &mut pixels);
+                for (sum, pixels) in sums.iter_mut().zip(pixels.chunks(TILE)) {
                     *sum += pixels.iter().sum::<f32>();
                 }
             }

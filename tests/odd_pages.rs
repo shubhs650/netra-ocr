@@ -40,15 +40,19 @@ fn main() {
     let (mut given, mut placed) = (0, 0);
     for n in 0..PAGES {
         let page = made(n, &mut random);
-        let text = read_page(&models, &page, &mut work);
+        let text = read_page(&models, page.clone(), &mut work);
         check(&page, &text);
         // Every tenth page also with new memory, in which no earlier page left anything.
         if n % 10 == 0 {
-            assert!(read_page(&models, &page, &mut PageWork::new()) == text, "two runs differ");
+            let again = read_page(&models, page.clone(), &mut PageWork::new());
+            assert!(again == text, "two runs differ");
         }
         models.sees_look = n % 3 == 0;
         let known = known_words(&page, &mut random);
-        let with_known = place_words(&models, &page, &known, &mut work);
+        let mut back = GreyPage::default();
+        let with_known =
+            place_words(&models, page.clone(), &known, &mut work, &mut |page| back = page);
+        assert!(back.pixels == page.pixels, "the page doesn't come back");
         check(&page, &with_known);
         given += known.lines[0].words.len();
         placed += check_words(&page, &known, &with_known);
@@ -220,7 +224,7 @@ fn broken_pages(models: &Models, work: &mut PageWork) {
     for (width, height, stride) in sizes {
         let pixels = vec![200; 100];
         let page = GreyPage { width, height, stride, dpi: 200, pixels, ..GreyPage::default() };
-        assert!(read_page(models, &page, work).lines.is_empty(), "a broken page has text");
+        assert!(read_page(models, page, work).lines.is_empty(), "a broken page has text");
     }
     let (width, height) = (16_500, 40);
     let mut pixels = vec![230; width * height];
@@ -230,5 +234,5 @@ fn broken_pages(models: &Models, work: &mut PageWork) {
         }
     }
     let page = GreyPage { width, height, stride: width, dpi: 200, pixels, ..GreyPage::default() };
-    check(&page, &read_page(models, &page, work));
+    check(&page, &read_page(models, page.clone(), work));
 }

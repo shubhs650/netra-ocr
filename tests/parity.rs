@@ -5,8 +5,9 @@
 
 use netra::net::{Net, Order, Workspace};
 use netra::reference;
-use netra::tensor::Plane;
+use netra::tensor::{Plane, Tensor};
 use netra::weights::File;
+use std::ops::Range;
 
 /// The largest error allowed, as a share of the largest number in PyTorch's result.
 const LIMIT: f32 = 1e-4;
@@ -66,6 +67,18 @@ fn check(path: &str, work: &mut Workspace) -> Result<(f32, f32, u64), &'static s
         let again = net.run(&plane, work).map_err(|e| e.0)?.to_vec();
         if hash(&again) != hash(&fast) {
             return Err("two runs differ");
+        }
+        let mut parts = Vec::new();
+        let mut take = |image: &Tensor, rows: Range<usize>| {
+            for y in rows {
+                for x in 0..image.w {
+                    parts.extend((0..image.c).map(|c| image.get(y, x, c)));
+                }
+            }
+        };
+        net.run_by_rows(&plane, work, &mut take).map_err(|e| e.0)?;
+        if parts.len() != fast.len() || hash(&parts) != hash(&fast) {
+            return Err("a run in parts differs");
         }
     }
     let plain = reference::run(&file, &plane).map_err(|e| e.0)?;

@@ -15,7 +15,7 @@ use crate::conv::{Conv, Scales, Scratch};
 use crate::dwconv::Depthwise;
 use crate::shape::Window;
 use crate::stem::Stem;
-use crate::tensor::{Plane, Tensor, V, blocks, spread};
+use crate::tensor::{Picture, Tensor, V, blocks, spread};
 use crate::weights::{Error, File, Format, NONE, Node};
 use crate::{elementwise, resample};
 use std::ops::Range;
@@ -225,15 +225,15 @@ impl Net {
     }
 
     /// Runs the network. The result stays in the workspace until its next run.
-    pub fn run<'a>(&self, input: &Plane, work: &'a mut Workspace) -> Result<&'a Tensor, Error> {
-        check(input.data.len() == input.h * input.w, "net: the image has the wrong length")?;
-        self.shapes(input.h, input.w, &mut work.shapes)?;
-        if work.is_timed && work.nanos.len() != self.steps.len() {
-            work.nanos = vec![0; self.steps.len()];
-        }
+    pub fn run<'a>(
+        &self,
+        input: &dyn Picture,
+        work: &'a mut Workspace,
+    ) -> Result<&'a Tensor, Error> {
+        self.prepare(input, work)?;
         let last = self.steps.len() - 1;
-        if self.wants_strips(work) {
-            self.run_strips(input, work);
+        if self.wants_strips(true, work) {
+            self.run_strips(input, work, &mut |_, _| ());
             Ok(&work.images[last])
         } else {
             self.run_layers(input, work);
@@ -241,7 +241,37 @@ impl Net {
         }
     }
 
-    fn run_layers(&self, input: &Plane, work: &mut Workspace) {
+    /// Runs the network and hands its result to `take`, a few rows after the other. That takes less
+    /// memory than the whole of it.
+    pub fn run_by_rows(
+        &self,
+        input: &dyn Picture,
+        work: &mut Workspace,
+        take: &mut dyn FnMut(&Tensor, Range<usize>),
+    ) -> Result<(), Error> {
+        self.prepare(input, work)?;
+        if self.wants_strips(false, work) {
+            self.run_strips(input, work, take);
+        } else {
+            self.run_layers(input, work);
+            let image = &work.images[self.steps[self.steps.len() - 1].slot];
+            take(image, 0..image.h);
+        }
+        Ok(())
+    }
+
+    fn prepare(&self, input: &dyn Picture, work: &mut Workspace) -> Result<(), Error> {
+        let Some((h, w)) = input.size() else {
+            return Err(Error("net: the image has the wrong length"));
+        };
+        self.shapes(h, w, &mut work.shapes)?;
+        if work.is_timed && work.nanos.len() != self.steps.len() {
+            work.nanos = vec![0; self.steps.len()];
+        }
+        Ok(())
+    }
+
+    fn run_layers(&self, input: &dyn Picture, work: &mut Workspace) {
         if work.images.len() < self.slots {
             work.images.resize_with(self.slots, Tensor::default);
         }
@@ -252,7 +282,12 @@ impl Net {
         }
     }
 
-    fn run_strips(&self, input: &Plane, work: &mut Workspace) {
+    fn run_strips(
+        &self,
+        input: &dyn Picture,
+        work: &mut Workspace,
+        take: &mut dyn FnMut(&Tensor, Range<usize>),
+    ) {
         let count = self.steps.len();
         if work.images.len() < count {
             work.images.resize_with(count, Tensor::default);
@@ -267,7 +302,10 @@ impl Net {
                 let rows = work.done[i]..self.reach(i, &work.shapes, &work.done);
                 if !rows.is_empty() {
                     work.done[i] = rows.end;
-                    self.make(i, rows, input, work, |i| i);
+                    self.make(i, rows.clone(), input, work, |i| i);
+                    if i + 1 == count {
+                        take(&work.images[i], rows);
+                    }
                 }
             }
         }
@@ -278,7 +316,7 @@ impl Net {
         &self,
         i: usize,
         rows: Range<usize>,
-        input: &Plane,
+        input: &dyn Picture,
         work: &mut Workspace,
         place: impl Fn(usize) -> usize,
     ) {
@@ -319,8 +357,8 @@ impl Net {
     }
 
     /// Goes through the strips without computing anything, to find how many rows of each result
-    /// have to be kept.
-    fn plan_strips(&self, work: &mut Workspace) {
+    /// have to be kept. The network's own result may have to be there as a whole.
+    fn plan_strips(&self, is_whole: bool, work: &mut Workspace) {
         let count = self.steps.len();
         let (shapes, done, kept) = (&work.shapes, &mut work.done, &mut work.kept);
         done.clear();
@@ -329,9 +367,14 @@ impl Net {
         kept.resize(count, 1);
         while done[count - 1] < shapes[count].0 {
             for i in 0..count {
+                let before = done[i];
                 done[i] = self.reach(i, shapes, done);
-                // The network's result is kept whole.
-                let mut oldest = if i + 1 == count { 0 } else { done[i] };
+                let mut oldest = match i + 1 == count {
+                    false => done[i],
+                    true if is_whole => 0,
+                    // Only the new rows, for whoever takes them.
+                    true => before,
+                };
                 for &reader in &self.steps[i].readers {
                     if done[reader] < shapes[reader + 1].0 {
                         let reads = self.steps[reader].reads(i + 1, done[reader], shapes[i + 1].0);
@@ -343,7 +386,7 @@ impl Net {
         }
     }
 
-    fn wants_strips(&self, work: &mut Workspace) -> bool {
+    fn wants_strips(&self, is_whole: bool, work: &mut Workspace) -> bool {
         if work.order == Order::Layers {
             return false;
         }
@@ -357,11 +400,11 @@ impl Net {
             if whole < SMALL {
                 return false;
             }
-            self.plan_strips(work);
+            self.plan_strips(is_whole, work);
             let sizes = work.kept.iter().enumerate().map(|(i, &h)| self.bytes(i, h, &work.shapes));
             return 2 * sizes.sum::<usize>() < whole;
         }
-        self.plan_strips(work);
+        self.plan_strips(is_whole, work);
         true
     }
 

@@ -174,9 +174,10 @@ impl Reader for Hasher {
 
     fn read(
         &self,
-        page: &GreyPage,
+        page: GreyPage,
         memory: &mut usize,
         call: &impl Fn(&Arc<Rows>),
+        give_back: &mut dyn FnMut(GreyPage),
     ) -> Result<PageText, String> {
         *memory += 1;
         let colors = |y: usize| if y == 0 { &page.colors[..] } else { &[] };
@@ -220,16 +221,18 @@ impl Reader for Hasher {
                 ..Line::default()
             });
         }
+        give_back(page);
         Ok(text)
     }
 
     fn place(
         &self,
-        page: &GreyPage,
+        page: GreyPage,
         mut words: PageText,
         memory: &mut usize,
+        give_back: &mut dyn FnMut(GreyPage),
     ) -> Result<PageText, String> {
-        let hashed = self.read(page, memory, &|_| ())?;
+        let hashed = self.read(page, memory, &|_| (), give_back)?;
         words.lines.extend(hashed.lines);
         Ok(words)
     }

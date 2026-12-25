@@ -30,7 +30,7 @@ fn bench(folder: &str, image: &str, dpi: usize, runs: usize) -> Result<(), &'sta
     let models = Models::load(folder).map_err(|e| e.0)?;
     let page = read_pgm(image, dpi)?;
     let mut work = PageWork::new();
-    let text = read_page(&models, &page, &mut work);
+    let text = read_page(&models, page.clone(), &mut work);
     if runs == 0 {
         for line in &text.lines {
             println!("{}\t{:.3}\t{:?}\t{}", line.block, line.confidence, line.bounds, line.text);
@@ -42,8 +42,9 @@ fn bench(folder: &str, image: &str, dpi: usize, runs: usize) -> Result<(), &'sta
     let mut whole = f64::INFINITY;
     for _ in 0..runs {
         work.nanos = [0; STAGES.len()];
+        let copy = page.clone();
         let start = Instant::now();
-        let again = read_page(&models, &page, &mut work);
+        let again = read_page(&models, copy, &mut work);
         whole = whole.min(start.elapsed().as_secs_f64());
         if again != text {
             return Err("FAILED: two runs differ");
