@@ -212,6 +212,18 @@ def small_weights_long_windows(g):
     g.conv(x, 33)
 
 
+@case(7, 21)
+def mean_across(g):
+    x = features(g, 20)
+    g.add(x, g.mean_across(x), act="relu")
+
+
+@case(23, 9)
+def mean_down(g):
+    x = features(g, 20)
+    g.add(x, g.mean_down(x), act="relu")
+
+
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)

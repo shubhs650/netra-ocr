@@ -71,6 +71,14 @@ class Graph:
     def global_mean(self, x, act="none"):
         return self._push(Node("global_mean", x, self.channels[x], act))
 
+    def mean_across(self, x, act="none"):
+        """Each pixel gets the mean of its row."""
+        return self._push(Node("mean_across", x, self.channels[x], act))
+
+    def mean_down(self, x, act="none"):
+        """Each pixel gets the mean of its column."""
+        return self._push(Node("mean_down", x, self.channels[x], act))
+
 
 ACTIVATIONS = {
     "none": lambda x: x,
@@ -151,6 +159,10 @@ class Net(nn.Module):
                 x = F.max_pool2d(x, node.kernel, node.stride)
             elif node.op == "global_mean":
                 x = x.mean((2, 3), keepdim=True)
+            elif node.op == "mean_across":
+                x = x.mean(3, keepdim=True).expand_as(x)
+            elif node.op == "mean_down":
+                x = x.mean(2, keepdim=True).expand_as(x)
             else:
                 raise ValueError(node.op)
             values[i + 1] = ACTIVATIONS[node.act](x)

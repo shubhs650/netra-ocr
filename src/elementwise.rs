@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Layers that join two images, and the mean over a whole image.
+//! Layers that join two images, and means over a whole image, its rows or its columns.
 
 use crate::act::Act;
 use crate::tensor::{LANES, Tensor, V, zero};
@@ -83,5 +83,46 @@ pub fn global_mean(a: &Tensor, act: Act, out: &mut Tensor) {
             total += sum;
         }
         out.run_mut(0, block)[0] = act.apply(total * scale);
+    }
+}
+
+/// Each pixel gets the mean of its row.
+pub fn mean_across(a: &Tensor, act: Act, rows: Range<usize>, out: &mut Tensor) {
+    let scale = V::splat(1.0 / a.w as f32);
+    for y in rows {
+        for block in 0..a.nb {
+            let mut sum = zero();
+            for &v in a.run(y, block) {
+                sum += v;
+            }
+            out.run_mut(y, block).fill(act.apply(sum * scale));
+        }
+    }
+}
+
+/// Each pixel gets the mean of its column. The sums stand in the first of the rows that are made, and
+/// all rows are the same, so it doesn't matter how many are made at once.
+pub fn mean_down(a: &Tensor, act: Act, rows: Range<usize>, out: &mut Tensor) {
+    let scale = V::splat(1.0 / a.h as f32);
+    for y in rows.clone() {
+        for block in 0..a.nb {
+            if y > rows.start {
+                for x in 0..a.w {
+                    let v = out.run(rows.start, block)[x];
+                    out.run_mut(y, block)[x] = v;
+                }
+                continue;
+            }
+            let to = out.run_mut(y, block);
+            to.fill(zero());
+            for from in 0..a.h {
+                for (sum, &v) in to.iter_mut().zip(a.run(from, block)) {
+                    *sum += v;
+                }
+            }
+            for sum in to.iter_mut() {
+                *sum = act.apply(*sum * scale);
+            }
+        }
     }
 }

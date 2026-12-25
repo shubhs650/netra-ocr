@@ -167,6 +167,22 @@ fn apply(file: &File, node: &Node, values: &[Image]) -> Result<Image, Error> {
             }
             out
         }
+        op::MEAN_ACROSS | op::MEAN_DOWN => {
+            let is_across = node.op == op::MEAN_ACROSS;
+            let count = if is_across { a.w } else { a.h };
+            let mut out = Image::new(a.h, a.w, cout);
+            for y in 0..a.h {
+                for x in 0..a.w {
+                    for c in 0..cout {
+                        let sum: f64 = (0..count)
+                            .map(|i| if is_across { a.at(y, i, c) } else { a.at(i, x, c) } as f64)
+                            .sum();
+                        out.set(y, x, c, (sum / count as f64) as f32);
+                    }
+                }
+            }
+            out
+        }
         _ => return Err(Error("net: unknown layer")),
     };
     let mut out = out;
