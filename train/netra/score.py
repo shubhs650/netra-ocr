@@ -7,11 +7,11 @@ import numpy as np
 from .charset import CHARSET, plain, short_leaders
 
 
-def best_path(scores: np.ndarray) -> str:
+def best_path(scores: np.ndarray, charset: str = CHARSET) -> str:
     """The text for one line's scores, [columns, classes]."""
     best = scores.argmax(1)
     keep = (best != 0) & (best != np.concatenate([[0], best[:-1]]))
-    return "".join(CHARSET[i - 1] for i in best[keep]).strip()
+    return "".join(charset[i - 1] for i in best[keep]).strip()
 
 
 @numba.njit(cache=True)

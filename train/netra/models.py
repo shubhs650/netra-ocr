@@ -38,7 +38,7 @@ def finder(outputs: int = 3) -> Graph:
     return g
 
 
-def reader(classes: int, width: int = 256, depth: int = 5) -> Graph:
+def reader(classes: int, width: int = 256, depth: int = 5, steps: int = 1) -> Graph:
     """Reads a line of 32 px and gives a column of scores for every 4 px."""
     g = Graph()
     x = g.conv(0, 24, 3, stride=2, act="relu")
@@ -50,14 +50,14 @@ def reader(classes: int, width: int = 256, depth: int = 5) -> Graph:
         x = residual(g, x, (1, 7))
     x = g.add(g.upsample(g.conv(x, 128), (1, 2)), skip, act="relu")
     x = residual(g, x, (1, 5))
-    g.conv(x, classes)
+    g.conv(x, steps * classes)
     return g
 
 
 
-def tall_reader(classes: int, width: int = 256, kernels=(7, 11, 15, 11)) -> Graph:
+def tall_reader(classes: int, width: int = 256, kernels=(7, 11, 15, 11), steps: int = 1) -> Graph:
     """As many multiply-adds as `reader`, but with more of them while the line still has height,
-    and with a longer reach along the line."""
+    and with a longer reach along the line. It can give several columns of scores for every 4 px."""
     g = Graph()
     x = g.conv(0, 24, 3, stride=2, act="relu")
     x = residual(g, separable(g, x, 48, 3, stride=2), 3)
@@ -68,11 +68,11 @@ def tall_reader(classes: int, width: int = 256, kernels=(7, 11, 15, 11)) -> Grap
         x = residual(g, x, (1, k))
     x = g.add(g.upsample(g.conv(x, 128), (1, 2)), skip, act="relu")
     x = residual(g, x, (1, 5))
-    g.conv(x, classes)
+    g.conv(x, steps * classes)
     return g
 
 
-def large_reader(classes: int, width: int = 256, kernels=(7, 11, 15, 11)) -> Graph:
+def large_reader(classes: int, width: int = 256, kernels=(7, 11, 15, 11), steps: int = 1) -> Graph:
     """The tall reader with about twice the multiply-adds. Most of what it adds is where the line
     still has height."""
     g = Graph()
@@ -89,7 +89,7 @@ def large_reader(classes: int, width: int = 256, kernels=(7, 11, 15, 11)) -> Gra
         x = residual(g, x, (1, k))
     x = g.add(g.upsample(g.conv(x, 160), (1, 2)), skip, act="relu")
     x = residual(g, x, (1, 5))
-    g.conv(x, classes)
+    g.conv(x, steps * classes)
     return g
 
 

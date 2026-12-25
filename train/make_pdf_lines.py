@@ -17,6 +17,11 @@ altogether are left out.
 makes DATA/lines/latin-pdf from the documents of fetch_languages.py, for the reader of all languages. The
 reader that checks them may not know their accents, so those don't count. But some old fonts say that a
 "ő" is an "õ", so lines with letters that the document's language doesn't have are left out.
+
+    python train/make_pdf_lines.py --hindi [--reader RUN/reader.ntr]
+
+makes DATA/lines/hindi-pdf from the documents of fetch_hindi.py. As long as there is no reader of Hindi to
+check their lines, only the words can tell which ones are right.
 """
 
 import argparse
@@ -32,6 +37,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+from fetch_hindi import LIST as HINDI_LIST  # noqa: E402
 from fetch_languages import LIST as LANGUAGE_LIST  # noqa: E402
 from fetch_pdfs import LIST, PDFS  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
@@ -68,7 +74,7 @@ def foreign_letters(text: str, language: str) -> int:
 def cut(maker, page, line, level):
     """The line as uint8 (255 is ink), after `level` of damage, or `None` if it can't be read."""
     from netra.damage import damage
-    from netra.render import UNREADABLE, fewest_columns, likeness
+    from netra.render import UNREADABLE, likeness
 
     x0, x1, top, bottom = line.box
     high = bottom - top
@@ -83,9 +89,20 @@ def cut(maker, page, line, level):
         if likeness(ink, grey, box) < UNREADABLE:
             return None
     crop = maker.crop(grey, box, 1.0 if level >= 0 else 0.0, line.text)
-    if not fewest_columns(line.text) <= crop.shape[1] // 4 <= 512:
+    if not maker.fits(line.text, crop.shape[1]) or crop.shape[1] > 2048:
         return None
     return np.round(crop * 255).astype(np.uint8)
+
+
+def read_line(net, crop, is_hindi: bool) -> str:
+    from netra import devanagari
+    from netra.pipeline import run
+    from netra.score import best_path
+
+    scores = run(net, crop.astype(np.float32) / 255)[:, 0].T
+    if not is_hindi:
+        return best_path(scores)
+    return devanagari.spelled(best_path(scores.reshape(-1, len(devanagari.CHARSET) + 1), devanagari.CHARSET))
 
 
 def document(job):
@@ -94,18 +111,21 @@ def document(job):
     import pypdfium2
     import torch
 
-    from netra.pipeline import load, run
+    from netra.pipeline import load
     from netra.pdftext import Page
+    from netra.hindipdf import HindiPage, is_sound, old_fonts, text_of
+    from netra.hinditext import HindiLines
     from netra.render import LineMaker
-    from netra.score import best_path, distance
+    from netra.score import distance
 
     name, reader, seed, clean, is_short, language = job
     if not _state:
         cv2.setNumThreads(1)
         torch.set_num_threads(1)
-        _state.update(maker=LineMaker("train", 0), net=load(reader)[0])
+        _state.update(maker=(HindiLines if language == "hi" else LineMaker)("train", 0), net=reader and load(reader)[0])
     maker, net = _state["maker"], _state["net"]
-    maker.rise = RISE if language else 0.0
+    is_hindi = language == "hi"
+    maker.rise = RISE if language and not is_hindi else 0.0
     rng = maker.rng
     rng.seed(f"{name} {seed}")
     path = PDFS / f"{name}.pdf"
@@ -117,12 +137,17 @@ def document(job):
     found = []
     # The first page has the title and the authors, so it always counts.
     numbers = [0, *rng.sample(range(1, count), min(count - 1, MOST_PAGES - 1))]
+    if is_hindi:
+        letters = [a for number in numbers for a in Page(doc, number, 10).letters()]
+        old = old_fonts(letters)
+        if not is_sound(text_of(letters, old)):
+            return name, [], "its fonts have wrong characters"
     for number in numbers:
         if len(found) >= MOST_READ:
             break
         dpi = 200 if rng.random() < 0.5 else rng.uniform(130, 300)
         try:
-            page = Page(doc, number, dpi)
+            page = HindiPage(doc, number, dpi, old) if is_hindi else Page(doc, number, dpi)
             if page.page.get_rotation() or max(page.grey.shape) > 6000:
                 continue
             lines = [line for line in page.lines(CHARSET if language else ENGLISH) if line.size * 200 / dpi > 12 and line.size > 11]
@@ -143,8 +168,8 @@ def document(job):
                 continue
             if crop is None or crop.max() < 100:
                 continue
-            read = best_path(run(net, crop.astype(np.float32) / 255)[:, 0].T)
-            wrong = distance(folded(read), folded(line.text)) if language else distance(plain(read), plain(line.text))
+            read = read_line(net, crop, is_hindi) if net else line.text
+            wrong = distance(folded(read), folded(line.text)) if language and not is_hindi else distance(plain(read), plain(line.text))
             found.append((page, line, read, wrong))
     letters, errors = defaultdict(int), defaultdict(int)
     for _, line, _, wrong in found:
@@ -153,7 +178,7 @@ def document(job):
     # A font with few letters is often one of signs, which its PDF calls letters.
     bad = {f for f in letters if errors[f] > (5 if letters[f] > 40 else 0) and errors[f] > MOST_WRONG_FONT * letters[f]}
     good = [f for f in found if f[1].font not in bad and f[3] <= max(1, MOST_WRONG * len(f[1].text))]
-    if language:
+    if language and not is_hindi:
         foreign = sum(foreign_letters(f[1].text, language) > 0 for f in good)
         if foreign > max(3, MOST_FOREIGN * sum(len(f[1].text) for f in good)):
             return name, [], f"{foreign} lines with letters of other languages"
@@ -180,7 +205,7 @@ def document(job):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--reader", default="models/reader.ntr")
+    p.add_argument("--reader")
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--split", default="train")
     p.add_argument("--source", help="only documents from there, such as zenodo")
@@ -190,18 +215,20 @@ def main():
     p.add_argument("--short", action="store_true", help="only lines of a few characters")
     p.add_argument("--documents", type=int, default=None)
     p.add_argument("--languages", nargs="*", help="documents in these languages, or in all")
+    p.add_argument("--hindi", action="store_true", help="documents in Hindi")
     p.add_argument("--show", action="store_true", help="print the lines that read differently")
     a = p.parse_args()
-    kind = "pdf" if a.languages is None else "latin-pdf"
+    kind = "hindi-pdf" if a.hindi else "pdf" if a.languages is None else "latin-pdf"
+    reader = a.reader or (None if a.hindi else "models/reader.ntr")
     out = DATA / "lines" / (a.name or kind + "-short" * a.short + {"train": "", "test": "-test"}[a.split])
     out.mkdir(parents=True, exist_ok=True)
-    with open(LIST if a.languages is None else LANGUAGE_LIST) as f:
+    with open(HINDI_LIST if a.hindi else LIST if a.languages is None else LANGUAGE_LIST) as f:
         rows = [r for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split and a.source in (None, r["source"])]
     languages = {r["name"]: r.get("language") for r in rows if not a.languages or r["language"] in a.languages}
     names = [n for n in languages if (PDFS / f"{n}.pdf").exists()]
     rng = random.Random(a.round)
     rng.shuffle(names)
-    jobs = [(n, a.reader, a.round, a.clean, a.short, languages[n]) for n in names[: a.documents]]
+    jobs = [(n, reader, a.round, a.clean, a.short, languages[n]) for n in names[: a.documents]]
     start, waiting, shard, total = time.time(), [], 0, 0
 
     def flush(count):

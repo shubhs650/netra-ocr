@@ -3,6 +3,7 @@
 
     python train/fetch_fonts.py            the fonts that train/data_sources/fonts.tsv lists
     python train/fetch_fonts.py --update   makes that list again from Google Fonts and CTAN
+    python train/fetch_fonts.py --hindi    the same with fonts_hindi.tsv, for Devanagari
 
 Each font's own licence text decides whether it is used. Nothing here goes into the engine or
 into the repository: only the list does, with the source, the licence and a checksum of each file.
@@ -25,9 +26,11 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
 
 sys.path.insert(0, str(Path(__file__).parent))
+from netra.devanagari import CONSONANTS, DOTS, OTHERS, SIGNS, VOWELS  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
 
 LIST = SOURCES / "fonts.tsv"
+HINDI = SOURCES / "fonts_hindi.tsv"
 FONTS = DATA / "fonts"
 COLUMNS = ["file", "family", "category", "split", "licence", "sha256", "url"]
 
@@ -109,9 +112,25 @@ def has_lowercase(font: TTFont) -> bool:
     )
 
 
-def google_candidates():
+def google_families() -> list[dict]:
     raw = get("https://fonts.google.com/metadata/fonts").decode().lstrip(")]}'\n")
-    families = json.loads(raw)["familyMetadataList"]
+    return json.loads(raw)["familyMetadataList"]
+
+
+def hindi_candidates():
+    """All fonts with Devanagari, also those that look written or drawn, since there are few."""
+    for f in google_families():
+        if "devanagari" in f["subsets"] and f["isOpenSource"]:
+            yield f["family"], f["category"], [s for s in f["fonts"] if s.rstrip("i") in ("300", "400", "500", "600", "700", "800")]
+
+
+def has_devanagari(font: TTFont) -> bool:
+    cmap = font.getBestCmap()
+    return "GSUB" in font and all(ord(c) in cmap for c in CONSONANTS + VOWELS + SIGNS + DOTS + OTHERS if c not in "ऍऽॐ॥॰ळॅॉऑ₹")
+
+
+def google_candidates():
+    families = google_families()
     families.sort(key=lambda f: f["popularity"])
     display = 0
     for f in families:
@@ -145,18 +164,19 @@ def google_urls(family, styles):
     return [(w + ("i" if s == "italic" else ""), u) for s, w, u in found]
 
 
-def check(data: bytes):
+def check(data: bytes, is_right=has_lowercase):
     font = TTFont(io.BytesIO(data), lazy=True)
     licence = licence_of(font)
     if licence is None:
         return None, "unclear licence"
-    if not has_lowercase(font):
-        return None, "no plain small letters"
+    if not is_right(font):
+        return None, "no plain small letters" if is_right is has_lowercase else "no whole Devanagari"
     return licence, ""
 
 
-def update():
+def update(path: Path):
     rows, dropped = [], []
+    is_hindi = path == HINDI
 
     def one(family, category, style, url):
         data = get(url)
@@ -165,7 +185,7 @@ def update():
 
     def add(name, family, category, url, data):
         try:
-            licence, why = check(data)
+            licence, why = check(data, has_devanagari if is_hindi else has_lowercase)
         except Exception as e:
             licence, why = None, f"damaged: {e}"
         if licence is None:
@@ -177,25 +197,25 @@ def update():
 
     with ThreadPoolExecutor(12) as pool:
         lists = pool.map(lambda c: [(c[0], c[1], s, u) for s, u in google_urls(c[0], c[2])],
-                         list(google_candidates()))
+                         list(hindi_candidates() if is_hindi else google_candidates()))
         jobs = [pool.submit(one, *x) for found in lists for x in found]
         for job in jobs:
             job.result()
-    for url, (family, pattern) in CTAN.items():
+    for url, (family, pattern) in ({} if is_hindi else CTAN).items():
         archive = zipfile.ZipFile(io.BytesIO(get(url)))
         for member in archive.namelist():
             if re.fullmatch(pattern, member):
                 name = Path(member).name
                 add(name, family, "Serif", f"{url}#{member}", archive.read(member))
     rows.sort()
-    LIST.write_text("\n".join("\t".join(r) for r in [COLUMNS, *rows]) + "\n")
+    path.write_text("\n".join("\t".join(r) for r in [COLUMNS, *rows]) + "\n")
     print(f"{len(rows)} fonts of {len({r[1] for r in rows})} families; dropped {len(dropped)}")
     for name, why in sorted(dropped):
         print("  dropped", name, why)
 
 
-def fetch():
-    rows = [line.split("\t") for line in LIST.read_text().splitlines()[1:]]
+def fetch(path: Path):
+    rows = [line.split("\t") for line in path.read_text().splitlines()[1:]]
 
     def good(row):
         path = FONTS / row[0]
@@ -230,5 +250,7 @@ def fetch():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--update", action="store_true")
+    parser.add_argument("--hindi", action="store_true")
     FONTS.mkdir(parents=True, exist_ok=True)
-    update() if parser.parse_args().update else fetch()
+    a = parser.parse_args()
+    (update if a.update else fetch)(HINDI if a.hindi else LIST)
