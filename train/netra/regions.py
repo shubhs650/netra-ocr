@@ -76,3 +76,127 @@ def page_input(page: Page, turns: int = 0, slope: float = 0.0) -> tuple[np.ndarr
 def padded(image: np.ndarray) -> np.ndarray:
     h, w = image.shape
     return np.pad(image, ((0, -h % MULTIPLE), (0, -w % MULTIPLE)))
+
+
+# What the network should give for a page, and what the engine does with it. src/regions.rs has the same steps.
+
+CELL = 8  # pixels of the image for one cell of the maps
+NOTHING, DOUBTFUL = -1, -2  # kinds of a cell
+
+
+def targets(boxes: np.ndarray, kinds: np.ndarray, h: int, w: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """For an image of h x w pixels: the kind of each cell's region as int8, that region's box in pixels as [4, ..],
+    a weight, and the formulas inside lines as uint8 [2, ..]. Where regions lie on each other, the smallest counts."""
+    rows, columns = h // CELL, w // CELL
+    kind, box = np.full((rows, columns), NOTHING, np.int8), np.zeros((4, rows, columns), np.float32)
+    weight, inline = np.full((rows, columns), 0.5, np.float32), np.zeros((2, rows, columns), np.uint8)
+
+    def cells(low, high, count, step):
+        """The cells whose middles lie between the two, but one at least."""
+        a, b = math.ceil(low / step - 0.5), math.ceil(high / step - 0.5)
+        if a >= b:
+            a = math.floor((low + high) / 2 / step)
+            b = a + 1
+        return max(a, 0), min(b, count)
+
+    area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
+    for i in np.argsort(-area, kind="stable"):
+        x0, y0, x1, y1 = boxes[i]
+        a, b = cells(y0, y1, rows, CELL)
+        if kinds[i] == INLINE:
+            c, d = cells(x0, x1, 2 * columns, CELL / 2)
+            for half in range(c, d):
+                inline[half % 2, a:b, half // 2] = 1
+            continue
+        c, d = cells(x0, x1, columns, CELL)
+        if a >= b or c >= d:
+            continue
+        kind[a:b, c:d] = kinds[i] if kinds[i] != UNSURE else DOUBTFUL
+        box[:, a:b, c:d] = boxes[i][:, None, None]
+        # Else a table with thousands of cells would count for more than all headings.
+        weight[a:b, c:d] = min(max(math.sqrt(64 / ((b - a) * (d - c))), 0.25), 4.0)
+    return kind, box, weight, inline
+
+
+def overlap(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The area that each of the boxes a [n, 4] shares with each of b [m, 4], as a part of both together."""
+    low, high = np.maximum(a[:, None, :2], b[None, :, :2]), np.minimum(a[:, None, 2:], b[None, :, 2:])
+    shared = np.clip(high - low, 0, None).prod(2)
+    size = lambda x: (x[:, 2] - x[:, 0]) * (x[:, 3] - x[:, 1])
+    return shared / np.maximum(size(a)[:, None] + size(b)[None] - shared, 1e-6)
+
+
+SAME = 0.6  # boxes that overlap by this much are of one region
+MOST_REGIONS = 300  # of one kind on a page
+
+
+def sigmoid(x):
+    return 1 / (1 + np.exp(-x))
+
+
+def cell_boxes(maps: np.ndarray) -> np.ndarray:
+    """The box [h, w, 4] that each cell gives. The network's four numbers are the roots of the distances in cells."""
+    _, h, w = maps.shape
+    y, x = np.mgrid[:h, :w].astype(np.float32) + 0.5
+    left, top, right, bottom = maps[INLINE : INLINE + 4] ** 2
+    return np.stack([x - left, y - top, x + right, y + bottom], 2) * CELL
+
+
+def detect(maps: np.ndarray, least: float = 0.05) -> list[tuple[int, float, np.ndarray]]:
+    """The regions as (kind, score, box), the surest ones first. Each cell votes for a box with its score."""
+    boxes = cell_boxes(maps).reshape(-1, 4)
+    scores = sigmoid(maps[:INLINE]) * np.sqrt(sigmoid(maps[INLINE + 4]))
+    out = []
+    for kind, score in enumerate(scores.reshape(INLINE, -1)):
+        found = np.flatnonzero(score >= least)
+        found = found[np.argsort(-score[found], kind="stable")]
+        for _ in range(MOST_REGIONS):
+            if not found.size:
+                break
+            same = overlap(boxes[found[:1]], boxes[found])[0] >= SAME
+            same[0] = True
+            some = found[same]
+            votes = score[some, None] ** 2
+            out.append((kind, float(score[found[0]]), (boxes[some] * votes).sum(0) / votes.sum()))
+            found = found[~same]
+    return sorted(out, key=lambda one: -one[1])
+
+
+def average_precision(pages: list[tuple[list, np.ndarray, np.ndarray]]) -> dict[str, float]:
+    """The measure of COCO and DocLayNet for (result of `detect`, true boxes, true kinds) of each page: for each kind the
+    mean over ten overlaps from 0.5 to 0.95, in percent."""
+    levels, result = np.arange(0.5, 0.96, 0.05), {}
+    for kind in range(INLINE):
+        count, scores, hits = 0, [], []
+        for found, boxes, kinds in pages:
+            true = boxes[kinds == kind]
+            count += len(true)
+            mine = [(score, box) for k, score, box in found if k == kind][:100]
+            if not mine:
+                continue
+            shared = overlap(np.array([box for _, box in mine]), true) if len(true) else np.zeros((len(mine), 0))
+            hit = np.zeros((len(mine), len(levels)), bool)
+            for j, level in enumerate(levels):
+                free = np.ones(len(true), bool)
+                for i in range(len(mine)):
+                    if free.any():
+                        best = int(np.argmax(np.where(free, shared[i], -1)))
+                        if shared[i, best] >= level:
+                            hit[i, j], free[best] = True, False
+            scores += [score for score, _ in mine]
+            hits.append(hit)
+        if count == 0:
+            continue
+        if not hits:
+            result[KINDS[kind]] = 0.0
+            continue
+        hits = np.concatenate(hits)[np.argsort(-np.array(scores), kind="stable")]
+        right = hits.cumsum(0)
+        precision = right / np.arange(1, len(hits) + 1)[:, None]
+        precision = np.maximum.accumulate(precision[::-1])[::-1]
+        recall, total = right / count, 0.0
+        for j in range(len(levels)):
+            at = np.searchsorted(recall[:, j], np.linspace(0, 1, 101), side="left")
+            total += np.where(at < len(hits), precision[np.minimum(at, len(hits) - 1), j], 0).mean()
+        result[KINDS[kind]] = 100 * total / len(levels)
+    return result

@@ -4,6 +4,7 @@
     python train/make_layout_pages.py fetch                      8 GB, and goes on after a stop
     python train/make_layout_pages.py make --split train --workers 16
     python train/make_layout_pages.py make --split val --workers 16 --clean
+    python train/make_layout_pages.py texts | python benchmark/overlap.py --documents train/data_sources/excluded_doclaynet.tsv
 
 The result is DATA/regions/doclaynet-SPLIT, in the format of `netra/regions.py`. DocLayNet comes with the
 PDF of each page, so we draw the pages ourselves, damage half of them, and clean them as the engine does.
@@ -160,9 +161,28 @@ def make(job) -> bool:
     return True
 
 
+def text_of(job) -> str:
+    name, page = job
+    if not _state:
+        _state["archive"] = zipfile.ZipFile(FOLDER / "extra.zip")
+    cells = json.loads(_state["archive"].read(f"JSON/{page}.json"))["cells"]
+    return name + "\t" + " ".join(" ".join(cell["text"].split()) for cell in cells)
+
+
+def texts(workers: int):
+    """All text of all pages, a line for each, after the name of its document."""
+    jobs = []
+    for split in SPLITS:
+        images = json.loads((FOLDER / f"{split}.json").read_text())["images"]
+        jobs += [(i["doc_name"], Path(i["file_name"]).stem) for i in images]
+    with ProcessPoolExecutor(workers) as pool:
+        for line in pool.map(text_of, jobs, chunksize=64):
+            print(line)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("step", choices=["fetch", "make"])
+    p.add_argument("step", choices=["fetch", "make", "texts"])
     p.add_argument("--split", default="train", choices=SPLITS)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--count", type=int, default=0, help="only so many pages, spread over all documents")
@@ -170,6 +190,8 @@ def main():
     a = p.parse_args()
     if a.step == "fetch":
         return fetch()
+    if a.step == "texts":
+        return texts(a.workers)
     out = DATA / "regions" / f"doclaynet-{a.split}"
     out.mkdir(parents=True, exist_ok=True)
     labels = json.loads((FOLDER / f"{a.split}.json").read_text())

@@ -16,8 +16,8 @@ from .models import bottleneck, residual, separable
 from .regions import INLINE
 
 # What the page network gives for each cell of 8 px: a score for each kind but `inline`, then how far the
-# region's left, top, right and bottom are, how good that box is, and the scores of `inline` for the
-# cell's left and right half.
+# region's left, top, right and bottom are, as roots of numbers of cells, how good that box is, and the
+# scores of `inline` for the cell's left and right half.
 SIDES = INLINE
 QUALITY = SIDES + 4
 IN_LINE = QUALITY + 1
@@ -37,7 +37,7 @@ def crossed(g: Graph, x: int) -> int:
     return g.add(x, g.conv(both, c, act="relu"))
 
 
-def page_network(stem=24, widths=(48, 96, 192, 256), depths=(1, 2, 3, 3), wider=2, neck=96, ends=2) -> Graph:
+def page_network(stem=24, widths=(48, 96, 192, 256), depths=(1, 2, 3, 3), wider=2, neck=80, ends=1) -> Graph:
     """Reads a page at 100 dpi, and gives PAGE_MAPS maps at an eighth of its size."""
     g = Graph()
     x = g.conv(0, stem, 3, stride=2, act="relu")
@@ -51,7 +51,7 @@ def page_network(stem=24, widths=(48, 96, 192, 256), depths=(1, 2, 3, 3), wider=
             x = bottleneck(g, x, kernel, wider)
         kept.append(x)
     # The coarse maps, which see the whole page, go back up to where a line of text is a cell high.
-    x = g.conv(kept[2], neck, act="relu")
+    x = g.conv(crossed(g, kept[2]), neck, act="relu")
     for finer in (kept[1], kept[0]):
         x = g.add(g.upsample(x, 2), g.conv(finer, neck), act="relu")
         x = residual(g, x, 5)
