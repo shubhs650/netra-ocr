@@ -125,7 +125,7 @@ class ReaderTraining(Training):
     def check(self):
         result = {}
         for name in self.a.check:
-            lines = read(DATA / "lines" / name / "00000.npz")[: self.a.check_lines]
+            lines = read(min((DATA / "lines" / name).glob("*.npz")))[: self.a.check_lines]
             if self.a.languages is not None and not name.startswith("latin"):
                 lines = lower(lines, RISE)
             rates = error_rates(read_lines(self.net, lines, self.device, self.classes, self.a.hindi))

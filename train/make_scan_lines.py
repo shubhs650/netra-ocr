@@ -36,6 +36,7 @@ from netra.score import distance  # noqa: E402
 RUN = 4  # words in a row that are looked up in the book
 MOST_WRONG = 0.3  # a line that reads worse than this isn't sure to be where the text says it is
 MOST_WRONG_BETWEEN = 0.6  # but it may, if both its neighbors are
+PAGES = 25  # that one job reads, as some books have many more than others
 _state = {}
 
 
@@ -205,14 +206,14 @@ def match(book: Book, reads: list[str], knows=is_english) -> list[str | None]:
 
 
 def lines_of(job) -> tuple[str, list, int, float]:
-    """A book's lines with their texts, how many lines were read, and the share of errors."""
+    """The lines on some of a book's pages with their texts, how many lines were read, and the share of errors."""
     import cv2
     import torch
 
     from netra import pipeline
     from netra.fastpage import FastPage
 
-    number, item, split, folder, language = job
+    number, item, split, folder, language, first = job
     cv2.setNumThreads(1)
     torch.set_num_threads(1)
     pipeline.Page = FastPage
@@ -224,7 +225,7 @@ def lines_of(job) -> tuple[str, list, int, float]:
     except OSError:
         return split, [], 0, 0.0
     lines, count, wrong, length = [], 0, 0, 0
-    for path in sorted((SCANS / item).glob("*[0-9].png")):
+    for path in sorted((SCANS / item).glob("*[0-9].png"))[first : first + PAGES]:
         grey = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
         page = FastPage(grey, 200)
         found = models.read(grey)
@@ -256,7 +257,8 @@ def main():
     # The generator prints words of these books, and some of them only for tests.
     printed = {r.split("\t")[0] for path in SOURCES.glob("books*.tsv") for r in path.read_text().splitlines()}
     rows = [r for r in rows if r[0] not in printed or a.hindi and r[2] == "train"]
-    jobs = [(r[0], r[1], r[2], a.models, "hi" if a.hindi else "auto") for r in rows if (SCANS / r[1]).is_dir()]
+    jobs = [(r[0], r[1], r[2], a.models, "hi" if a.hindi else "auto", first)
+            for r in rows for first in range(0, len([*(SCANS / r[1]).glob("*[0-9].png")]), PAGES)]
     waiting, shards, total, read, start = {"train": [], "test": []}, Counter(), 0, 0, time.time()
     kind = "hindi-real" if a.hindi else "real"
     folders = {"train": DATA / "lines" / kind, "test": DATA / "lines" / f"{kind}-test{a.name and '-'}{a.name}"}
@@ -281,8 +283,9 @@ def main():
                 rng.shuffle(waiting[split])
             flush(split, 4 * SHARD)
             if n % 20 == 0 or n == len(jobs):
-                print(f"{n} of {len(jobs)} books, {total} of {read} lines, {time.time() - start:.0f} s", flush=True)
-    for split in waiting:
+                print(f"{n} of {len(jobs)} parts of books, {total} of {read} lines, {time.time() - start:.0f} s", flush=True)
+    for split, lines in waiting.items():
+        rng.shuffle(lines)
         flush(split, 0)
 
 
