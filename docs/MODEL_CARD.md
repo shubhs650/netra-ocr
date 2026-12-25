@@ -15,6 +15,7 @@ They are trained from scratch by the programs in `train/`, and their weights are
 | `latin/careful.ntr` | Reads their lines again that have a doubtful character | 600,000 | 0.70 MB | 177 M for such a line |
 | `latin/language.nlm` | Helps with doubtful lines in these languages | 1,370,000 strings | 4.63 MB | |
 | `devanagari/reader.ntr` | Reads lines in Hindi and Marathi | 510,000 | 0.59 MB | 101 M for a line of 1,024 pixels |
+| `devanagari/careful.ntr` | Reads their lines again that have a doubtful character | 673,000 | 0.78 MB | 196 M for such a line |
 | `devanagari/language.nlm` | Helps with doubtful lines in both | 637,000 strings | 2.22 MB | |
 
 The engine only loads the folders `latin` and `devanagari` once a page needs them. The finder and the readers are networks of convolutions only, with 8-bit weights in most layers.
@@ -122,13 +123,13 @@ Only on the papers in Marathi it did better with the one for English too, so tha
 
 | | Pages | Netra | Tesseract |
 | --- | ---: | ---: | ---: |
-| Hindi, 19 modern papers | 68 | 1.05 | 3.76 |
-| Hindi, scans of 7 old books | 109 | 2.83 | 7.97 |
-| Marathi, 26 modern papers | 99 | 0.73 | 2.35 |
-| Marathi, scans of 2 old books | 75 | 4.71 | 7.33 |
+| Hindi, 19 modern papers | 68 | 0.75 | 3.76 |
+| Hindi, scans of 7 old books | 109 | 2.20 | 7.97 |
+| Marathi, 26 modern papers | 99 | 0.44 | 2.35 |
+| Marathi, scans of 2 old books | 75 | 3.94 | 7.33 |
 
-Clean pages of the papers have 0.75% errors in Hindi (Tesseract 1.95%) and 0.58% in Marathi (1.51%), and
-damaged ones 1.36% (5.66%) and 0.90% (3.25%). In 7 of 40 lines with errors in the Hindi papers that we
+Clean pages of the papers have 0.50% errors in Hindi (Tesseract 1.95%) and 0.26% in Marathi (1.51%), and
+damaged ones 1.01% (5.66%) and 0.62% (3.25%). In 7 of 40 lines with errors in the Hindi papers that we
 looked at, the file was wrong and Netra was right. In the old books, the dots over and under letters are
 what goes wrong most often. 17 more pages of the books were left out, since the proofread text belongs to
 another print or no engine can read them. Two books are few, so other old print in Marathi can do better or

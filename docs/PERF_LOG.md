@@ -1328,3 +1328,22 @@ tiles of its ink (`Tiles`, from 1 to 15), and of 2.5 if it touches the edge of t
 - **Modern PDFs lose pale backgrounds**: on 4,255 pages of 405 PDFs, about 118 of 2,041 pictures go. Of the
   109 that I looked at, nearly all are ornaments, colored fields or parts of a dark background. But a few
   are pictures, such as a world map in pale colors, a logo and the photo on a cover.
+
+## 2026-12-25: a careful reader for Hindi and Marathi (machine A)
+
+`models/devanagari/careful.ntr` reads the lines again that have a doubtful character, as for the other
+languages. `train/read_hindi.py` gives the errors, in percent of the characters on pages that training never
+saw. The columns to the right send fewer lines to it, with another `UNSURE` in `src/read.rs`.
+
+| Pages | Without it | **Below 0.9** | Below 0.8 | Below 0.65 | Below 0.5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hindi, 68 of papers | 1.05 | **0.75** | 0.82 | 0.94 | 0.99 |
+| Hindi, 109 of old books | 2.83 | **2.20** | 2.26 | 2.40 | 2.57 |
+| Marathi, 99 of papers | 0.73 | **0.44** | 0.53 | 0.66 | 0.69 |
+| Marathi, 75 of old books | 4.71 | **3.94** | 4.06 | 4.30 | 4.55 |
+
+- **These pages take about half as long again**: 34 pages of papers took 7.8 s instead of 5.3 with
+  `build/netra-proved` on one core, the best of 5 runs in turns. Memory rises by 1 to 5 MB, to 47 and 51 MB.
+- **Fewer lines save little and cost accuracy** at every step, so the threshold stays at 0.9.
+- **Nothing changes elsewhere.** 146 of 146 English pages give the same text, and the scores stay at 0.0398 on
+  OmniDocBench and at 3.26% on BHL.
