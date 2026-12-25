@@ -9,11 +9,12 @@ use netra::clean::{Image, Ink};
 use netra::crc::Crc;
 use netra::ctc::{Char, Decoder};
 use netra::cut::{Cutter, Frame, Place, finder_scale, widen};
+use netra::dashes::reach_dashes;
 use netra::heads::find_kinds;
 use netra::hyphens::{body_lines, gain, mark_joints};
 use netra::langid::{Evidence, Languages, respelled};
 use netra::language::Language;
-use netra::lines::Lines;
+use netra::lines::{Fit, Lines};
 use netra::lists::Look;
 use netra::order::{Block, Box, Extent, order, split_lines};
 use netra::page::{GreyPage, Kind, Line};
@@ -40,6 +41,7 @@ fn main() {
     pages(&mut out);
     boxes(&mut out);
     maps(&mut out);
+    dashes(&mut out);
     two_columns(&mut out);
     lists(&mut out);
     layouts(&mut out);
@@ -330,6 +332,59 @@ fn maps(out: &mut String) {
             .collect();
         out.push_str("order ");
         show_order(out, &order(&boxes, &vec![Look::default(); boxes.len()]));
+    }
+}
+
+/// Lines with dashes of many sizes and shades at their ends, and other ink near some of them.
+fn dashes(out: &mut String) {
+    let count = 90;
+    let mut image = Plane::new(20 * count as usize, 200);
+    let mut draw = |x: i64, y: i64, w: i64, h: i64, shade: i64| {
+        for r in y.max(0)..(y + h).min(20 * count) {
+            for c in x.max(0)..(x + w).min(200) {
+                image.data[(r * 200 + c) as usize] = (shade as f64 / 100.0) as f32;
+            }
+        }
+    };
+    let mut fits = Vec::new();
+    for k in 0..count {
+        let made = |i: i64, n: i64| mix(k, i) % n;
+        let y = 20 * k + 10;
+        let (x0, x1) = (
+            made(1, 40) as f64 + made(2, 4) as f64 / 4.0,
+            199.0 - made(3, 40) as f64 - made(4, 4) as f64 / 4.0,
+        );
+        fits.push(Fit {
+            x0,
+            x1,
+            y: y as f64,
+            slope: (made(5, 3) - 1) as f64 / 64.0,
+            bend: (made(6, 3) - 1) as f64 / 4096.0,
+            height: (10 + made(0, 5)) as f64,
+            thickness: 0.0,
+            weight: 0,
+        });
+        for (i, edge, way) in [(7, x0 as i64, -1), (13, x1 as i64, 1)] {
+            let (length, near) = (1 + made(i, 13), edge + way * (made(i + 1, 10) - 4));
+            let far = near + way * length;
+            let shade = 5 + made(i + 2, 40);
+            draw(near.min(far), y - 1 + made(i + 3, 3), length, 1 + made(i + 4, 2), shade);
+            // A letter in the line, or one beyond the dash.
+            match made(i + 5, 4) {
+                0 => draw(near - way * 2, y - 4, 1, 8, 60),
+                1 => draw(far + way * 2, y - 4, 1, 8, 60),
+                _ => {}
+            }
+        }
+    }
+    let before = fits.clone();
+    reach_dashes(&mut fits, &image);
+    let changed = |(f, b): (&Fit, &Fit)| (f.x0 != b.x0) as usize + (f.x1 != b.x1) as usize;
+    let _ = writeln!(out, "dashes {}", fits.iter().zip(&before).map(changed).sum::<usize>());
+    for f in &fits {
+        out.push_str("line ");
+        show_bits(out, &[f.x0, f.x1, f.y, f.slope]);
+        out.push('\n');
     }
 }
 

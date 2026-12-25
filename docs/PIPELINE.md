@@ -143,6 +143,11 @@ lines of small print set close together would run into each other.
 3. A region that is too thick for its line is cut again with a higher threshold.
 4. Pieces of one line join if they are at most 0.4 heights apart and in line with each other.
 5. Short lines take the slope that most long lines have.
+6. A line gets longer by a short dash right beside it. The finder often misses the minus sign of a number
+   in a table and the hyphen of a broken word, and the readers take ink at the very edge of a line for a
+   neighbour's. `src/dashes.rs` looks in the finder's image, up to half a line's height from both ends, for
+   a thin stroke at half the height with free paper above, below and behind it. `train/read_signs.py`
+   counts the minus signs that get lost.
 
 ## From scores to text
 

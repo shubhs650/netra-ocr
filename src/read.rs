@@ -6,6 +6,7 @@ use crate::choose::Chooser;
 use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
 use crate::cut::{Cutter, Frame, LINE_HEIGHT, Place, finder_scale, widen};
+use crate::dashes::reach_dashes;
 use crate::heads::{find_kinds, mark_heads, upright_boxes};
 use crate::hyphens::mark_joints;
 use crate::langid::{Evidence, Languages, respelled};
@@ -844,6 +845,7 @@ fn try_turn(
         if let Some(maps) = maps.ok().filter(|maps| maps.h > 0 && maps.w > 0) {
             work.lines.find(maps);
             fits.extend_from_slice(&work.lines.found);
+            reach_dashes(&mut fits, &work.plane);
         }
     }
     let mut places: Vec<Place> = fits.iter().map(|fit| fit.on_page(&frame)).collect();

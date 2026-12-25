@@ -21,6 +21,7 @@ from make_language import write as write_language  # noqa: E402
 from netra import pipeline as p  # noqa: E402
 from netra.boxes import repaint  # noqa: E402
 from netra.charset import ENGLISH  # noqa: E402
+from netra.dashes import reach_dashes  # noqa: E402
 from netra.heads import Seen, find_kinds  # noqa: E402
 from netra.hyphens import Split, body_lines, find_joints, gain  # noqa: E402
 from netra.langid import ROWS, Languages, rows_of, write as write_languages  # noqa: E402
@@ -168,6 +169,39 @@ def maps():
             yield f"on page {bits(q.cx, q.cy, q.ux, q.uy, q.length, q.height, q.bend)}"
         boxes = [p.Box(f.x0, f.x1, f.y, f.height) for f in fits]
         yield f"order {show_order(p.order(boxes))}"
+
+
+def dashes():
+    """Lines with dashes of many sizes and shades at their ends, and other ink near some of them."""
+    count = 90
+    image = np.zeros((20 * count, 200), np.int64)
+
+    def draw(x, y, w, h, shade):
+        image[max(y, 0) : y + h, max(x, 0) : max(x + w, 0)] = shade
+
+    fits = []
+    for k in range(count):
+        made = [int(mix(k, i)) for i in range(20)]
+        y, height = 20 * k + 10, 10 + made[0] % 5
+        x0, x1 = made[1] % 40 + made[2] % 4 / 4, 199 - made[3] % 40 - made[4] % 4 / 4
+        slope, bend = (made[5] % 3 - 1) / 64, (made[6] % 3 - 1) / 4096
+        fits.append(p.Fit(x0, x1, float(y), slope, bend, float(height), 0.0, 0))
+        for i, edge in ((7, int(x0)), (13, int(x1))):
+            way = -1 if i == 7 else 1
+            length, near = 1 + made[i] % 13, edge + way * (made[i + 1] % 10 - 4)
+            far = near + way * length
+            shade = 5 + made[i + 2] % 40
+            draw(min(near, far), y - 1 + made[i + 3] % 3, length, 1 + made[i + 4] % 2, shade)
+            # A letter in the line, or one beyond the dash.
+            at = [near - way * 2, far + way * 2, None, None][made[i + 5] % 4]
+            if at is not None:
+                draw(at, y - 4, 1, 8, 60)
+    before = [replace(f) for f in fits]
+    reach_dashes(fits, (image / 100).astype(np.float32))
+    changed = sum((f.x0 != b.x0) + (f.x1 != b.x1) for f, b in zip(fits, before))
+    yield f"dashes {changed}"
+    for f in fits:
+        yield f"line {bits(f.x0, f.x1, f.y, f.slope)}"
 
 
 def joined_lines(boxes, n):
@@ -562,7 +596,7 @@ if __name__ == "__main__":
     write_models(MODELS)
     write_made_up_language(MODELS / "language.nlm", CHARSET)
     write_made_up_language(MODELS / "latin" / "language.nlm", LATIN)
-    lines = [line for part in (pages, boxes, maps, two_columns, lists, layouts, head_rows, sideways, joints, languages, scores) for line in part()]
+    lines = [line for part in (pages, boxes, maps, dashes, two_columns, lists, layouts, head_rows, sideways, joints, languages, scores) for line in part()]
     out = Path(__file__).parent / "fixtures" / "reading.txt"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(len(lines), "lines")
