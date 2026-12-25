@@ -9,7 +9,7 @@ The documents are those of `fetch_languages.py`. As in `read_pdfs.py`, each of a
 belongs to the line that has its place. Half of the pages are damaged like prints that were scanned. What
 an engine reads beside the text isn't counted, since a picture may have words that the PDF doesn't
 know. Some fonts name wrong characters, so a page where more than a fifth is wrong for the engine and for
-Tesseract doesn't count, and neither does one with many letters that its language doesn't have, or with
+Tesseract doesn't count (without --tesseract, these are also pages that only the engine can't read), and neither does one with many letters that its language doesn't have, or with
 text that is clearly in another one than its source says.
 """
 
@@ -46,6 +46,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LEAST = 200  # characters on a page
 MOST_WRONG = 0.2
 FAR = 14  # pixels from its center within which a character has ink, also a large O
+SLACK = 96  # by how much a page may look likelier in another language than its own
 
 
 def images(path: Path, count: int, first: int):

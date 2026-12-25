@@ -76,6 +76,35 @@ usual print. A single page holds 74% of the errors of the 40 clean pages.
 distance on modern print (OmniDocBench) and 3.7% wrong characters on old print (BHL). The weights of v0.1
 had 0.045 and 3.5%.
 
+Other languages, on 453 pages of 138 documents of 2026 that training never saw, half of them damaged
+like prints that were scanned. Tesseract 5.3.4 got the same pixels and was told each page's language.
+Netra found out itself, rightly on all pages but one. Clean pages have 0.58% errors (Tesseract 1.89%)
+and damaged ones 1.46% (5.04%).
+
+| | Pages | Netra | Tesseract | | Pages | Netra | Tesseract |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| Catalan | 7 | 2.78 | 4.57 | Latvian | 1 | 0.45 | 3.90 |
+| Croatian | 29 | 1.91 | 2.36 | Lithuanian | 15 | 0.33 | 7.47 |
+| Czech | 8 | 0.30 | 2.06 | Maltese | 10 | 1.54 | 9.32 |
+| Danish | 33 | 1.13 | 2.44 | Norwegian | 15 | 1.21 | 7.40 |
+| Dutch | 22 | 0.36 | 1.08 | Polish | 14 | 0.21 | 1.24 |
+| Estonian | 17 | 0.31 | 1.13 | Portuguese | 17 | 2.83 | 7.18 |
+| Finnish | 23 | 0.85 | 4.26 | Romanian | 31 | 1.11 | 4.84 |
+| French | 20 | 0.54 | 1.16 | Slovak | 12 | 1.65 | 2.68 |
+| German | 34 | 1.09 | 3.47 | Slovenian | 20 | 0.10 | 1.31 |
+| Hungarian | 23 | 0.12 | 0.75 | Spanish | 30 | 1.29 | 3.54 |
+| Icelandic | 8 | 1.22 | 4.54 | Swedish | 26 | 1.12 | 5.30 |
+| Irish | 7 | 0.44 | 6.20 | Turkish | 5 | 0.61 | 1.34 |
+| Italian | 26 | 1.20 | 2.70 | All | 453 | 1.01 | 3.44 |
+
+With few pages, one bad page decides: a page whose back shines through holds most of the Croatian
+errors, and another one half of the Italian ones.
+
+On the benchmark's 433 pages of old print, these models lower the errors from 3.7% to 3.5%: French from
+3.4 to 3.2%, and English from 3.8 to 3.7%, since such books have names and quotes in other languages.
+German stays at 2.5 to 2.6%, and the 12 pages in Latin got worse, from 11.6 to 12.1%. On modern English
+nothing changes.
+
 Structure, on documents that training never saw. A unit counts if it has exactly its lines and its kind,
 so one line too many makes it wrong. "Papers" are 550 pages with their text in XML. "Made" are 868 pages
 that we printed in layouts that papers don't have, such as reports, notices, letters and laws, nearly
