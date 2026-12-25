@@ -18,6 +18,7 @@ import csv
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,7 +108,8 @@ def _errors(a, b):
 
 
 def match_page(true: str, words) -> tuple[int, list]:
-    codes = lambda text: np.array([ord(c) for c in same(text)], np.int32)
+    # People typed a dash with one, two or three strokes.
+    codes = lambda text: np.array([ord(c) for c in re.sub("-+", "-", same(text))], np.int32)
     read = " ".join(text for _, text in words)
     return int(_errors(codes(true), codes(read))), []
 
