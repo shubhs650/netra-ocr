@@ -1120,6 +1120,10 @@ class Reading:
     def is_text(self) -> bool:
         return self.certainty >= LEAST_CERTAIN * self.count
 
+    def signs(self) -> str:
+        """All that is no letter and no space."""
+        return "".join(char for char in self.text() if not char.isalpha() and not char.isspace())
+
     def has_letters(self) -> bool:
         """Whether it can tell which way is up. A rule in a chart reads as a sure row of dashes, and also
         upside down."""
@@ -1187,7 +1191,8 @@ class Readers:
         path = language or (beside if beside.exists() else None)
         self.language = Language(path) if path else None
 
-    def read_line(self, page: Page, place: Line) -> Reading:
+    def read_line(self, page: Page, place: Line, has_help: bool = True) -> Reading:
+        """Reads a line, by default with the language model's help."""
         crop = page.cut(place, self.rise) if self.rise else page.cut(place)
         found = [self.decoded(self.reader, crop)]
         is_doubtful = any(char.confidence < UNSURE for char in found[0][0])
@@ -1196,7 +1201,7 @@ class Readers:
         chars = found[0][0]
         certainty, count = sum(char.confidence for char in chars), len(chars)
         # What is no text stays out anyway.
-        if self.language and certainty >= LEAST_CERTAIN * count:
+        if self.language and has_help and certainty >= LEAST_CERTAIN * count:
             texts = []
             # The careful reader is as good at a wider line, but makes other mistakes.
             differ = len({"".join(char.char for char in each) for each, _, _ in found}) > 1
@@ -1271,6 +1276,13 @@ class Models:
 
     def is_foreign(self, readings: list[Reading]) -> bool:
         return self.languages.is_foreign(self.evidence(readings))
+
+    def is_odd(self, reading: Reading) -> bool:
+        """Whether a single line is in another language, or has names from one. Formulas can look
+        like that too, but have fewer letters."""
+        seen = sum(not char.char.isspace() for char in reading.chars)
+        letters = seen - len(reading.signs())
+        return 10 * letters >= 7 * seen and self.is_foreign([reading])
 
     def lines(self, page: Page, turn: Turn) -> tuple[list[Fit], Frame]:
         # A tenth of a degree isn't worth sampling the whole page at an angle.
@@ -1366,16 +1378,19 @@ class Models:
         if is_hindi or not self.latin or self.wanted != "auto":
             return
         is_foreign = self.is_foreign(list(readings.values()))
-        for i in sorted(readings):
+        lines = [i for i in sorted(readings) if not readings[i].is_hindi()]
+        chosen = [i for i in lines if (is_foreign or self.is_odd(readings[i])) != was_foreign]
+        # The language model of the others isn't worth its memory for a few names.
+        count = sum(reading.is_text() and bool(reading.text().strip()) for reading in readings.values())
+        is_alone = not is_foreign and not was_foreign and 4 * len(chosen) < count
+        for i in chosen:
             old = readings[i]
-            if old.is_hindi():
-                continue
-            is_other = is_foreign or self.is_foreign([old])
-            if is_other == was_foreign:
-                continue
-            new = (self.latin if is_other else self.english).read_line(page, attempt.places[i])
-            # An English line of names can look like Italian, but it reads better as English.
+            readers = self.english if was_foreign else self.latin
+            new = readers.read_line(page, attempt.places[i], not is_alone)
+            # An English line of names can look like Italian, but it reads better as English. The
+            # other readers know more accents, but are worse at raised digits and marks.
             is_better = new.certainty * old.count >= old.certainty * new.count
+            is_better = is_better and (not is_alone or new.signs() == old.signs())
             if is_foreign or was_foreign or is_better:
                 readings[i] = new
 

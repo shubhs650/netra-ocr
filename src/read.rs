@@ -68,6 +68,7 @@ const WIDER: f32 = 9.0 / 8.0;
 pub struct Models {
     finder: Net,
     english: Readers,
+    helper: Option<Helper>,
     /// For the other languages in Latin script, and for Hindi, if they are there.
     latin: Option<Later>,
     devanagari: Option<Later>,
@@ -86,6 +87,8 @@ enum Set {
     English,
     /// The other languages in that script.
     Latin,
+    /// The same, but without their helper. It isn't worth its memory for a few names.
+    LatinAlone,
     Devanagari,
 }
 
@@ -102,8 +105,11 @@ struct Readers {
     is_shaped: bool,
     /// Accents on capitals stand above a line's box, so some readers see so many rows more there.
     rise: usize,
-    /// It helps with doubtful lines, if there is one.
-    language: Option<Language>,
+}
+
+/// A language model that helps with doubtful lines, and what it knows of the readers' classes.
+struct Helper {
+    language: Language,
     classes: Classes,
 }
 
@@ -120,7 +126,7 @@ fn new_reader(file: &File, characters: usize) -> Result<Net, Error> {
 }
 
 impl Readers {
-    /// Loads `reader.ntr` and, if they are there, `careful.ntr` and `language.nlm`.
+    /// Loads `reader.ntr` and, if it is there, `careful.ntr`.
     fn load(folder: &str) -> Result<Readers, Error> {
         let file = File::read(&format!("{}/reader.ntr", folder))?;
         let Some(charset) = file.text("charset") else {
@@ -141,31 +147,54 @@ impl Readers {
         } else {
             None
         };
-        let language = format!("{}/language.nlm", folder);
-        let language = if is_there(&language) { Some(Language::read(&language)?) } else { None };
         let reader = new_reader(&file, charset.len())?;
-        let known = language.as_ref().map(|language| language.classes(&charset));
-        let classes = known.unwrap_or_default();
         let is_shaped = charset.contains(&HOOK);
-        Ok(Readers { reader, careful, charset, is_shaped, rise, language, classes })
+        Ok(Readers { reader, careful, charset, is_shaped, rise })
+    }
+
+    /// Loads `language.nlm` if it is there.
+    fn helper(&self, folder: &str) -> Result<Option<Helper>, Error> {
+        let path = format!("{}/language.nlm", folder);
+        if !is_there(&path) {
+            return Ok(None);
+        }
+        let language = Language::read(&path)?;
+        let classes = language.classes(&self.charset);
+        Ok(Some(Helper { language, classes }))
     }
 }
 
-/// The readers of other languages are only loaded once a page needs them, so that English ones don't
-/// wait for that.
+/// The readers of other languages are only loaded once a line needs them, so that English ones don't
+/// wait for that. The helper of those in Latin script takes several times as much memory, and waits
+/// for a whole page.
 struct Later {
     folder: String,
     readers: OnceLock<Result<Readers, Error>>,
+    helper: OnceLock<Result<Option<Helper>, Error>>,
 }
 
 impl Later {
     /// Those in the folder, if it is there.
     fn new(folder: String) -> Option<Later> {
-        is_there(&folder).then(|| Later { folder, readers: OnceLock::new() })
+        is_there(&folder).then(|| Later {
+            folder,
+            readers: OnceLock::new(),
+            helper: OnceLock::new(),
+        })
     }
 
     fn readers(&self) -> Result<&Readers, &Error> {
         self.readers.get_or_init(|| Readers::load(&self.folder)).as_ref()
+    }
+
+    fn helper(&self) -> Option<&Helper> {
+        let load = || self.readers().map_err(|error| *error)?.helper(&self.folder);
+        self.helper.get_or_init(load).as_ref().ok()?.as_ref()
+    }
+
+    fn failure(&self) -> Option<&Error> {
+        let of_readers = self.readers.get().and_then(|readers| readers.as_ref().err());
+        of_readers.or_else(|| self.helper.get()?.as_ref().err())
     }
 }
 
@@ -185,9 +214,11 @@ impl Models {
         let finder = Net::new(&File::read(&format!("{}/finder.ntr", folder))?)?;
         check(finder.output_channels() == 3, "finder: it should give 3 maps")?;
         let english = Readers::load(folder)?;
+        let helper = english.helper(folder)?;
         let mut models = Models {
             finder,
             english,
+            helper,
             latin: None,
             devanagari: None,
             languages: None,
@@ -210,7 +241,7 @@ impl Models {
         };
         check(is_known, "there are no models for this language")?;
         if !language.is_empty() {
-            models.readers(models.first_set());
+            models.helper(models.first_set());
         }
         match models.failure() {
             Some(error) => Err(*error),
@@ -221,8 +252,7 @@ impl Models {
     /// Why the readers of other languages don't load, if a page has needed them. The ones of English
     /// have read it instead.
     pub fn failure(&self) -> Option<&Error> {
-        let all = [&self.latin, &self.devanagari].into_iter().flatten();
-        all.filter_map(|later| later.readers.get()?.as_ref().err()).next()
+        [&self.latin, &self.devanagari].into_iter().flatten().find_map(Later::failure)
     }
 
     /// The short names of the languages that these models can read.
@@ -234,14 +264,19 @@ impl Models {
         names
     }
 
-    /// What reads the lines of a set. If its readers don't load, those of English have to.
-    fn readers(&self, set: Set) -> &Readers {
+    /// Where the readers of a set are, if they load.
+    fn later(&self, set: Set) -> Option<&Later> {
         let later = match set {
             Set::English => None,
-            Set::Latin => self.latin.as_ref(),
+            Set::Latin | Set::LatinAlone => self.latin.as_ref(),
             Set::Devanagari => self.devanagari.as_ref(),
         };
-        later.and_then(|later| later.readers().ok()).unwrap_or(&self.english)
+        later.filter(|later| later.readers().is_ok())
+    }
+
+    /// What reads the lines of a set. If its readers don't load, those of English have to.
+    fn readers(&self, set: Set) -> &Readers {
+        self.later(set).and_then(|later| later.readers().ok()).unwrap_or(&self.english)
     }
 
     /// What reads a page's first lines.
@@ -258,9 +293,26 @@ impl Models {
         self.wanted.is_empty() && self.devanagari.is_some()
     }
 
+    /// What helps those readers.
+    fn helper(&self, set: Set) -> Option<&Helper> {
+        match self.later(set) {
+            Some(_) if set == Set::LatinAlone => None,
+            Some(later) => later.helper(),
+            None => self.helper.as_ref(),
+        }
+    }
+
     fn is_foreign(&self, readings: &[Reading]) -> bool {
         let Some(languages) = &self.languages else { return false };
         languages.is_foreign(&evidence(languages, readings))
+    }
+
+    /// Whether a single line is in another language, or has names from one. Formulas can look like
+    /// that too, but have fewer letters.
+    fn is_odd(&self, line: &Reading) -> bool {
+        let seen = line.chars.iter().filter(|char| !char.char.is_whitespace()).count();
+        let letters = seen - line.signs().count();
+        10 * letters >= 7 * seen && self.is_foreign(std::slice::from_ref(line))
     }
 
     /// The language of a page with these lines.
@@ -287,7 +339,7 @@ impl Models {
             HINDI => return None,
             _ => Set::Latin,
         };
-        self.readers(set).language.as_ref()
+        self.helper(set).map(|helper| &helper.language)
     }
 }
 
@@ -492,6 +544,12 @@ impl Reading {
     /// Whether it reads at least as well as another reading of its line.
     fn is_better(&self, other: &Reading) -> bool {
         self.certainty * other.count as f32 >= other.certainty * self.count as f32
+    }
+
+    /// All that is no letter and no space.
+    fn signs(&self) -> impl Iterator<Item = char> {
+        let chars = self.chars.iter().map(|char| char.char);
+        chars.filter(|char| !char.is_alphabetic() && !char.is_whitespace())
     }
 
     /// Whether it can tell which way is up. A rule in a chart reads as a sure row of dashes, and also
@@ -824,20 +882,28 @@ fn settle_language(
     let was_foreign = set == Set::Latin;
     let is_foreign = models.is_foreign(readings);
     let is_chosen = |&i: &usize| {
-        let line = std::slice::from_ref(&readings[i]);
-        !readings[i].is_hindi() && (is_foreign || models.is_foreign(line)) != was_foreign
+        let line = &readings[i];
+        !line.is_hindi() && (is_foreign || models.is_odd(line)) != was_foreign
     };
     let chosen: Vec<usize> = (0..readings.len()).filter(is_chosen).collect();
     if chosen.is_empty() {
         return;
     }
-    let other = if was_foreign { Set::English } else { Set::Latin };
+    let count = readings.iter().filter(|reading| reading.is_text()).count();
+    let other = match set {
+        Set::Latin => Set::English,
+        _ if !is_foreign && 4 * chosen.len() < count => Set::LatinAlone,
+        _ => Set::Latin,
+    };
     let some = (chosen.iter().map(|&i| places[i]).collect(), other);
     let again = read_lines(models, share, some, work, call, watch);
     for (i, new) in chosen.into_iter().zip(again) {
         let old = &mut readings[i];
-        // An English line of names can look like Italian, but it reads better as English.
-        if is_foreign || was_foreign || new.is_better(old) {
+        // An English line of names can look like Italian, but it reads better as English. The other
+        // readers know more accents, but are worse at raised digits and marks.
+        let is_better =
+            new.is_better(old) && (other != Set::LatinAlone || new.signs().eq(old.signs()));
+        if is_foreign || was_foreign || is_better {
             *old = new;
         }
     }
@@ -1119,11 +1185,11 @@ fn read_line(
     let count = last.chars.len();
     // What is no text stays out anyway.
     let is_text = certainty >= LEAST_CERTAIN * count as f32;
-    let language = readers.language.as_ref().filter(|_| is_text);
+    let helper = if is_text { models.helper(sheet.set) } else { None };
     // The careful reader is as good at a wider line, but makes other mistakes.
     let mut wider = None;
     let is_hard = certainty < HARD * count as f32;
-    if let (Some(careful), Some(first), Some(_)) = (&readers.careful, again, language)
+    if let (Some(careful), Some(first), Some(_)) = (&readers.careful, again, helper)
         && is_hard
         && !decoder.agrees_with(second)
     {
@@ -1141,8 +1207,8 @@ fn read_line(
         chooser.clear();
         let mut offer = |reader: &mut Decoder, scores: &Tensor, scale: f32| {
             chooser.offer(&reader.chars, scale);
-            if let Some(language) = language {
-                reader.improve(scores, &readers.charset, &readers.classes, language);
+            if let Some(Helper { language, classes }) = helper {
+                reader.improve(scores, &readers.charset, classes, language);
                 chooser.offer(&reader.chars, scale);
             }
         };
@@ -1152,22 +1218,22 @@ fn read_line(
             offer(third, wider, 1.0 / WIDER);
         }
         offer(decoder, scores, 1.0);
-        if let Some(language) = language {
+        if let Some(Helper { language, classes }) = helper {
             let (careful, fast) = ((again, &second.tops[..]), (scores, &decoder.tops[..]));
             let chosen = match wider {
                 Some(wider) => {
                     let readings = [careful, (wider, &third.tops[..]), fast];
-                    chooser.choose(&readings, &readers.classes, language)
+                    chooser.choose(&readings, classes, language)
                 }
-                None => chooser.choose(&[careful, fast], &readers.classes, language),
+                None => chooser.choose(&[careful, fast], classes, language),
             };
             decoder.chars.clear();
             decoder.chars.extend_from_slice(chosen);
         } else {
             decoder.chars.clone_from(&second.chars);
         }
-    } else if let Some(language) = language {
-        decoder.improve(scores, &readers.charset, &readers.classes, language);
+    } else if let Some(Helper { language, classes }) = helper {
+        decoder.improve(scores, &readers.charset, classes, language);
     }
     if readers.is_shaped {
         spell(&mut decoder.chars);

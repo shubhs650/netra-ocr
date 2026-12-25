@@ -12,7 +12,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | M4. PDF to text at full speed | Done |
 | M5. Public benchmark | Done: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | M6. Int8 and proofs | Done |
-| M7. Win and release | [v0.3](https://github.com/shubhs650/netra-ocr/releases/tag/v0.3) is the first release. v0.1 and v0.2 were packed, but not published. It meets all targets, but scaling was only measured on 4 virtual cores, not on physical ones |
+| M7. Win and release | [v0.4](https://github.com/shubhs650/netra-ocr/releases/tag/v0.4) is the first release. v0.1 to v0.3 were packed, but not published. It meets all targets, but scaling was only measured on 4 virtual cores, not on physical ones, and the models for English fit into 3 MB, but not those for the other languages, which take 5.4 MB more |
 
 ## Start a session
 
@@ -83,8 +83,9 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    English pages are read as before, and as fast. On 453 pages of 2026 in these languages, 1.0% of the
    characters are wrong, against 3.4% with Tesseract. [docs/MODEL_CARD.md](docs/MODEL_CARD.md) has
    each language, and `train/read_languages.py --tesseract` measures it.
-8. **Next:** a careful reader for these languages, which only English has so far; other parts that are taken for tables, such as lists of authors, then figures that come out in several
-   pieces because their panels lie far apart.
+8. **Next:** a careful reader for these languages, which only English has so far. Then other parts that are
+   taken for tables, such as lists of authors, and figures that come out in several pieces because their
+   panels lie far apart.
 
 ## Next
 

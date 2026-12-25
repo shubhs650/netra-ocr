@@ -1182,3 +1182,43 @@ the middle of the abstract. v0.1 and v0.2 have this. On 569 pages of our 187 tes
 
 The time is the same: 2,317 and 2,345 ms for a paper of 15 pages, 6,472 and 6,504 ms for one of 33 (unproved
 builds, best of four). Sideways text itself still isn't read.
+
+## 2026-12-25: the memory of the other languages (machine A)
+
+A line of names in an English paper can look like another language, and is then read by those readers
+too. That loads their models, which v0.3 doesn't have. The largest is the language model with 4.6 MB: its
+file and the parsed model were in memory at the same time, and each backoff took 4 bytes.
+
+| Highest memory of the proved engine with one worker, in MB | v0.3 | with the languages | now |
+| --- | --- | --- | --- |
+| English paper, 33 pages | 53.4 | 67.4 | **60.5** |
+| English paper, 15 pages | 45.3 | 59.1 | **52.7** |
+| German leaflet, 14 pages | | 51.5 | **46.9** |
+| Old book, which needs no other language | 53.0 | 53.2 | 52.6 |
+
+- **Exact sizes for the vectors, and one byte for each backoff**, bring 4 MB.
+- **Reading the file part by part** brings 1 to 3 MB more.
+
+The text is the same, and so is the time.
+
+## 2026-12-25: single lines of names on English pages (machine A)
+
+On an English page, a line that looks like another language was read again by the readers of those, and
+their text was taken if they were surer. Mostly these are lines of names, but also formulas. On 264 of our
+English training PDFs, up to 12 pages of each, that is 1,156 lines. Compared with the PDFs' own text:
+
+| Which of these lines take the new text | Better | Worse | Wrong characters in the lines that differ |
+| --- | --- | --- | --- |
+| All, if the readers are surer | 35 | 39 | 628, then 647 |
+| Only lines with 70% letters, no raised or lowered digits | 19 | 17 | 376, then 374 |
+| **Only lines with 70% letters, if nothing but letters and spaces changes** | **14** | **10** | 225, then 221 |
+
+- **The other readers know more accents** (Nørgaard, Käpylä, Křenek, Karakuş), **but are worse at raised digits
+  and formulas.** In five of the ten worse lines, it's the PDF's own text that lacks an accent, as in
+  RUHR-UNIVERSITAT.
+- **Single lines do as well without the language model** of the other languages. So it is only loaded
+  for a page in one of them, or if a quarter of a page's lines are. Of 80 English PDFs, 4 load it now, and 56 did.
+- That brings the memory back to what v0.3 took. One worker, proved engine: 53.6 MB instead of 60.5 for the
+  paper of 33 pages, and 45.6 instead of 52.7 for the one of 15 pages.
+
+Pages that are in another language as a whole read as before.
