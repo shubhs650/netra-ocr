@@ -11,6 +11,7 @@ It needs pypdfium2, and NETRA_ENGINE with the engine to use.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -127,6 +128,7 @@ def run(command, arguments, folder):
         # There, paths may have a \ where others have a /, and what no page says has other line ends.
         said = said.replace("\r\n", "\n").replace("\\", "/")
         out = out.replace(b"\r\n", b"\n") if arguments == ["--help"] else out
+    said = re.sub("in /.*/models |in [A-Z]:/.*/models ", "in models ", said)  # wherever they are
     return {"code": done.returncode, "out": out.hex(), "said": said}
 
 
