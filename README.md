@@ -79,7 +79,7 @@ Without `--ocr-all`, a page whose own text is sound isn't read from its image.
    tables with their rows and columns. Photos, charts and drawings are found by the ink that isn't text.
 
 Each core reads its own page. The networks are convolution-only, with 8-bit weights. All models for
-English take 2.9 MB together, those for the other languages of Europe 5.4 MB more, and those for Hindi 2.2 MB. The
+English take 2.9 MB together, those for the other languages of Europe 6.1 MB more, and those for Hindi 2.2 MB. The
 [model card](docs/MODEL_CARD.md) says what they learned from.
 [ARCHITECTURE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/ARCHITECTURE.md) and
 [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) have the details.
