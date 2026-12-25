@@ -33,7 +33,9 @@ const SIGNS: [char; 11] = [
 const HEADLINE: std::ops::Range<usize> = 5..15;
 const FOOT: usize = 28;
 /// Columns. No letter of another script has a stroke as long as this.
-const LONG: usize = 20;
+pub const LONG: usize = 20;
+/// With space between the letters, the headline has gaps. Few letters of other scripts are so wide.
+pub const SPACED: usize = 13;
 /// So many of ten columns with ink are below such strokes.
 const HEADED: usize = 4;
 /// Columns with ink. Many marks in drawings look like one letter.
@@ -164,9 +166,9 @@ pub fn spell(chars: &mut Vec<Char>) {
     }
 }
 
-/// Whether a line hangs from a headline, as words in Devanagari do. In drawings, other marks do so at
-/// times, but few have as many strokes side by side.
-pub fn has_headline(crop: &Plane) -> bool {
+/// Whether a line hangs from a headline whose parts have so many columns, as words in Devanagari do. In
+/// drawings, other marks do so at times, but few have as many strokes side by side.
+pub fn has_headline(crop: &Plane, least: usize) -> bool {
     if crop.h < HEADLINE.end + HANGING.end {
         return false;
     }
@@ -181,7 +183,7 @@ pub fn has_headline(crop: &Plane) -> bool {
             if x < crop.w && (is_inked(y, x) || is_inked(y + 1, x)) {
                 continue;
             }
-            if x - start >= LONG {
+            if x - start >= least {
                 runs.push(start..x);
             }
             start = x + 1;

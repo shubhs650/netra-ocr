@@ -6,7 +6,7 @@ use crate::choose::Chooser;
 use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
 use crate::cut::{Cutter, Frame, LINE_HEIGHT, Place, finder_scale, widen};
-use crate::devanagari::{HOOK, has_headline, is_devanagari, spell};
+use crate::devanagari::{HOOK, LONG, SPACED, has_headline, is_devanagari, spell};
 use crate::heads::{find_kinds, mark_heads, upright_boxes};
 use crate::hyphens::mark_joints;
 use crate::langid::{Evidence, Languages, respelled};
@@ -471,6 +471,8 @@ struct Reading {
     count: usize,
     /// Whether it is doubtful, and may be in Devanagari.
     has_headline: bool,
+    /// Also with gaps between the letters.
+    is_headed: bool,
 }
 
 impl Reading {
@@ -979,9 +981,11 @@ fn try_turn(
     let first = probe(set, models.looks_for_hindi());
     let Probed { readings: mut probed, mut mean, is_flipped } = first.unwrap_or_else(|| {
         let hindi = probe(Set::Devanagari, false).unwrap_or_default();
-        if hindi.mean < SURE {
+        // Marks in drawings can look as if they had a headline.
+        let is_hindi = are_many(&hindi.readings, Reading::is_hindi);
+        if !is_hindi || hindi.mean < SURE {
             let other = probe(set, false).unwrap_or_default();
-            if other.certainty() >= hindi.certainty() {
+            if !is_hindi || other.certainty() >= hindi.certainty() {
                 return other;
             }
         }
@@ -1038,9 +1042,9 @@ impl Probed {
     }
 }
 
-/// Whether enough of the lines have a headline, so that the page may be in Devanagari.
-fn are_headed(readings: &[Reading]) -> bool {
-    let count = readings.iter().filter(|reading| reading.has_headline).count();
+/// Whether this holds for so many of the lines that the whole page may be in Devanagari.
+fn are_many(readings: &[Reading], holds: impl Fn(&Reading) -> bool) -> bool {
+    let count = readings.iter().filter(|reading| holds(reading)).count();
     count > 0 && 3 * count >= readings.len()
 }
 
@@ -1061,7 +1065,7 @@ fn probe(
         let mut some = places[more].to_vec();
         readings.extend(read_lines(models, share, (some.clone(), set), work, call, watch));
         let (certainty, mean) = sum_up(&readings);
-        if looks && are_headed(&readings) {
+        if looks && are_many(&readings, |reading| reading.is_headed) {
             return None;
         }
         if readings.is_empty() || flipped.is_empty() && mean >= SURE {
@@ -1069,7 +1073,7 @@ fn probe(
         }
         some.iter_mut().for_each(turn_over);
         flipped.extend(read_lines(models, share, (some, set), work, call, watch));
-        if looks && are_headed(&flipped) {
+        if looks && are_many(&flipped, |reading| reading.is_headed) {
             return None;
         }
         let (other_certainty, other_mean) = sum_up(&flipped);
@@ -1171,11 +1175,13 @@ fn read_line(
     decoder.split_words(&work.plane);
     // What reads well is in the right script.
     let is_unsure = certainty < SURE * count as f32;
-    let has_headline = is_unsure && models.looks_for_hindi() && has_headline(&work.plane);
+    let looks = is_unsure && models.looks_for_hindi();
+    let [has_headline, is_headed] =
+        [LONG, SPACED].map(|least| looks && has_headline(&work.plane, least));
     let (chars, words) = (decoder.chars.clone(), decoder.words.clone());
     let has_styles = models.sees_look && is_text;
     let styles = if has_styles { work.looker.styles(&work.plane, &words) } else { Vec::new() };
-    let reading = Reading { chars, words, styles, certainty, count, has_headline };
+    let reading = Reading { chars, words, styles, certainty, count, has_headline, is_headed };
     watch.lap(&mut work.nanos, 7);
     reading
 }

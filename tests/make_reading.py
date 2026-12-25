@@ -475,7 +475,7 @@ def shapes():
         y, x = np.mgrid[0:32, 0 : 20 + int(mix(n, 1)) % 200].astype(np.int64)
         long, at = 8 + int(mix(n, 2)) % 40, 3 + int(mix(n, 3)) % 14
         crop = (x % long > 2) & (y == at) | (y > at) & (y < 26) & (mix(x // 3, n) % (2 + n % 5) == 0)
-        found += "01"[devanagari.has_headline(crop.astype(np.float32))]
+        found += "01"[devanagari.has_headline(crop.astype(np.float32), (devanagari.LONG, devanagari.SPACED)[n % 2])]
     yield f"headlines {found}"
 
 

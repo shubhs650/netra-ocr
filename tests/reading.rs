@@ -9,7 +9,7 @@ use netra::clean::{Image, Ink};
 use netra::crc::Crc;
 use netra::ctc::{Char, Decoder};
 use netra::cut::{Cutter, Frame, Place, finder_scale, widen};
-use netra::devanagari::{has_headline, spell};
+use netra::devanagari::{LONG, SPACED, has_headline, spell};
 use netra::heads::find_kinds;
 use netra::hyphens::{body_lines, gain, mark_joints};
 use netra::langid::{Evidence, Languages, respelled};
@@ -648,6 +648,7 @@ fn shapes(out: &mut String) {
     }
     out.push_str("headlines ");
     for n in 0..120 {
+        let least = if n % 2 == 0 { LONG } else { SPACED };
         let (long, at) = (8 + mix(n, 2) % 40, 3 + mix(n, 3) % 14);
         let mut crop = Plane::new(32, 20 + mix(n, 1) as usize % 200);
         for (i, value) in crop.data.iter_mut().enumerate() {
@@ -655,7 +656,7 @@ fn shapes(out: &mut String) {
             let is_letter = y > at && y < 26 && mix(x / 3, n) % (2 + n % 5) == 0;
             *value = (x % long > 2 && y == at || is_letter) as u8 as f32;
         }
-        out.push(if has_headline(&crop) { '1' } else { '0' });
+        out.push(if has_headline(&crop, least) { '1' } else { '0' });
     }
     out.push('\n');
 }

@@ -160,6 +160,7 @@ def spelled(given: str) -> str:
 HEADLINE = range(5, 15)  # rows of a line's crop that the headline can be in
 FOOT = 28
 LONG = 20  # columns; no letter of another script has a stroke as long as this
+SPACED = 13  # with space between the letters, the headline has gaps; few letters of other scripts are so wide
 HEADED = 4  # of ten columns with ink are below such strokes
 SHORTEST = 50  # columns with ink; many marks in drawings look like one letter
 # Where the letters hang, a row changes so often between ink and paper in 32 columns.
@@ -167,16 +168,16 @@ HANGING, FEWEST_CHANGES, MOST_CHANGES = range(9, 15), 4, 11
 INKED = 0.35
 
 
-def has_headline(crop: np.ndarray) -> bool:
-    """Whether a line hangs from a headline, as words in Devanagari do. In drawings, other marks do so at times, but
-    few have as many strokes side by side."""
+def has_headline(crop: np.ndarray, least: int) -> bool:
+    """Whether a line hangs from a headline whose parts have so many columns, as words in Devanagari do. In drawings,
+    other marks do so at times, but few have as many strokes side by side."""
     inked = crop >= INKED
     count = int(inked[HEADLINE.start : FOOT].any(0).sum())
     longest, changes = 0, 0
     for y in HEADLINE:
         row = inked[y] | inked[y + 1]
         edges = np.flatnonzero(np.diff(np.concatenate([[False], row, [False]])))
-        runs = [run for run in zip(edges[::2], edges[1::2]) if run[1] - run[0] >= LONG]
+        runs = [run for run in zip(edges[::2], edges[1::2]) if run[1] - run[0] >= least]
         total = int(sum(end - start for start, end in runs))
         if total > longest:
             longest = total

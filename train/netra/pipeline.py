@@ -1105,6 +1105,7 @@ class Reading:
     certainty: float
     count: int
     has_headline: bool
+    is_headed: bool  # also with gaps between the letters
 
     def text(self) -> str:
         return "".join(char.char for char in self.chars)
@@ -1212,8 +1213,9 @@ class Readers:
             shapes = "".join(char.char for char in chars)
             chars = [replace(chars[i], char=c) for i in devanagari.places(shapes) for c in devanagari.spelling(shapes[i])]
         # What reads well is in the right script.
-        has_headline = certainty < SURE * count and devanagari.has_headline(crop)
-        return Reading(chars, crop, certainty, count, has_headline)
+        is_unsure = certainty < SURE * count
+        has_headline, is_headed = (is_unsure and devanagari.has_headline(crop, n) for n in (devanagari.LONG, devanagari.SPACED))
+        return Reading(chars, crop, certainty, count, has_headline, is_headed)
 
     def decoded(self, reader, crop: np.ndarray, scale=1.0) -> tuple[list[Char], np.ndarray, float]:
         """What a reader alone says, its scores as [steps, classes], and how many of the line's
@@ -1235,9 +1237,10 @@ class Probed:
     certainty: float
 
 
-def are_headed(readings: dict[int, Reading]) -> bool:
-    """Whether enough of the lines have a headline, so that the page may be in Devanagari."""
-    return 0 < len(readings) <= 3 * sum(reading.has_headline for reading in readings.values())
+def are_many(lines) -> bool:
+    """Whether what is asked holds for so many of the lines that the whole page may be in Devanagari."""
+    lines = [*lines]
+    return 0 < len(lines) <= 3 * sum(lines)
 
 
 class Models:
@@ -1292,12 +1295,14 @@ class Models:
         first = {"auto": self.english, "en": self.english, "hi": self.hindi}.get(self.wanted, self.latin) or self.english
         found = self.probe(page, places, sequence, first, self.hindi is not None and self.wanted == "auto")
         if found is None:
-            found = self.probe(page, places, sequence, self.hindi, False)
-            other = None if found.mean >= SURE else self.probe(page, places, sequence, first, False)
-            if other and other.certainty >= found.certainty:
+            hindi = self.probe(page, places, sequence, self.hindi, False)
+            # Marks in drawings can look as if they had a headline.
+            is_hindi = are_many(reading.is_hindi() for reading in hindi.readings.values())
+            other = None if is_hindi and hindi.mean >= SURE else self.probe(page, places, sequence, first, False)
+            if other and (not is_hindi or other.certainty >= hindi.certainty):
                 found = other
             else:
-                first = self.hindi
+                found, first = hindi, self.hindi
         readings, mean, is_flipped = found.readings, found.mean, found.is_flipped
         if is_flipped:
             places = [turn_over(place) for place in places]
@@ -1321,12 +1326,12 @@ class Models:
             some = sequence[len(readings) :][:PROBES]
             readings |= {i: readers.read_line(page, places[i]) for i in some}
             certainty, mean = sum_up(list(readings.values()))
-            if looks and are_headed(readings):
+            if looks and are_many(reading.is_headed for reading in readings.values()):
                 return None
             if not readings or not turned and mean >= SURE:
                 break
             turned |= {i: readers.read_line(page, turn_over(places[i])) for i in some}
-            if looks and are_headed(turned):
+            if looks and are_many(reading.is_headed for reading in turned.values()):
                 return None
             other_certainty, other_mean = sum_up(list(turned.values()))
             # Pictures can give many lines that are no text either way.
