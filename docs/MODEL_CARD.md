@@ -1,7 +1,7 @@
 # Model card
 
-Netra OCR's models read printed English, Hindi, and 26 other languages in Latin letters from page images. They are trained from scratch by the
-programs in `train/`, and their weights are Apache 2.0, like the code.
+Netra OCR's models read printed English, Hindi, and 26 other languages in Latin letters from page images.
+They are trained from scratch by the programs in `train/`, and their weights are Apache 2.0, like the code.
 
 | File in `models/` | What it does | Parameters | Size | Multiply-adds |
 | --- | --- | ---: | ---: | --- |
