@@ -989,7 +989,7 @@ LEADER = 4  # dots that lead to what is right of them
 PROBES = 6  # lines that tell whether the page is turned right
 PROBE_LENGTH = 15.0  # in heights, if there is a choice
 SURE = 0.9  # upright text reads with at least this mean confidence
-LIKELY = 0.75  # and single lines in Devanagari with this
+LIKELY = 0.75  # single lines in Devanagari with this, and with the readers of English a page in another language
 FLIPPED = 1.0  # a page is upside down if the probes read better so, by more than this sum
 PLAIN = 5.0  # if the sums differ by less, more lines have to tell
 # A page that may have large letters is tried again at a quarter of its size, unless that is too
@@ -1325,7 +1325,7 @@ class Models:
             places = [turn_over(place) for place in places]
         readers = first
         # Which way is up shows in any language, and now also in which one.
-        if self.latin and readers is self.english and self.is_foreign(list(readings.values())):
+        if self.latin and readers is self.english and mean >= LIKELY and self.is_foreign(list(readings.values())):
             readers = self.latin
             readings = {i: readers.read_line(page, places[i]) for i in readings}
             _, mean = sum_up(list(readings.values()))
@@ -1387,6 +1387,8 @@ class Models:
         if is_hindi or self.hindi and self.wanted == "auto":
             self.settle_script(page, attempt)
         if is_hindi or not self.latin or self.wanted != "auto":
+            return
+        if not was_foreign and sum_up(list(readings.values()))[1] < LIKELY:
             return
         is_foreign = self.is_foreign(list(readings.values()))
         lines = [i for i in sorted(readings) if not readings[i].is_hindi()]

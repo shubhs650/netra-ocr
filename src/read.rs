@@ -40,7 +40,8 @@ const PROBE_LENGTH: f64 = 15.0;
 /// Upright text reads with at least this mean confidence. Below it, the reader also tries the
 /// page upside down, and maybe after a quarter turn.
 const SURE: f32 = 0.9;
-/// Single lines in Devanagari have at least this mean confidence.
+/// Single lines in Devanagari have at least this mean confidence, and so has a page that isn't in
+/// English with the readers of English. Handwriting has less, and can look like any language.
 const LIKELY: f32 = 0.75;
 /// The page is upside down if the probes read better so, by more than this. That is a sum of
 /// confidences above `LEAST_CERTAIN`, so a few letters of one word aren't enough.
@@ -888,6 +889,9 @@ fn settle_language(
         return;
     }
     let was_foreign = set == Set::Latin;
+    if !was_foreign && sum_up(readings).1 < LIKELY {
+        return;
+    }
     let is_foreign = models.is_foreign(readings);
     let is_chosen = |&i: &usize| {
         let line = &readings[i];
@@ -1084,7 +1088,7 @@ fn try_turn(
         places.iter_mut().for_each(turn_over);
     }
     // Which way is up shows in any language, and now also in which one.
-    if set == Set::English && models.is_foreign(&probed) {
+    if set == Set::English && mean >= LIKELY && models.is_foreign(&probed) {
         set = Set::Latin;
         let some = sequence[..probed.len()].iter().map(|&i| places[i]).collect();
         probed = read_lines(models, share, (some, set), work, call, watch);
