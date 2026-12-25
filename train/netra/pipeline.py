@@ -1162,7 +1162,7 @@ UNSURE = 0.9
 HARD = 0.95
 
 
-# A line in another language than its page's, by how much that has to be likelier than English.
+# A single line or the first few of a page are in another language if that is likelier by this.
 FOREIGN_LINE = 256
 
 
@@ -1277,7 +1277,7 @@ class Models:
                 places = [turn_over(place) for place in places]
             break
         # Which way is up shows in any language, and now also in which one.
-        if self.latin and readers is self.english and self.is_foreign(list(readings.values())):
+        if self.latin and readers is self.english and self.is_foreign(list(readings.values()), FOREIGN_LINE):
             readers = self.latin
             readings = {i: readers.read_line(page, places[i]) for i in readings}
             _, mean = sum_up(list(readings.values()))
@@ -1287,22 +1287,23 @@ class Models:
         read = count_telling(list(readings.values()))
         return Attempt(fits, places, readings, is_flipped, certainty, mean >= SURE, ends, read, readers)
 
-    def read_foreign(self, page: Page, attempt: Attempt):
-        """Reads what isn't English again, where the page's first lines looked English: all of it, or
-        single lines."""
-        readings, places = attempt.readings, attempt.places
-        if not self.latin or attempt.readers is self.latin:
+    def settle_language(self, page: Page, attempt: Attempt):
+        """Now that all lines tell the page's language, reads those again that the readers of another
+        have read: the whole page if its first lines misled, or single lines."""
+        readings, was_foreign = attempt.readings, attempt.readers is self.latin
+        if not self.latin or self.wanted != "auto":
             return
-        is_whole = self.is_foreign(list(readings.values()))
+        is_foreign = self.is_foreign(list(readings.values()))
         for i in sorted(readings):
             old = readings[i]
-            if is_whole:
-                readings[i] = self.latin.read_line(page, places[i])
-            elif self.is_foreign([old], FOREIGN_LINE):
-                new = self.latin.read_line(page, places[i])
-                # An English line of names can look like Italian, but it reads better as English.
-                if new.certainty * old.count >= old.certainty * new.count:
-                    readings[i] = new
+            is_other = is_foreign or self.is_foreign([old], FOREIGN_LINE)
+            if is_other == was_foreign:
+                continue
+            new = (self.latin if is_other else self.english).read_line(page, attempt.places[i])
+            # An English line of names can look like Italian, but it reads better as English.
+            is_better = new.certainty * old.count >= old.certainty * new.count
+            if is_foreign or was_foreign or is_better:
+                readings[i] = new
 
     def language_of(self, readings: list[Reading]) -> str:
         if self.wanted != "auto" or not self.languages:
@@ -1336,7 +1337,7 @@ class Models:
         for i in range(len(fits)):
             if i not in readings:
                 readings[i] = attempt.readers.read_line(page, places[i])
-        self.read_foreign(page, attempt)
+        self.settle_language(page, attempt)
         self.found = self.language_of(list(readings.values()))
         for reading in readings.values():
             reading.chars = respell(reading.chars, self.found)

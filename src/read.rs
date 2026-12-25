@@ -62,7 +62,7 @@ const UNSURE: f32 = 0.9;
 const HARD: f32 = 0.95;
 /// `widen` makes a line this much wider.
 const WIDER: f32 = 9.0 / 8.0;
-/// A single line on a page in English is in another language if that is likelier by this.
+/// A single line or the first few of a page are in another language if that is likelier by this.
 const FOREIGN_LINE: i64 = 256;
 
 /// All models. The threads share them.
@@ -574,9 +574,8 @@ fn read_whole(
         for (&i, reading) in sequence.iter().zip(probed.into_iter().chain(others)) {
             readings[i] = reading;
         }
-        if !attempt.is_foreign {
-            read_foreign(models, &share, &places, &mut readings, work, call, &mut watch);
-        }
+        let readings = (&mut readings[..], attempt.is_foreign);
+        settle_language(models, &share, &places, readings, work, call, &mut watch);
     }
     text.language = models.language_of(|languages| evidence(languages, &readings));
     if known.is_none() {
@@ -722,31 +721,36 @@ pub fn complete(models: Option<&Models>, page: &mut PageText) {
     mark_joints(&mut page.lines, &boxes, language, &page.language);
 }
 
-/// Reads what isn't English again, where the page's first lines looked English: all of it, or single
-/// lines.
-fn read_foreign(
+/// Now that all lines tell the page's language, reads those again that the readers of another have
+/// read: the whole page if its first lines misled, or single lines.
+fn settle_language(
     models: &Models,
     share: &Share,
     places: &[Place],
-    readings: &mut [Reading],
+    (readings, was_foreign): (&mut [Reading], bool),
     work: &mut PageWork,
     call: &impl Fn(&Share),
     watch: &mut Watch,
 ) {
-    let is_whole = models.is_foreign(readings, FOREIGN);
+    if !models.wanted.is_empty() {
+        return;
+    }
+    let is_foreign = models.is_foreign(readings, FOREIGN);
     let is_chosen = |&i: &usize| {
-        is_whole || models.is_foreign(std::slice::from_ref(&readings[i]), FOREIGN_LINE)
+        let line = std::slice::from_ref(&readings[i]);
+        (is_foreign || models.is_foreign(line, FOREIGN_LINE)) != was_foreign
     };
     let chosen: Vec<usize> = (0..readings.len()).filter(is_chosen).collect();
     if chosen.is_empty() {
         return;
     }
-    let some = (chosen.iter().map(|&i| places[i]).collect(), true);
+    let some = (chosen.iter().map(|&i| places[i]).collect(), !was_foreign);
     let again = read_lines(models, share, some, work, call, watch);
     for (i, new) in chosen.into_iter().zip(again) {
         let old = &mut readings[i];
         // An English line of names can look like Italian, but it reads better as English.
-        if is_whole || new.certainty * old.count as f32 >= old.certainty * new.count as f32 {
+        let is_better = new.certainty * old.count as f32 >= old.certainty * new.count as f32;
+        if is_foreign || was_foreign || is_better {
             *old = new;
         }
     }
@@ -878,7 +882,7 @@ fn try_turn(
         break;
     }
     // Which way is up shows in any language, and now also in which one.
-    if !is_foreign && models.is_foreign(&probed, FOREIGN) {
+    if !is_foreign && models.is_foreign(&probed, FOREIGN_LINE) {
         is_foreign = true;
         let some = sequence[..probed.len()].iter().map(|&i| places[i]).collect();
         probed = read_lines(models, share, (some, is_foreign), work, call, watch);
