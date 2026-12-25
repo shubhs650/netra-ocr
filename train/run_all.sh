@@ -131,30 +131,40 @@ python train/quantize.py --lines latin latin-pdf real --reader "$data/runs/$size
   --careful "$data/runs/$size-latin-careful/reader.ntr" --out models/latin --workers "$cores"
 python train/read_languages.py --program build/netra
 
-# Hindi
-if [ ! -f "$data/hindi.done" ]; then
+# Hindi and Marathi
+if [ ! -f "$data/devanagari.done" ]; then
   python train/fetch_fonts.py --hindi
   python train/fetch_hindi.py
-  touch "$data/hindi.done"
+  python train/fetch_hindi.py --marathi
+  touch "$data/devanagari.done"
 fi
 mkdir -p models/devanagari
-python train/make_language.py models/devanagari/language.nlm --hindi --workers "$cores"
-python train/make_lines.py --name hindi-val --hindi --split test --shards 1 --workers 1
-python train/make_lines.py --name hindi --hindi --shards "$shards" --workers "$makers"
-if [ ! -f "$data/hindi-pdf.done" ]; then
-  for round in $(seq 0 $((rounds - 1))); do
-    python train/make_pdf_lines.py --hindi --workers "$cores" --round "$round"
-  done
-  python train/make_pdf_lines.py --hindi --workers "$cores" --split test
-  touch "$data/hindi-pdf.done"
-fi
-# The first reader finds the lines of old books, and the second learns from them too.
-hindi=(--hindi --data hindi --arch "${ARCH:-tall}" --check hindi-real-test hindi-val hindi-pdf-test val-clean)
-quantize_hindi() { python train/quantize.py --lines hindi hindi-pdf --reader "$data/runs/$1/reader.ntr" --out models/devanagari --workers "$cores"; }
-python train/train_reader.py --run "$size-hindi-1" --start "$size-reader" "${hindi[@]}" --modern 2 "${again[@]}"
+python train/make_language.py models/devanagari/language.nlm --hindi --nodes 550000 --workers "$cores"
+for language in hindi marathi; do
+  python train/make_lines.py --name "$language-val" "--$language" --split test --shards 1 --workers 1
+  python train/make_lines.py --name "$language" "--$language" --shards "$shards" --workers "$makers"
+  if [ ! -f "$data/$language-pdf.done" ]; then
+    for round in $(seq 0 $((rounds - 1))); do
+      python train/make_pdf_lines.py "--$language" --workers "$cores" --round "$round"
+    done
+    python train/make_pdf_lines.py "--$language" --workers "$cores" --split test
+    touch "$data/$language-pdf.done"
+  fi
+done
+# The first reader finds the lines of old books, and the others learn from them too.
+hindi=(--hindi --data hindi --marathi 1 --check marathi-pdf-test marathi-val hindi-real-test hindi-val hindi-pdf-test val-clean)
+quantize_hindi() {
+  python train/quantize.py --lines hindi hindi-pdf marathi marathi-pdf --reader "$data/runs/$1/reader.ntr" "${@:2}" \
+    --out models/devanagari --workers "$cores"
+}
+python train/train_reader.py --run "$size-hindi-1" --arch "${ARCH:-tall}" --start "$size-reader" "${hindi[@]}" --modern 2 "${again[@]}"
 quantize_hindi "$size-hindi-1"
 python train/make_scan_lines.py --hindi --models models --workers "$cores"
-python train/train_reader.py --run "$size-hindi" --start "$size-hindi-1" "${hindi[@]}" --real 2 --modern 2 --seed 100003 "${again[@]}"
-quantize_hindi "$size-hindi"
+python train/make_scan_lines.py --marathi --models models --workers "$cores"
+hindi+=(--real 2 --modern 1 --seed 100003)
+python train/train_reader.py --run "$size-hindi" --arch "${ARCH:-tall}" --start "$size-hindi-1" "${hindi[@]}" "${again[@]}"
+python train/train_reader.py --run "$size-hindi-careful" --arch large --start "$size-careful" "${hindi[@]}" "${again[@]}"
+quantize_hindi "$size-hindi" --careful "$data/runs/$size-hindi-careful/reader.ntr"
 python train/read_hindi.py --program build/netra
+python train/read_hindi.py --program build/netra --language mr
 echo "Done. The new models are in models/."

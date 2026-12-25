@@ -10,3 +10,5 @@ pypdfium2
 lightgbm
 lxml
 babel
+pikepdf
+pdfminer.six

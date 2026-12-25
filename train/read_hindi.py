@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Reads pages of Hindi PDFs as if they were scans, and compares them with what the PDFs print.
+"""Reads pages of Hindi or Marathi PDFs as if they were scans, and compares them with what the PDFs print.
 
     python train/read_hindi.py                      four pages of each test document
     python train/read_hindi.py --split train        others, to tune with
     python train/read_hindi.py --tesseract          Tesseract on the same images, too
+    python train/read_hindi.py --language mr        Marathi, and with --tesseract Tesseract's mar
     python train/read_hindi.py --scans              the scans of old books that are only for tests
 
 The documents are those of `fetch_hindi.py` whose text is right, also after `krutidev.py` has turned that of
 old fonts into Unicode. Half of the pages are damaged like prints that were scanned. What counts are the
-characters without spaces, as in `read_languages.py`, on lines with Hindi whose text is sure. A page where
+characters without spaces, as in `read_languages.py`, on lines with Devanagari whose text is sure. A page where
 more than a fifth is wrong for every engine doesn't count. Of a page from an old book the whole text is known,
 but no places, so its words are compared in the order they were read, without what is above and below the text.
 """
@@ -30,16 +31,15 @@ from pathlib import Path
 import cv2
 import numba
 import numpy as np
-import pypdfium2 as pdfium
 
 sys.path.insert(0, str(Path(__file__).parent))
-from fetch_hindi import LIST, SCAN_LIST  # noqa: E402
+from fetch_hindi import pdf_list, scan_list  # noqa: E402
 from fetch_pdfs import PDFS  # noqa: E402
 from fetch_scans import SCANS  # noqa: E402
 from netra.damage import damage  # noqa: E402
-from netra.devanagari import cleaned, with_visarga  # noqa: E402
+from netra.devanagari import LANGUAGES, cleaned, with_visarga  # noqa: E402
 from netra.hindipdf import HindiPage, is_sound, old_fonts, text_of  # noqa: E402
-from netra.pdftext import Page  # noqa: E402
+from netra.kokila import opened  # noqa: E402
 from netra.score import distance  # noqa: E402
 from read_languages import messages  # noqa: E402
 from read_pdfs import DPI, LARGEST, tidy  # noqa: E402
@@ -54,19 +54,19 @@ def same(text: str) -> str:
     return tidy(with_visarga(cleaned(text.replace("|", "।").replace("।।", "॥"))))
 
 
-def images(path: Path, count: int):
+def images(path: Path, count: int, language: str):
     """Some of a document's pages, every other one damaged, and their lines."""
-    document = pdfium.PdfDocument(path)
+    document = opened(path)
     numbers = [*range(len(document))]
     random.Random(path.stem).shuffle(numbers)
     numbers = [n for n in numbers[: 2 * count] if max(document[n].get_size()) <= LARGEST and not document[n].get_rotation()]
-    letters = [a for n in numbers for a in Page(document, n, 10).letters()]
+    letters = [a for n in numbers for a in HindiPage(document, n, 10).letters()]
     old = old_fonts(letters)
-    if not is_sound(text_of(letters, old)):
+    if not is_sound(text_of(letters, old, language), language):
         return
     found = 0
     for n in numbers:
-        page = HindiPage(document, n, DPI, old)
+        page = HindiPage(document, n, DPI, old, language)
         lines = page.lines()
         if sum(len(line.text) for line in lines) < LEAST:
             continue
@@ -150,7 +150,7 @@ def engines_on(greys: list[np.ndarray], a) -> list[tuple[str, dict]]:
 def document(job):
     name, a = job
     cv2.setNumThreads(1)
-    found = [*images(PDFS / f"{name}.pdf", a.pages)]
+    found = [*images(PDFS / f"{name}.pdf", a.pages, a.language)]
     if not found:
         return []
     return [(name, n, is_damaged, sum(len(same(line.text)) for line in lines), guess,
@@ -176,6 +176,7 @@ def main():
     p.add_argument("--models", default=str(ROOT / "models"))
     p.add_argument("--program", default=str(ROOT / "build/netra"))
     p.add_argument("--split", default="test", choices=["train", "test"])
+    p.add_argument("--language", choices=LANGUAGES, default="hi")
     p.add_argument("--scans", action="store_true")
     p.add_argument("--documents", type=int, default=1000)
     p.add_argument("--pages", type=int, default=4, help="of each document")
@@ -185,8 +186,8 @@ def main():
     p.add_argument("--options", nargs="*", default=[], help="for the engine")
     a = p.parse_args()
     if a.tesseract == []:
-        a.tesseract = ["hin+eng"]
-    with open(SCAN_LIST if a.scans else LIST) as f:
+        a.tesseract = [{"hi": "hin", "mr": "mar"}[a.language]]
+    with open((scan_list if a.scans else pdf_list)(a.language)) as f:
         rows = [r for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split]
     names = [r["archive"] for r in rows] if a.scans else [r["name"] for r in rows if (PDFS / f"{r['name']}.pdf").exists()]
     sums, guesses, wrong, documents = Counter(), Counter(), [], set()

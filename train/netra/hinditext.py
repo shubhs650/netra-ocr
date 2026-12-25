@@ -1,53 +1,92 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Makes lines of Hindi, with the English words, numbers and signs that such pages have in between."""
+"""Makes lines of Hindi and of Marathi, with the English words, numbers and signs that such pages have in between."""
 
 import datetime
 import random
 import re
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 from functools import lru_cache
 
 from babel.dates import format_date
 
 from .charset import ENGLISH, to_charset
-from .devanagari import CONSONANTS, DOTTED, HALANT, LETTERS, SYLLABLE, VOWELS, fewest_steps, is_known, shown
+from .devanagari import CONSONANTS, DOTTED, HALANT, LANGUAGES, LASH, LETTERS, SYLLABLE, VOWELS, fewest_steps, is_known, shown
 from .fonts import Fonts
 from .paths import DATA
 from .render import LineMaker, Style, random_style
 from .textgen import RAISED, Text
 
-FOLDER = DATA / "text" / "hindi"
 KINDS = {"books": 3, "sentences": 2, "pdfs": 6}
 STEP = 2  # columns of a line for each step of the reader
 MOST = 150_000  # paragraphs of one kind
 TO_HINDI = str.maketrans("0123456789", "०१२३४५६७८९")
 TO_LATIN = str.maketrans("०१२३४५६७८९", "0123456789")
 CATEGORIES = {"Serif": 44, "Sans Serif": 44, "Display": 7, "Handwriting": 5}
-FIELDS = (
-    "नाम|पिता का नाम|माता का नाम|पति का नाम|जन्म तिथि|दिनांक|तिथि|पता|स्थायी पता|मोबाइल नं॰|दूरभाष|ई-मेल|क्रम सं॰|क्र॰ सं॰|क्रमांक|"
-    "पत्रांक|संख्या|आवेदन संख्या|पंजीकरण संख्या|अनुक्रमांक|खाता संख्या|आधार संख्या|जिला|तहसील|ग्राम|राज्य|पिन कोड|आयु|लिंग|जाति|धर्म|"
-    "व्यवसाय|शैक्षिक योग्यता|राशि|कुल राशि|कुल|योग|दर|मात्रा|मूल्य|भुगतान|शेष|हस्ताक्षर|स्थान|विषय|संदर्भ|प्रति|सेवा में|रोगी का नाम|"
-    "निदान|दवा|खुराक|रक्तचाप|वजन|तापमान|रक्त समूह|जाँच|परिणाम|विभाग|पदनाम|कार्यालय|अध्यक्ष|सचिव|कक्षा|वर्ष|माह|पृष्ठ|अध्याय|"
-    "तालिका|चित्र|स्रोत|धारा|नियम|अनुच्छेद|खण्ड|भाग|प्रश्न|उत्तर|अंक|पूर्णांक|समय|विवरण|टिप्पणी|शुल्क|पद|वेतनमान|अंतिम तिथि"
-).split("|")
-UNITS = "मि॰ली॰|मि॰ग्रा॰|ग्राम|कि॰ग्रा॰|किग्रा|मीटर|कि॰मी॰|किमी|से॰मी॰|सेमी|लीटर|हेक्टेयर|एकड़|प्रतिशत|%|रु॰|रुपये|लाख|करोड़|दिन|वर्ष|माह|घंटे|मिनट|बजे|mg|ml|kg|cm|°C|km".split("|")
-TITLES = "डॉ॰|डॉ.|श्री|श्रीमती|सुश्री|प्रो॰|प्रो.|पं॰|स्व॰|कु॰|मो॰".split("|")
-ITEMS = "क ख ग घ ङ च छ ज झ अ ब स द य".split()
+
+
+@dataclass(frozen=True)
+class Office:
+    """What forms, lists and tables in a language have."""
+
+    fields: list[str]
+    units: list[str]
+    titles: list[str]
+    items: list[str]
+    money: tuple[str, ...]
+    usual: str  # a word that is always right
+
+
+OFFICES = {
+    "hi": Office(
+        (
+            "नाम|पिता का नाम|माता का नाम|पति का नाम|जन्म तिथि|दिनांक|तिथि|पता|स्थायी पता|मोबाइल नं॰|दूरभाष|ई-मेल|क्रम सं॰|क्र॰ सं॰|क्रमांक|"
+            "पत्रांक|संख्या|आवेदन संख्या|पंजीकरण संख्या|अनुक्रमांक|खाता संख्या|आधार संख्या|जिला|तहसील|ग्राम|राज्य|पिन कोड|आयु|लिंग|जाति|धर्म|"
+            "व्यवसाय|शैक्षिक योग्यता|राशि|कुल राशि|कुल|योग|दर|मात्रा|मूल्य|भुगतान|शेष|हस्ताक्षर|स्थान|विषय|संदर्भ|प्रति|सेवा में|रोगी का नाम|"
+            "निदान|दवा|खुराक|रक्तचाप|वजन|तापमान|रक्त समूह|जाँच|परिणाम|विभाग|पदनाम|कार्यालय|अध्यक्ष|सचिव|कक्षा|वर्ष|माह|पृष्ठ|अध्याय|"
+            "तालिका|चित्र|स्रोत|धारा|नियम|अनुच्छेद|खण्ड|भाग|प्रश्न|उत्तर|अंक|पूर्णांक|समय|विवरण|टिप्पणी|शुल्क|पद|वेतनमान|अंतिम तिथि"
+        ).split("|"),
+        "मि॰ली॰|मि॰ग्रा॰|ग्राम|कि॰ग्रा॰|किग्रा|मीटर|कि॰मी॰|किमी|से॰मी॰|सेमी|लीटर|हेक्टेयर|एकड़|प्रतिशत|%|रु॰|रुपये|लाख|करोड़|दिन|वर्ष|माह|घंटे|मिनट|बजे|mg|ml|kg|cm|°C|km".split("|"),
+        "डॉ॰|डॉ.|श्री|श्रीमती|सुश्री|प्रो॰|प्रो.|पं॰|स्व॰|कु॰|मो॰".split("|"),
+        "क ख ग घ ङ च छ ज झ अ ब स द य".split(),
+        ("₹{}", "₹ {}", "रु॰ {}", "रु. {}/-", "{} रुपये", "{}/- रु॰"),
+        "है",
+    ),
+    "mr": Office(
+        (
+            "नाव|वडिलांचे नाव|आईचे नाव|पतीचे नाव|जन्मतारीख|जन्म दिनांक|दिनांक|दि.|तारीख|पत्ता|कायमचा पत्ता|मोबाईल क्र.|दूरध्वनी|ई-मेल|अ. क्र.|अ.क्र.|"
+            "अनु. क्र.|क्रमांक|जावक क्र.|संख्या|अर्ज क्रमांक|नोंदणी क्रमांक|आसन क्रमांक|खाते क्रमांक|आधार क्रमांक|जिल्हा|जि.|तालुका|ता.|गाव|मु. पो.|राज्य|"
+            "पिन कोड|वय|लिंग|जात|धर्म|व्यवसाय|शैक्षणिक पात्रता|रक्कम|एकूण रक्कम|एकूण|बेरीज|दर|प्रमाण|किंमत|भरणा|शिल्लक|स्वाक्षरी|सही|स्थळ|ठिकाण|विषय|"
+            "संदर्भ|प्रति|रुग्णाचे नाव|निदान|औषध|मात्रा|रक्तदाब|वजन|तापमान|रक्तगट|तपासणी|निष्कर्ष|विभाग|पदनाम|कार्यालय|अध्यक्ष|सचिव|इयत्ता|वर्ष|महिना|"
+            "पृष्ठ|पान|प्रकरण|तक्ता|तक्ता क्र.|आकृती|स्रोत|कलम|नियम|अनुच्छेद|खंड|भाग|प्रश्न|उत्तर|गुण|एकूण गुण|वेळ|तपशील|टीप|शुल्क|पद|वेतनश्रेणी|अंतिम तारीख"
+        ).split("|"),
+        "मि.ली.|मि.ग्रॅ.|ग्रॅम|कि.ग्रॅ.|किलो|मीटर|कि.मी.|किमी|सें.मी.|सेमी|लिटर|हेक्टर|एकर|टक्के|%|रु.|रुपये|लाख|कोटी|दिवस|वर्षे|महिने|तास|मिनिटे|वाजता|mg|ml|kg|cm|°C|km".split("|"),
+        "डॉ.|श्री.|श्री|श्रीमती|सौ.|प्रा.|प्रा. डॉ.|पं.|कै.|कु.|मा.|ह. भ. प.|न्या.".split("|"),
+        "अ ब क ड इ फ ग ह ख घ च".split(),
+        ("₹{}", "₹ {}", "रु. {}", "रु. {}/-", "{} रुपये", "{}/- रु.", "रुपये {}"),
+        "आहे",
+    ),
+}
+# With these fonts, ऱ् keeps its dot, or stands beside the next letter with a halant.
+NO_LASH = frozenset(
+    ("Alkatra", "Amita", "Annapurna SIL", "Dekko", "Gajraj One", "Inknut Antiqua", "Jaldi", "Kadwa", "Kurale", "Sarpanch", "Sumana", "Teko")
+)
 is_word = lru_cache(1 << 18)(is_known)
 
 
 class HindiText(Text):
-    """Lines of Hindi for one split. Each is in Unicode, and `devanagari.shown` turns it into classes."""
+    """Lines of Hindi or Marathi for one split. Each is in Unicode, and `devanagari.shown` turns it into classes."""
 
-    known = frozenset(ENGLISH + "".join(c for c in LETTERS if not 0xE000 <= ord(c) < 0xF900) + HALANT)
+    known = frozenset(ENGLISH + "".join(c for c in LETTERS if not 0xE000 <= ord(c) < 0xF900) + LASH + HALANT)
 
-    def __init__(self, split: str, rng: random.Random):
+    def __init__(self, split: str, rng: random.Random, language: str = "hi"):
+        self.language, self.office = language, OFFICES[language]
         self.english = Text(split, rng)
         super().__init__(split, rng, {})
         self.texts = {}
         for kind in KINDS:
-            path = FOLDER / f"{split}-{kind}.txt"
+            path = DATA / "text" / LANGUAGES[language] / f"{split}-{kind}.txt"
             if path.exists():
                 some = path.read_text().splitlines()
                 self.texts[kind] = some[:: len(some) // MOST + 1]
@@ -126,28 +165,28 @@ class HindiText(Text):
         day = datetime.date(r.randint(1900, 2030), r.randint(1, 12), r.randint(1, 28))
         if r.random() < 0.5:
             return self.digits(day.strftime(r.choice(("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d.%m.%y", "%Y-%y"))))
-        return self.digits(format_date(day, r.choice(("long", "full", "d MMMM, y", "MMMM y")), locale="hi"))
+        return self.digits(format_date(day, r.choice(("long", "full", "d MMMM, y", "MMMM y")), locale=self.language))
 
     def money(self) -> str:
         n = self.number()
-        return self.rng.choice((f"₹{n}", f"₹ {n}", f"रु॰ {n}", f"रु. {n}/-", f"{n} रुपये", f"{n}/- रु॰"))
+        return self.rng.choice(self.office.money).format(n)
 
     def quantity(self) -> str:
-        return f"{self.number()} {self.rng.choice(UNITS)}"
+        return f"{self.number()} {self.rng.choice(self.office.units)}"
 
     def person(self) -> str:
         words = [w for w in self.prose(40).split() if w.isalpha() or len(w) > 2][:2]
-        return f"{self.rng.choice(TITLES)} {' '.join(words)}"
+        return f"{self.rng.choice(self.office.titles)} {' '.join(words)}"
 
     def item(self) -> str:
         r = self.rng
-        n = r.choice((r.choice(ITEMS), self.digits(str(r.randint(1, 40))), r.choice("ivx")))
+        n = r.choice((r.choice(self.office.items), self.digits(str(r.randint(1, 40))), r.choice("ivx")))
         return f"{r.choice(('({})', '({})', '{}.', '{})', '{}-')).format(n)} {self.prose(r.randint(8, 60))}"
 
     def field(self) -> str:
         r = self.rng
         value = r.choice((self.number, self.date, self.money, self.quantity, self.person, self.english.tag, lambda: self.prose(r.randint(4, 20))))()
-        return f"{r.choice(FIELDS)}{r.choice((':', ':', ' :', ' :-', ' -', ''))} {value}"
+        return f"{r.choice(self.office.fields)}{r.choice((':', ':', ' :', ' :-', ' -', ''))} {value}"
 
     def technical(self, length: int) -> str:
         r = self.rng
@@ -161,8 +200,8 @@ class HindiText(Text):
 
     def short(self) -> str:
         r = self.rng
-        text = r.choices((self.number, lambda: r.choice(FIELDS), lambda: r.choice(UNITS), self.random_words, lambda: self.prose(r.randint(1, 8)),
-                          lambda: r.choice(("({})", "{}.", "{}")).format(r.choice(ITEMS)), self.english.short), (5, 4, 1, 4, 5, 2, 3))[0]()
+        text = r.choices((self.number, lambda: r.choice(self.office.fields), lambda: r.choice(self.office.units), self.random_words, lambda: self.prose(r.randint(1, 8)),
+                          lambda: r.choice(("({})", "{}.", "{}")).format(r.choice(self.office.items)), self.english.short), (5, 4, 1, 4, 5, 2, 3))[0]()
         text = " ".join(text.split()[:2])
         return unicodedata.normalize("NFC", text) if text and is_known(text) else "।"
 
@@ -175,14 +214,15 @@ class HindiText(Text):
                 text = " ".join(text[: int(length * 1.6)].split()[:-1])
             if text and is_known(text) and len(text) < 220:
                 return unicodedata.normalize("NFC", text)
-        return "है"
+        return self.office.usual
 
 
 class HindiLines(LineMaker):
-    """Lines of Hindi for the reader. Letters can't be set apart or shaken one by one, since they join."""
+    """Lines of Hindi or Marathi for the reader. Letters can't be set apart or shaken one by one, since they join."""
 
-    def __init__(self, split: str, seed: int):
-        super().__init__(split, seed, CATEGORIES, HindiText)
+    def __init__(self, split: str, seed: int, language: str = "hi"):
+        super().__init__(split, seed, CATEGORIES, lambda split, rng: HindiText(split, rng, language))
+        self.language = language
         self.latin = self.fonts
         self.fonts = Fonts(split, "fonts_hindi.tsv", self.latin)
 
@@ -191,8 +231,9 @@ class HindiLines(LineMaker):
         letters = {c for c in text if "\u0900" <= c < "\u0980"}
         while True:
             style = random_style(self.fonts, r, self.size(), self.categories)
-            if style.font.chars.issuperset(letters):
+            if style.font.chars.issuperset(letters) and not (LASH in letters and style.font.family in NO_LASH):
                 break
+        style.language = self.language  # some fonts have other shapes of ल and श for Marathi
         style.engine, style.tracking, style.shake, style.apart = 1, 0.0, 0.0, 0.0
         # Offices write English words in a font of their own, such as Times.
         if r.random() < 0.55:

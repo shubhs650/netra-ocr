@@ -10,8 +10,9 @@ With --languages, it is the reader of all languages in Latin letters. It learns 
 `make_lines.py --languages` and `make_pdf_lines.py --languages`, and still from English ones. It can start
 from a reader of English, and then each new letter starts as the plain one that it looks like.
 
-With --hindi, it is the reader of Hindi, which knows the English letters too. It learns from the lines of
-`make_lines.py --hindi` and `make_pdf_lines.py --hindi`, and from some English ones.
+With --hindi, it is the reader of Hindi and Marathi, which knows the English letters too. It learns from the
+lines of `make_lines.py --hindi`, `make_pdf_lines.py --hindi` and `make_scan_lines.py --hindi`, from some
+English ones, and with --marathi from those that these scripts make with --marathi.
 """
 
 import sys
@@ -72,6 +73,17 @@ def with_devanagari(weights: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]
     return out
 
 
+def with_marathi(weights: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """A reader of Hindi as one of Marathi too. Its two letters more start as those that they look like."""
+    last = max((k for k in weights if k.startswith("convs.")), key=lambda k: int(k.split(".")[1])).split(".")[1]
+    like = torch.tensor([devanagari.CLASS[c] for c in ("अ", devanagari.JOINED["न"])])
+    out = dict(weights)
+    for kind, less in ("weight", 0.0), ("bias", 1.0):
+        parts = weights[f"convs.{last}.{kind}"].chunk(HINDI_STEPS)
+        out[f"convs.{last}.{kind}"] = torch.cat([x for part in parts for x in (part, part[like] - less)])
+    return out
+
+
 class ReaderTraining(Training):
     def __init__(self, a):
         self.charset = devanagari.CHARSET if a.hindi else ENGLISH if a.languages is None else CHARSET
@@ -86,14 +98,18 @@ class ReaderTraining(Training):
         few = len(ENGLISH) + 1
         is_english = any(v.ndim == 4 and v.shape[0] == few for k, v in weights.items() if k.startswith("convs."))
         if self.a.hindi:
-            return with_devanagari(weights) if is_english else weights
+            shapes = HINDI_STEPS * (self.classes - len(devanagari.MARATHI))
+            knows_hindi = any(v.ndim == 4 and v.shape[0] == shapes for k, v in weights.items() if k.startswith("convs."))
+            return with_devanagari(weights) if is_english else with_marathi(weights) if knows_hindi else weights
         return with_more_letters(weights) if is_english and self.classes > few else weights
 
     def batches(self):
         lines, a = DATA / "lines", self.a
         if a.hindi:
-            counts = {lines / a.data: SHARDS - 1 - a.real - a.modern, lines / "hindi-real": a.real,
-                      lines / "hindi-pdf": a.modern, lines / "pdf": 1}
+            old = a.real // 2 if a.marathi else 0
+            counts = {lines / a.data: SHARDS - 1 - a.real - a.modern - 2 * a.marathi, lines / "hindi-real": a.real - old,
+                      lines / "hindi-pdf": a.modern, lines / "marathi": a.marathi, lines / "marathi-real": old,
+                      lines / "marathi-pdf": a.marathi, lines / "pdf": 1}
             return ahead(iter(Lines(counts, self.step + a.seed, a.columns, encode=devanagari.encode)))
         if a.languages is not None:
             counts = {lines / a.data: SHARDS - a.real - a.modern - a.languages, lines / "latin-pdf": a.languages,
@@ -160,6 +176,7 @@ def main():
     p.add_argument("--short", type=int, default=0, help="and how many more have only a number or a word on each line")
     p.add_argument("--languages", type=int, help="the reader of all languages; how many of the shards are from their PDFs")
     p.add_argument("--hindi", action="store_true", help="the reader of Hindi; one more of the shards is from English PDFs")
+    p.add_argument("--marathi", type=int, default=0, help="how many shards are lines in Marathi, and as many from PDFs in it")
     p.add_argument("--check", nargs="*", default=["val-clean", "val-mixed"])
     p.add_argument("--check-lines", type=int, default=2000)
     p.set_defaults(data="train", steps=20000, rate=3e-3, every=2000)

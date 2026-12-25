@@ -10,7 +10,7 @@ use netra::crc::Crc;
 use netra::ctc::{Char, Decoder};
 use netra::cut::{Cutter, Frame, Place, finder_scale, widen};
 use netra::dashes::reach_dashes;
-use netra::devanagari::{LONG, SPACED, has_headline, spell};
+use netra::devanagari::{LONG, SPACED, has_headline, language_of, plain, spell};
 use netra::heads::find_kinds;
 use netra::hyphens::{body_lines, gain, mark_joints};
 use netra::langid::{Evidence, Languages, respelled};
@@ -698,20 +698,33 @@ fn languages(out: &mut String, folder: &str) {
 }
 
 /// Shapes of Devanagari: letters, some that join the next one, signs and a hook.
-const SHAPES: [u32; 15] = [
+const SHAPES: [u32; 16] = [
     0x915, 0x930, 0x95C, 0x905, 0xE900, 0xE91A, 0xE926, 0x93F, 0x93E, 0x940, 0x902, 0xE940, 0x20,
-    0x61, 0x967,
+    0x61, 0x967, 0xE941,
+];
+const DEVANAGARI: [&str; 8] = [
+    "यह एक है और वह भी है",
+    "हे एक काम आहे, आणि ते झाले",
+    "मुलांना शाळेच्या",
+    "काला घोड़ा",
+    "चा ची चे",
+    "बात",
+    "शाळा है",
+    "Figure आकृती १",
 ];
 
 fn shapes(out: &mut String) {
     for n in 0..150 {
         let shape = |k: i64| {
-            let char = char::from_u32(SHAPES[(mix(k, n) % 15) as usize]).unwrap_or(' ');
+            let char = char::from_u32(SHAPES[(mix(k, n) % 16) as usize]).unwrap_or(' ');
             Char { char, class: 0, confidence: 1.0, x0: 0.0, x1: 0.0 }
         };
         let mut chars: Vec<Char> = (0..mix(n, 1) % 14).map(shape).collect();
         spell(&mut chars);
         let _ = writeln!(out, "shapes {}|", chars.iter().map(|char| char.char).collect::<String>());
+    }
+    for text in DEVANAGARI {
+        let _ = writeln!(out, "in {} {}", language_of(vec![text.chars()]), plain(text));
     }
     out.push_str("headlines ");
     for n in 0..120 {

@@ -36,6 +36,7 @@ class Style:
     apart: float = 0.0  # ems of space around ; : ! ? and inside quotes, as in old books
     stop: float = 0.0  # more ems of space after a sentence, as in old books and from typewriters
     small: float = 0.78  # size of small capitals, in that of the capitals
+    language: str | None = None  # some letters have another shape in some languages
     latin: Font | None = None  # English words are in this font, if the others are in another script
 
     @property
@@ -84,8 +85,8 @@ class Pen:
                 self.draw.text(at, c, font=face, fill=shade, anchor="ls")
                 x += face.getlength(c) + style.tracking
             return x
-        self.draw.text((x, y), text, font=face, fill=tone, anchor="ls")
-        return x + face.getlength(text)
+        self.draw.text((x, y), text, font=face, fill=tone, anchor="ls", language=style.language)
+        return x + face.getlength(text, language=style.language)
 
     def word(self, x, y, text, font: Font, style: Style, tone=255):
         size = style.size

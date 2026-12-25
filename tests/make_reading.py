@@ -496,14 +496,26 @@ def languages():
 
 
 # Shapes of Devanagari: letters, some that join the next one, signs and a hook.
-SHAPES = [0x915, 0x930, 0x95C, 0x905, 0xE900, 0xE91A, 0xE926, 0x93F, 0x93E, 0x940, 0x902, 0xE940, 0x20, 0x61, 0x967]
+SHAPES = [0x915, 0x930, 0x95C, 0x905, 0xE900, 0xE91A, 0xE926, 0x93F, 0x93E, 0x940, 0x902, 0xE940, 0x20, 0x61, 0x967, 0xE941]
+DEVANAGARI = [
+    "यह एक है और वह भी है",
+    "हे एक काम आहे, आणि ते झाले",
+    "मुलांना शाळेच्या",
+    "काला घोड़ा",
+    "चा ची चे",
+    "बात",
+    "शाळा है",
+    "Figure आकृती १",
+]
 
 
 def shapes():
-    """The text of made-up shapes, and which lines have a headline."""
+    """The text of made-up shapes, the languages of some lines, and which lines have a headline."""
     for n in range(150):
         given = [chr(SHAPES[int(mix(k, n)) % len(SHAPES)]) for k in range(int(mix(n, 1)) % 14)]
         yield f"shapes {devanagari.spelled(''.join(given))}|"
+    for text in DEVANAGARI:
+        yield f"in {devanagari.language_of(text)} {devanagari.plain(text)}"
     found = ""
     for n in range(120):
         y, x = np.mgrid[0:32, 0 : 20 + int(mix(n, 1)) % 200].astype(np.int64)

@@ -8,8 +8,9 @@ the words that stand in its place there. The result is DATA/lines/real, in the s
 make_lines.py describes, and DATA/lines/real-test from books that training never sees.
 
     python train/make_scan_lines.py --hindi --models models --workers 4
+    python train/make_scan_lines.py --marathi --models models --workers 4
 
-makes DATA/lines/hindi-real and hindi-real-test from the scans that fetch_hindi.py got.
+make DATA/lines/hindi-real, hindi-real-test and the same for Marathi from the scans that fetch_hindi.py got.
 """
 
 import argparse
@@ -221,7 +222,7 @@ def lines_of(job) -> tuple[str, list, int, float]:
         _state["models"] = pipeline.Models(f"{folder}/finder.ntr", f"{folder}/reader.ntr", wanted=language)
     models = _state["models"]
     try:
-        book = Book((SCANS / f"{item}.txt").read_text() if language == "hi" else book_text(number))
+        book = Book((SCANS / f"{item}.txt").read_text() if language in devanagari.LANGUAGES else book_text(number))
     except OSError:
         return split, [], 0, 0.0
     lines, count, wrong, length = [], 0, 0, 0
@@ -230,7 +231,7 @@ def lines_of(job) -> tuple[str, list, int, float]:
         page = FastPage(grey, 200)
         found = models.read(grey)
         count += len(found)
-        for line, true in zip(found, match(book, [x.text for x in found], hindi_knows if language == "hi" else is_english)):
+        for line, true in zip(found, match(book, [x.text for x in found], hindi_knows if language in devanagari.LANGUAGES else is_english)):
             if true is None:
                 continue
             crop = page.cut(line.place)
@@ -251,16 +252,18 @@ def main():
     p.add_argument("--list", default=LIST.name, help="which list in train/data_sources")
     p.add_argument("--name", default="", help="of the list, for its shards and its folder of test lines")
     p.add_argument("--hindi", action="store_true", help="the books of scans_hindi.tsv")
+    p.add_argument("--marathi", action="store_true", help="the books of scans_marathi.tsv")
     a = p.parse_args()
-    a.list = "scans_hindi.tsv" if a.hindi else a.list
+    ours = "hi" if a.hindi else "mr" if a.marathi else None
+    a.list = f"scans_{devanagari.LANGUAGES[ours]}.tsv" if ours else a.list
     rows = [r.split("\t") for r in (SOURCES / a.list).read_text().splitlines()[1:][a.first :][: a.books]]
     # The generator prints words of these books, and some of them only for tests.
-    printed = {r.split("\t")[0] for path in SOURCES.glob("books*.tsv") for r in path.read_text().splitlines()}
-    rows = [r for r in rows if r[0] not in printed or a.hindi and r[2] == "train"]
-    jobs = [(r[0], r[1], r[2], a.models, "hi" if a.hindi else "auto", first)
+    printed = {r.split("\t")[0]: r.split("\t")[1] for path in SOURCES.glob("books*.tsv") for r in path.read_text().splitlines()}
+    rows = [r for r in rows if r[0] not in printed or ours and printed[r[0]] == r[2]]
+    jobs = [(r[0], r[1], r[2], a.models, ours or "auto", first)
             for r in rows for first in range(0, len([*(SCANS / r[1]).glob("*[0-9].png")]), PAGES)]
     waiting, shards, total, read, start = {"train": [], "test": []}, Counter(), 0, 0, time.time()
-    kind = "hindi-real" if a.hindi else "real"
+    kind = f"{devanagari.LANGUAGES[ours]}-real" if ours else "real"
     folders = {"train": DATA / "lines" / kind, "test": DATA / "lines" / f"{kind}-test{a.name and '-'}{a.name}"}
     for folder in folders.values():
         folder.mkdir(parents=True, exist_ok=True)

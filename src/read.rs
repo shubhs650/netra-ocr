@@ -7,7 +7,7 @@ use crate::clean::{Image, Ink, halve};
 use crate::ctc::{Char, Decoder, Span};
 use crate::cut::{Cutter, Frame, LINE_HEIGHT, Place, finder_scale, widen};
 use crate::dashes::reach_dashes;
-use crate::devanagari::{HOOK, LONG, SPACED, has_headline, is_devanagari, is_in_word, spell};
+use crate::devanagari::{self, HOOK, LONG, SPACED, has_headline, is_devanagari, is_in_word, spell};
 use crate::heads::{find_kinds, mark_heads, upright_boxes};
 use crate::hyphens::mark_joints;
 use crate::langid::{Evidence, Languages, respelled};
@@ -97,9 +97,6 @@ enum Set {
     LatinAlone,
     Devanagari,
 }
-
-/// The language that the readers of Devanagari know.
-const HINDI: &str = "hi";
 
 /// What reads the lines of some languages.
 struct Reader {
@@ -248,10 +245,11 @@ impl Models {
             wanted: String::from(language),
             sees_look: false,
         };
-        if ["", HINDI].contains(&language) {
+        let is_ours = devanagari::LANGUAGES.contains(&language);
+        if language.is_empty() || is_ours {
             models.devanagari = Later::new(format!("{}/devanagari", folder));
         }
-        if !["en", HINDI].contains(&language) {
+        if language != "en" && !is_ours {
             models.latin = Later::new(format!("{}/latin", folder));
         }
         if let Some(latin) = &models.latin {
@@ -259,7 +257,7 @@ impl Models {
         }
         let is_known = match language {
             "" | "en" => true,
-            HINDI => models.devanagari.is_some(),
+            _ if is_ours => models.devanagari.is_some(),
             _ => models.languages.as_ref().is_some_and(|languages| languages.has(language)),
         };
         check(is_known, "there are no models for this language")?;
@@ -284,7 +282,9 @@ impl Models {
         let english = || vec![String::from("en")];
         let latin = self.languages.as_ref();
         let mut names = latin.map_or_else(english, |languages| languages.names().to_vec());
-        names.extend(self.devanagari.iter().map(|_| String::from(HINDI)));
+        if self.devanagari.is_some() {
+            names.extend(devanagari::LANGUAGES.iter().map(|name| String::from(*name)));
+        }
         names
     }
 
@@ -316,7 +316,7 @@ impl Models {
     fn first_set(&self) -> Set {
         match self.wanted.as_str() {
             "" | "en" => Set::English,
-            HINDI => Set::Devanagari,
+            wanted if devanagari::LANGUAGES.contains(&wanted) => Set::Devanagari,
             _ => Set::Latin,
         }
     }
@@ -357,7 +357,7 @@ impl Models {
             lines().into_iter().map(|line| line.filter(|&char| test(char)).count()).sum()
         };
         if count(&is_devanagari) > count(&|char| char.is_ascii_alphabetic()) {
-            return String::from(HINDI);
+            return String::from(devanagari::language_of(lines()));
         }
         let Some(languages) = &self.languages else { return String::new() };
         let mut evidence = Evidence::default();
@@ -365,11 +365,11 @@ impl Models {
         String::from(languages.name(&evidence))
     }
 
-    /// The language model for pages in a language. That of Hindi knows shapes, and not text.
+    /// The language model for pages in a language. That of Devanagari knows shapes, and not text.
     fn language_model(&self, name: &str) -> Option<&Language> {
         let set = match name {
             "" | "en" => Set::English,
-            HINDI => return None,
+            _ if devanagari::LANGUAGES.contains(&name) => return None,
             _ => Set::Latin,
         };
         self.helper(set).map(|helper| &helper.language)
