@@ -49,7 +49,7 @@ class Wear:
         rows = (torch.arange(h, device=self.device) + 0.5).view(1, h, 1)
         columns = (torch.arange(w, device=self.device) + 0.5).view(1, 1, w)
         flat = lambda t: t.view(n, 1, 1)
-        much = 0.3 + 0.7 * flat(level)
+        much = (0.3 + 0.7 * flat(level)) * flat(level).ceil()
         wide = 1 + flat(self.number(n, -0.10, 0.07)) * much  # above 1 the text gets narrower
         wide = torch.maximum(wide, flat(widths.to(x)) / w)  # and it may not run out of the image
         high = 1 + flat(self.number(n, -0.07, 0.09)) * much

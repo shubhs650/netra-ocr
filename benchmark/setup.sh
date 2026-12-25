@@ -38,7 +38,7 @@ check() { # SHA256 FILE
 }
 
 environment score pyarrow pandas numpy pillow pypdfium2 rapidfuzz levenshtein beautifulsoup4 lxml \
-  html5lib fuzzysearch tqdm playwright pylatexenc jiwer==4.0.0 &
+  html5lib fuzzysearch tqdm playwright==1.63.0 pylatexenc jiwer==4.0.0 &
 environment indra indra-ocr==1.3.1 onnxruntime==1.32.0 &
 environment rapid rapidocr==3.10.1 onnxruntime==1.32.0 openvino==2026.5.1 &
 environment ocria1 liteparse==2.22.0 &
