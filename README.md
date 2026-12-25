@@ -94,7 +94,8 @@ which is why it runs in a process of its own, and they say nothing about how goo
 - Running heads are left out by `--format body` in 81% of the benchmark's cases, and by Indra in 90%.
 - A huge title on a page of small text may be missed.
 - 64-bit Linux and Windows on Intel and AMD processors only. The program for Windows is the same source
-  built with `rustc`, so the proofs don't cover it. It gives the same results.
+  built with `rustc`, so the proofs don't cover it. It gives the same results, but for PDFs
+  without fonts of their own, which are drawn with those of the system.
 - Rattle is a research preview that nobody maintains. The same source also builds with `rustc`.
 
 ## Build it yourself
