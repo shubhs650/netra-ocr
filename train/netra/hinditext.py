@@ -6,6 +6,7 @@ import random
 import re
 import unicodedata
 from collections import Counter
+from functools import lru_cache
 
 from babel.dates import format_date
 
@@ -33,6 +34,7 @@ FIELDS = (
 UNITS = "मि॰ली॰|मि॰ग्रा॰|ग्राम|कि॰ग्रा॰|किग्रा|मीटर|कि॰मी॰|किमी|से॰मी॰|सेमी|लीटर|हेक्टेयर|एकड़|प्रतिशत|%|रु॰|रुपये|लाख|करोड़|दिन|वर्ष|माह|घंटे|मिनट|बजे|mg|ml|kg|cm|°C|km".split("|")
 TITLES = "डॉ॰|डॉ.|श्री|श्रीमती|सुश्री|प्रो॰|प्रो.|पं॰|स्व॰|कु॰|मो॰".split("|")
 ITEMS = "क ख ग घ ङ च छ ज झ अ ब स द य".split()
+is_word = lru_cache(1 << 18)(is_known)
 
 
 class HindiText(Text):
@@ -82,7 +84,7 @@ class HindiText(Text):
         for word in words[start:]:
             if n and n + len(word) > length:
                 break
-            if is_known(word):
+            if is_word(word):
                 out.append(word)
                 n += len(word) + 1
         if out and r.random() < 0.09:
