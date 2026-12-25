@@ -62,9 +62,13 @@ def main():
     p.add_argument("--lines", type=Path, default=DATA / "lines", help="where the folders with shards are")
     p.add_argument("--out", type=Path, default=DATA / "packed")
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--there", action="store_true", help="leave out the folders that aren't there")
     a = p.parse_args()
     with ProcessPoolExecutor(a.workers) as pool:
         for name in a.folders:
+            if a.there and not any((a.lines / name).glob("*.npz")):
+                print(f"{name} isn't there", flush=True)
+                continue
             start = time.time()
             print(pack(a.lines / name, a.out / name, pool), f"in {time.time() - start:.0f} s", flush=True)
 

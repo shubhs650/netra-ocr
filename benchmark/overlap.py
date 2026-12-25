@@ -56,7 +56,8 @@ def benchmark() -> dict[str, set[str]]:
         add("omnidoc/" + block.split("#")[0], text)
     for page, text in omnidoc_texts():
         add(page, text)
-    bhl = DATA / "bhl/truth.json"
+    whole, part = DATA / "bhl-full/truth.json", DATA / "bhl/truth.json"
+    bhl = whole if whole.exists() else part
     for page, truth in json.loads(bhl.read_text()).items() if bhl.exists() else ():
         add("bhl/" + page, truth["text"])
     for path in sorted((DATA / "olmocr/pdfs").rglob("*.pdf")):

@@ -5,6 +5,10 @@ Central have their text with its structure in DATA/xml/NAME.xml, too, for `train
     python train/fetch_pdfs.py            the documents that train/data_sources/pdfs_2026.tsv lists
     python train/fetch_pdfs.py --update [SOURCE ...]
                                           looks for documents again, about 10 minutes for all
+    python train/fetch_pdfs.py --more [--update]
+                                          thousands of further papers for the larger readers, in pdfs_more.tsv.
+                                          Only those of arXiv are kept on the disk: `make_pdf_lines.py --more` gets
+                                          each of the others itself.
 
 `make_pdf_lines.py` turns their pages into lines. Every document was first published in 2026, after
 the public OCR benchmarks were made, so none of them can be a page that we are measured on. All of
@@ -35,6 +39,7 @@ from fetch_fonts import get  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
 
 LIST = SOURCES / "pdfs_2026.tsv"
+MORE = SOURCES / "pdfs_more.tsv"
 PDFS = DATA / "pdfs"
 XML = DATA / "xml"
 YEAR = 2026
@@ -57,7 +62,7 @@ def row(name, source, licence, page, url):
                 split="test" if order("split " + name)[0] < 26 else "train")
 
 
-def arxiv(count):
+def arxiv(count, each=6):
     allowed = {"http://creativecommons.org/licenses/by/4.0/": "CC BY 4.0",
                "http://creativecommons.org/publicdomain/zero/1.0/": "CC0 1.0"}
     found = {}
@@ -77,7 +82,7 @@ def arxiv(count):
                 if number and licence and licence[1] in allowed and number[1].startswith(str(YEAR)[2:]):
                     page = f"https://arxiv.org/abs/{number[1]}"
                     papers.append(row(f"arxiv-{number[1]}", "arxiv", allowed[licence[1]], page, f"https://arxiv.org/pdf/{number[1]}"))
-            for paper in pick(papers, 6):
+            for paper in pick(papers, each):
                 found[paper["name"]] = paper
             time.sleep(3)  # as arXiv asks
     return pick(found.values(), count)
@@ -207,6 +212,12 @@ def zenodo(count, each=2):
     return rows
 
 
+def more(known: set[str]) -> list[dict]:
+    """Papers for training that aren't in the first list."""
+    found = pmc(7000, 25) + arxiv(1800, 34)
+    return [r | {"split": "train"} for r in found if r["name"] not in known]
+
+
 SOURCES_OF = {"govuk": (govuk, 170), "nasa": (nasa, 110), "register": (register, 80), "govinfo": (govinfo, 140),
               "pmc": (pmc, 520), "arxiv": (arxiv, 280), "zenodo": (zenodo, 450)}
 
@@ -235,12 +246,32 @@ def fetch(one, url, path, start) -> str:
     return "new"
 
 
+def write_list(path: Path, rows):
+    with open(path, "w", newline="") as f:
+        out = csv.DictWriter(f, FIELDS, delimiter="\t", lineterminator="\n")
+        out.writeheader()
+        out.writerows(sorted(rows, key=lambda r: r["name"]))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--update", nargs="*", choices=list(SOURCES_OF), help="the sources to look through, or all")
+    p.add_argument("--more", action="store_true", help="the list of further papers")
     a = p.parse_args()
     PDFS.mkdir(parents=True, exist_ok=True)
     XML.mkdir(exist_ok=True)
+    if a.more:
+        if a.update is not None:
+            with open(LIST) as f:
+                known = {r["name"] for r in csv.DictReader(f, delimiter="\t")}
+            write_list(MORE, more(known))
+        with open(MORE) as f:
+            rows = [r for r in csv.DictReader(f, delimiter="\t") if r["source"] == "arxiv"]
+        for i, one in enumerate(rows, 1):
+            result = download(one)
+            if i % 50 == 0 or result.startswith("failed"):
+                print(f"{i} of {len(rows)}: {one['name']} {result}", flush=True)
+        return
     if a.update is not None:
         names = a.update or list(SOURCES_OF)
         rows = []
@@ -252,10 +283,7 @@ def main():
             some = find(count)
             print(name, len(some), flush=True)
             rows += some
-        with open(LIST, "w", newline="") as f:
-            out = csv.DictWriter(f, FIELDS, delimiter="\t", lineterminator="\n")
-            out.writeheader()
-            out.writerows(sorted(rows, key=lambda r: r["name"]))
+        write_list(LIST, rows)
     with open(LIST) as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
     # One at a time from arXiv and from Zenodo, and a few at a time from the others.
