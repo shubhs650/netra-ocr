@@ -7,14 +7,16 @@ On whole pages it is level with Indra, the best rival there, but leaves in more 
 
 ## Against the targets
 
-The targets are those of milestone M7, with the stretch target in brackets.
+The targets are those of milestone M7, with the stretch target in brackets. The one for memory is from the
+plan's performance rules.
 
 | Measure | Target | Netra | |
 | --- | --- | --- | --- |
 | One A4 page on one AVX2 core | 250 ms (125 ms) | 198 ms, the median of 40 pages. One in ten takes over 423 ms | Target met |
 | Throughput against Indra Tiny | Faster (2 times) | 3.7 times with AVX2, 5.2 times with AVX-512, on one core | Stretch met |
 | Scaling to all physical cores | 85% (95%) | 84% with AVX2 and 89% with AVX-512, on 4 virtual cores. In other hours of this machine it was 79 to 95% | Not settled: needs a machine with physical cores of its own |
-| Weights | 3 MB (1 MB) | 2.9 MB for English, and 5.4 MB more for 25 other languages | Target met for English only |
+| Weights | 3 MB (1 MB) | 2.9 MB for English, 5.4 MB more for 25 other European languages, and 2.2 MB more for Hindi | Target met for English only |
+| Memory | 64 MB a worker | 74 MB with one worker. Four workers share the weights and take 46 MB each | **Missed with one worker** |
 | OmniDocBench English, edit distance | 0.058 (0.045) | 0.040 | Stretch met |
 | BHL old print, character error | Fewer than Indra Tiny, 5.7% (4.8%) | 3.5% | Stretch met |
 
@@ -23,8 +25,9 @@ because today's Indra Tiny is already better than that.
 
 ## Since v0.1
 
-The same pages, read by v0.1 and by this version, and compared page by page with
-`benchmark/compare.py`. A change whose range includes 0 may be chance.
+The same pages, read by v0.1 and by version 0.4, and compared page by page with
+`benchmark/compare.py`. A change whose range includes 0 may be chance. Version 0.5 has the same scores and
+speed as 0.4 ([see below](#about-these-numbers)), so only its memory is new here.
 
 | Measure | v0.1 | Now | Change |
 | --- | ---: | ---: | --- |
@@ -37,10 +40,12 @@ The same pages, read by v0.1 and by this version, and compared page by page with
 | olmOCR-bench, old scans | 29.3% | 29.5% | Within chance (1.7 points worse to 1.6 better) |
 | Pages a second on one core, AVX2 | 4.43 | 4.42 | Same |
 | Pages a second on one core, AVX-512 | 6.12 | 6.16 | Same |
-| Memory of a process with one worker | 61 MB | 71 MB | **10 MB more**. The plan's goal is 64 MB |
+| Memory of a process with one worker | 61 MB | 74 MB | **13 MB more**. It was 71 MB with 0.4 |
 
-- **Memory:** version 0.4 reads 25 more languages, and loads their models when a page seems to need them.
-  Among these pages a handwritten letter does that. Without it, one worker takes 65 MB.
+- **Memory:** the models for other languages are loaded when a page seems to need them, and then stay.
+  Though these 40 pages are English, some of them do that: printed ones load the 25 European languages, which
+  adds 8 MB, and a handwritten letter loads Hindi, which adds 3 MB. Without any other language, one worker
+  takes 63 MB.
 - One image of a typed letter is read clearly worse than by v0.1. It shows two pages side by side, whose
   lines are read in turn.
 - An earlier version, `af68f87`, had 4.2% on old print and 84.8% on long tiny text, because it joined lines
@@ -50,9 +55,18 @@ The same pages, read by v0.1 and by this version, and compared page by page with
 
 ## About these numbers
 
-These are results of 25 December 2026, with the engine and weights of commit `615bd21`, from which version
-0.4 is packed. Indra Tiny and Tesseract ran beside it for the speeds. All else about the rivals is from
-the day before.
+These are results of 25 December 2026, with the engine and weights of commit `615bd21`, which is version
+0.4. Indra Tiny and Tesseract ran beside it for the speeds. All else about the rivals is from the day
+before.
+
+Version 0.5 adds Hindi, and was compared with 0.4 at commit `a2bb185`:
+
+- **Errors:** 9 of the 9,694 images give another text, and every score stays the same to four digits.
+- **Speed:** the same within chance. Both versions took turns five times. On one core, 0.5 read 3% more
+  pages a second with AVX2 and 1% more with AVX-512, and on four cores 2% more and 2% fewer. The runs of one
+  version differ by up to 14%.
+- **Memory:** 74 MB with one worker, where 0.4 takes 71 MB. With four workers in one process, both take about
+  185 MB.
 
 The machine is a cloud VM with 4 virtual cores of an Intel Xeon at 2.1 GHz, which has AVX-512 VNNI, and
 15 GB of memory. Every engine may use what the CPU has, and "Netra on AVX2" shows ours without AVX-512.
@@ -100,9 +114,9 @@ Pages per second are the middle one of three runs, and page times come from the 
 PP-OCRv6 small and OCRia-nano-1.5 ran once.
 
 - The memory is the peak of a process with one worker, because here every engine has one process per core.
-  Netra needs a seventh of Indra Tiny's.
+  The table has version 0.4. Version 0.5 takes 74 MB, less than a sixth of Indra Tiny's.
 - As `ocr` runs it, Netra has one process whose workers share the weights. With four workers that takes
-  182 MB on these pages, or 46 MB a worker.
+  about 185 MB on these pages, or 46 MB a worker. Runs differ, from 181 to 190 MB.
 - Very large pages take more, up to 322 MB for a process with one worker on the pages of olmOCR-bench.
 - Tesseract is much closer to Indra here than in Indra's own test. Here its model is loaded only
   once, and not for every page.
@@ -251,4 +265,5 @@ Each rival got the fastest setup found that costs no accuracy, with one thread p
 - PDF rendering isn't in these times. It takes the same time for every engine.
 - Tables, formulas, handwriting and other languages than English aren't goals of Phase 0. Over half of
   the BHL pages aren't English. They are the only test here of the languages that version 0.4 adds, in
-  French, German and Latin.
+  French, German and Latin. No page here is in
+  Hindi. The [model card](https://github.com/shubhs650/netra-ocr/blob/main/docs/MODEL_CARD.md) has numbers for it.
