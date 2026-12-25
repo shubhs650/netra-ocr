@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from . import devanagari
+from .dashes import reach_dashes
 from .heads import BODY, Seen, find_kinds
 from .hyphens import Joint, Split, find_joints
 from .langid import Languages, rows_of
@@ -1294,7 +1295,9 @@ class Models:
         if cropped is None:
             return [], frame
         image, frame = cropped
-        return find_lines(run(self.finder, image)), frame
+        fits = find_lines(run(self.finder, image))
+        reach_dashes(fits, image)
+        return fits, frame
 
     def try_turn(self, page: Page, turn: Turn) -> Attempt:
         """Finds the lines after a turn, and reads a few of them, also upside down if need be."""

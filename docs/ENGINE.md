@@ -21,6 +21,7 @@ has the design and its reasons.
 | `hyphens.rs` | Words that a line's end splits |
 | `clean.rs`, `skew.rs`, `cut.rs` | From grey to ink, the page's turn and slope, and sampling from it |
 | `lines.rs`, `ctc.rs`, `order.rs` | Line boxes, decoding, and reading order |
+| `dashes.rs` | Adds the minus signs and hyphens beside a line that its box has missed |
 | `heads.rs` | Which lines are running heads, footers and page numbers |
 | `sideways.rs` | Finds the letters that text running up or down the page leaves among the lines |
 | `choose.rs` | Which of several texts for a doubtful line two readers and the language model find likeliest |
