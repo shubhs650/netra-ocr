@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# usage: train/gpu/rehearse.sh [PLAN]
+#
+# Runs every job of the plan in miniature on this computer, in 5 to 10 minutes: a dozen steps of each training, and a
+# few books, papers and shards. It needs what `upload.sh` would send in ../netra-data/lines, and the fonts and texts.
+# The results are worthless. It shows that each command works and finds what the ones before it left.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+plan=$(realpath "${1:-train/gpu/plan.toml}")
+data=$(realpath "${NETRA_DATA:-../netra-data}")
+small=$(mktemp -d "${TMPDIR:-/tmp}/rehearsal.XXXX")
+trap 'rm -rf "$small"' EXIT
+mkdir -p "$small/lines" "$small/work" "$small/runs"
+for part in fonts text pdfs scans; do [ -e "$data/$part" ] && ln -s "$data/$part" "$small/$part"; done
+for facts in "$data"/fonts*.json; do [ -e "$facts" ] && cp "$facts" "$small"; done
+# One shard of each kind is enough.
+for kind in "$data"/lines/*/; do
+  first=$(find "$kind" -name '*.npz' | sort | head -n 1)
+  [ -n "$first" ] && mkdir -p "$small/lines/$(basename "$kind")" && ln -s "$first" "$small/lines/$(basename "$kind")/"
+done
+rm -rf "$small"/lines/{real-more,real-languages,pdf-more,latin-pdf,broad-more} # the jobs make these
+touch "$small/work/uploaded"
+export NETRA_DATA=$small REHEARSAL=1 OMP_NUM_THREADS=1 OPENCV_LOG_LEVEL=ERROR
+export SMALL_TRAIN="--steps 12 --checks 1 --columns 2500 --check-lines 12 --loaders 1"
+export SMALL_SPEED="--columns 2048 --seconds 1" SMALL_BOOKS="--books 2" SMALL_PAPERS="--documents 2" SMALL_SHARDS=1
+python train/gpu/supervise.py "$plan" --work "$small/work" --cores "${CORES:-12}" --every 0.5 --wait 1 --patience 0.02
+python - "$small/work" <<'P'
+import json, sys
+from pathlib import Path
+work = Path(sys.argv[1])
+jobs = json.loads((work / "state.json").read_text())["jobs"]
+bad = [name for name, job in jobs.items() if job["state"] != "done"]
+for name in bad:
+    log = work / "logs" / f"{name}.log"
+    print(f"\n--- {name}: {jobs[name]['state']}", log.read_text()[-1500:] if log.exists() else "never started", sep="\n")
+print(f"{len(jobs) - len(bad)} of {len(jobs)} jobs worked")
+sys.exit(bool(bad))
+P

@@ -37,7 +37,8 @@ def benchmark() -> dict[str, set[str]]:
 
     for block, text in json.loads((DATA / "omnidoc/truth.json").read_text()).items():
         add("omnidoc/" + block.split("#")[0], text)
-    for page, truth in json.loads((DATA / "bhl/truth.json").read_text()).items():
+    whole = DATA / "bhl-full/truth.json"
+    for page, truth in json.loads((whole if whole.exists() else DATA / "bhl/truth.json").read_text()).items():
         add("bhl/" + page, truth["text"])
     for path in sorted((DATA / "olmocr/pdfs").rglob("*.pdf")):
         text = subprocess.run(["pdftotext", "-q", path, "-"], capture_output=True).stdout

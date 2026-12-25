@@ -8,6 +8,7 @@ A plan is a file with one [[job]] for each:
     name      also of its log, WORK/logs/NAME.log
     command   for the shell, started in the repository
     after     names of jobs that have to be done before
+    ended     names of jobs that have to be over before, done or not
     memory    of the GPU, in GB. Jobs run side by side as long as the memory, the cores and the slots last.
     cores     that it keeps busy
     hours     that it is expected to take, for the forecast
@@ -15,7 +16,7 @@ A plan is a file with one [[job]] for each:
               other work can start, and goes on afterwards, so its command has to go on from where it was.
 
 The plan is read again when it changes, so jobs can be added while others run. A job that fails starts again,
-three times at most, and holds up only those that come after it. A job that is done isn't run again, also not
+three times at most, and holds up only those that need it. A job that is done isn't run again, also not
 after a restart of the machine. WORK/state.json always tells how things stand. Files in WORK/orders do the
 rest: `stop` ends everything, `skip-NAME` drops a job, `again-NAME` runs one again.
 """
@@ -32,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TRIES = 3
-KNOWN = {"name", "command", "after", "memory", "cores", "hours", "filler"}
+KNOWN = {"name", "command", "after", "ended", "memory", "cores", "hours", "filler"}
 
 
 def read_plan(path: Path) -> dict[str, dict]:
@@ -44,11 +45,11 @@ def read_plan(path: Path) -> dict[str, dict]:
             raise ValueError(f"job {job.get('name')}: {'unknown ' + str(unknown) if unknown else 'no name or command'}")
         if job["name"] in jobs:
             raise ValueError(f"two jobs are called {job['name']}")
-        jobs[job["name"]] = {"after": [], "memory": 0, "cores": 1, "hours": 0, "filler": False} | job
+        jobs[job["name"]] = {"after": [], "ended": [], "memory": 0, "cores": 1, "hours": 0, "filler": False} | job
     done: set[str] = set()
     left = dict(jobs)
     while left:
-        ready = [n for n, j in left.items() if set(j["after"]) <= done]
+        ready = [n for n, j in left.items() if {*j["after"], *j["ended"]} <= done]
         if not ready:
             raise ValueError(f"these jobs wait for each other, or for one that isn't there: {', '.join(left)}")
         done |= set(ready)
@@ -172,7 +173,8 @@ class Supervisor:
         now = time.time()
         found = [n for n, j in self.plan.items()
                  if self.of(n)["state"] == "waiting" and self.of(n).get("not_before", 0) <= now
-                 and all(self.of(m)["state"] in ("done", "skipped") for m in j["after"])]
+                 and all(self.of(m)["state"] in ("done", "skipped") for m in j["after"])
+                 and all(self.of(m)["state"] in ("done", "skipped", "failed") for m in j["ended"])]
         return sorted(found, key=lambda n: self.plan[n]["filler"])
 
     def fits(self, name: str, beside: list[str]) -> bool:

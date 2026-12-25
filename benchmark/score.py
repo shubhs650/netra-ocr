@@ -17,7 +17,7 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("NETRA_BENCH_HOME", Path.home() / "netra-bench"))
 RESULTS = HOME / "results"
-SETS = ("omnidoc", "omnidoc-margin", "bhl", "olmocr", "olmocr-full")
+SETS = ("omnidoc", "omnidoc-margin", "bhl", "bhl-full", "olmocr", "olmocr-full")
 PARTS = ("multi_column", "long_tiny_text", "old_scans", "headers_footers")  # of olmOCR-bench
 PIECES = 16
 ALL_PARTS = (*PARTS, "table_tests", "arxiv_math", "old_scans_math")
@@ -77,12 +77,12 @@ def omnidoc(engine: str, name: str = "omnidoc") -> dict:
     }
 
 
-def bhl_pages(found: dict[str, dict]) -> dict[str, tuple[str, tuple[int, int]]]:
+def bhl_pages(found: dict[str, dict], name: str = "bhl") -> dict[str, tuple[str, tuple[int, int]]]:
     """Each page's language, and its edits and characters."""
     import gt_docling
     import gt_score
 
-    truth = json.loads((HOME / "data/bhl/truth.json").read_text())
+    truth = json.loads((HOME / f"data/{name}/truth.json").read_text())
     rows = {}
     for page, answer in found.items():
         right = truth[page]
@@ -101,9 +101,9 @@ def bhl_pages(found: dict[str, dict]) -> dict[str, tuple[str, tuple[int, int]]]:
     return rows
 
 
-def bhl(engine: str) -> dict:
+def bhl(engine: str, name: str = "bhl") -> dict:
     """The BHL leaderboard's character error rate: case, ligatures and long s don't count."""
-    rows = list(bhl_pages(outputs("bhl", engine)).values())
+    rows = list(bhl_pages(outputs(name, engine), name).values())
     result = {"pages": len(rows), "character_error": with_range([edits for _, edits in rows], share)}
     for language in ("en", "fr", "de", "la"):
         of = [edits for found_in, edits in rows if found_in == language]
@@ -193,7 +193,7 @@ def score(job: tuple[str, str]) -> tuple[str, str, dict]:
         return name, engine, omnidoc(engine, name)
     if name.startswith("olmocr"):
         return name, engine, olmocr(engine, name)
-    return name, engine, bhl(engine)
+    return name, engine, bhl(engine, name)
 
 
 def main():
