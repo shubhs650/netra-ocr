@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Drives a rented machine through its Jupyter server, as only HTTPS gets out of our own sessions.
+"""Drives a rented machine through its Jupyter server, as only plain HTTPS gets out of our own sessions.
+
+Jupyter's own way to run commands needs WebSockets, which our proxy doesn't support. So commands go there as files,
+and listen.py, which has to run on the machine, carries them out.
 
     export NETRA_POD_URL=https://ID-8888.proxy.runpod.net NETRA_POD_TOKEN=PASSWORD
-    python train/gpu/pod.py run 'nvidia-smi'            a command; its output comes back as it is written
+    python train/gpu/pod.py run 'nvidia-smi'            a command; its output comes back as it is written.
+                                                        It goes on there if this program is stopped.
     python train/gpu/pod.py put FILE.. FOLDER           files or folders. What is there in the same size stays.
     python train/gpu/pod.py get FILE.. FOLDER
     python train/gpu/pod.py setup                       this commit, Python and PyTorch, in /workspace/netra
@@ -15,7 +19,9 @@ The address and the password can also be the two lines of ~/.netra-pod. They nev
 
 import argparse
 import base64
+import codecs
 import json
+import shlex
 import os
 import subprocess
 import sys
@@ -32,6 +38,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HOME = os.environ.get("NETRA_POD_HOME", "/workspace/netra")  # on the machine
 PIECE = 24_000_000  # bytes in one request; the proxy takes up to 100 MB and 100 seconds
 KEPT = Path.home() / ".netra-pod"
+LISTEN = "curl -fsSL https://raw.githubusercontent.com/shubhs650/netra-ocr/main/train/gpu/listen.py | python3 -"
 
 
 class Pod:
@@ -43,7 +50,7 @@ class Pod:
             raise SystemExit("set NETRA_POD_URL and NETRA_POD_TOKEN first")
         at = urllib.parse.urlsplit(url)
         self.url, self.token = f"{at.scheme}://{at.netloc}", token
-        self.kernel = self.root = None
+        self.root = None
 
     def ask(self, path: str, data=None, method=None, tries: int = 4, raw: bool = False, headers={}):
         body = None if data is None else json.dumps(data).encode()
@@ -55,6 +62,8 @@ class Pod:
                     found = r.read()
                 return found if raw else json.loads(found or b"null")
             except urllib.error.HTTPError as error:
+                if error.code in (401, 403):
+                    raise SystemExit("the machine doesn't accept the password in NETRA_POD_TOKEN")
                 if error.code < 500 and error.code != 429:
                     raise
                 problem = error
@@ -67,8 +76,16 @@ class Pod:
 
     def base(self) -> str:
         if self.root is None:
-            # A kernel without a notebook starts there.
-            self.root = self.python("import os; print(os.getcwd())").strip().rstrip("/")
+            above = [str(p).rstrip("/") for p in reversed(Path(HOME).parents)]
+            for root in above:
+                try:
+                    self.ask(f"/api/contents/{urllib.parse.quote(HOME[len(root) + 1 :])}/inbox?content=0")
+                    self.root = root
+                    return root
+                except urllib.error.HTTPError as error:
+                    if error.code != 404:
+                        raise
+            raise SystemExit(f"{HOME}/inbox isn't there. Paste this into a terminal of the machine:\n{LISTEN}")
         return self.root
 
     def named(self, path: str) -> str:
@@ -100,7 +117,7 @@ class Pod:
                 self.ask(f"/api/contents/{name}", data, "PUT", tries=1 if pieces > 1 else 4)
         if self.size(part) != size:
             raise OSError(f"{there} didn't arrive whole")
-        self.python(f"import os; os.replace({part!r}, {there!r})")
+        self.shell(f"mv -f {shlex.quote(part)} {shlex.quote(there)}")
 
     def get(self, there: str, here: Path):
         size = self.size(there)
@@ -108,56 +125,45 @@ class Pod:
             raise SystemExit(f"{there} isn't there")
         here.parent.mkdir(parents=True, exist_ok=True)
         part = here.with_name(here.name + ".part")
-        piece = f"{there}.piece"
+        pieces = f"{HOME}/inbox/{uuid.uuid4().hex}"
+        self.shell(f"mkdir {pieces} && split -a 4 -d -b {PIECE} {shlex.quote(there)} {pieces}/")
         with open(part, "wb") as f:
-            while f.tell() < size:
-                self.python(f"f = open({there!r}, 'rb'); f.seek({f.tell()}); open({piece!r}, 'wb').write(f.read({PIECE})); f.close()")
-                f.write(self.ask(f"/files/{self.named(piece)}", raw=True))
-        self.python(f"import os; os.path.exists({piece!r}) and os.remove({piece!r})")
+            for i in range(-(-size // PIECE)):
+                f.write(self.ask(f"/files/{self.named(f'{pieces}/{i:04}')}", raw=True))
+        self.shell(f"rm -r {pieces}")
+        if part.stat().st_size != size:
+            raise OSError(f"{there} didn't arrive whole")
         part.rename(here)
 
     # Commands.
 
-    def python(self, code: str, show=None) -> str:
-        """Runs Python there, and returns what it prints. `show` gets each piece of it at once."""
-        from websockets.sync.client import connect
-
-        if not self.kernel:
-            self.kernel = self.ask("/api/kernels", {"name": "python3"}, "POST")["id"]
-        session, number = uuid.uuid4().hex, uuid.uuid4().hex
-        address = self.url.replace("http", "ws", 1) + f"/api/kernels/{self.kernel}/channels?session_id={session}"
-        parts = []
-        with connect(address, additional_headers={"Authorization": f"token {self.token}"}, max_size=None, open_timeout=60) as socket:
-            head = {"msg_id": number, "session": session, "username": "", "msg_type": "execute_request", "version": "5.3"}
-            content = {"code": code, "silent": False, "store_history": False, "user_expressions": {}, "allow_stdin": False, "stop_on_error": True}
-            socket.send(json.dumps({"header": head, "parent_header": {}, "metadata": {}, "content": content, "channel": "shell", "buffers": []}))
-            while True:
-                message = json.loads(socket.recv())
-                if message.get("parent_header", {}).get("msg_id") != number:
-                    continue
-                kind, content = message["header"]["msg_type"], message["content"]
-                if kind == "stream":
-                    parts.append(content["text"])
-                    if show:
-                        show(content["text"])
-                elif kind == "error":
-                    raise RuntimeError(f"{content['ename']}: {content['evalue']}")
-                elif kind == "status" and content["execution_state"] == "idle":
-                    return "".join(parts)
-
     def run(self, command: str, quiet: bool = False) -> tuple[int, str]:
-        """Runs a shell command there. It ends with this program, so long work goes to `start`."""
-        mark = uuid.uuid4().hex
-        code = (f"import subprocess, sys\np = subprocess.Popen(['bash', '-c', {command!r}], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)\n"
-                f"for line in p.stdout: print(line, end='', flush=True)\nprint({mark!r}, p.wait())")
-        show = None if quiet else lambda text: print(text.split(mark)[0], end="", flush=True)
-        text, _, code = self.python(code, show).rpartition(mark)
-        return int(code), text
+        """Runs a shell command there. Gives its exit code and what it printed."""
+        name = f"{HOME}/inbox/{uuid.uuid4().hex}"
+        at = self.named(name)
+        self.ask(f"/api/contents/{at}.part", {"type": "file", "format": "text", "content": command + "\n"}, "PUT")
+        self.ask(f"/api/contents/{at}.part", {"path": urllib.parse.unquote(at) + ".sh"}, "PATCH", tries=1)
+        decoder, text, seen, begun, code = codecs.getincrementaldecoder("utf-8")("replace"), "", 0, time.time(), None
+        while code is None:
+            time.sleep(min(3, 0.3 + (time.time() - begun) / 20))
+            if self.size(f"{name}.code") is not None:
+                code = int(self.ask(f"/files/{at}.code", raw=True))
+            size = self.size(f"{name}.log")
+            if size is None and time.time() - begun > 30:
+                raise SystemExit(f"nobody takes commands there. Paste this into a terminal of the machine:\n{LISTEN}")
+            if size and size > seen:
+                log = self.ask(f"/files/{at}.log", raw=True)
+                new, seen = decoder.decode(log[seen:]), len(log)
+                text += new
+                if not quiet:
+                    print(new, end="", flush=True)
+        return code, text
 
-    def close(self):
-        if self.kernel:
-            self.ask(f"/api/kernels/{self.kernel}", method="DELETE")
-            self.kernel = None
+    def shell(self, command: str) -> str:
+        code, text = self.run(command, quiet=True)
+        if code:
+            raise RuntimeError(text[-2000:])
+        return text
 
 
 def put(pod: Pod, files: list[str], folder: str):
@@ -166,23 +172,21 @@ def put(pod: Pod, files: list[str], folder: str):
         inside = [f for f in sorted(name.rglob("*")) if f.is_file()] if name.is_dir() else [name]
         jobs += [(f, f"{folder}/{f.relative_to(name.parent)}") for f in inside]
     folders = sorted({there.rsplit("/", 1)[0] for _, there in jobs})
-    pod.python(f"import os\nfor f in {folders!r}: os.makedirs(f, exist_ok=True)")
-    sizes = json.loads(pod.python(f"import json, os\nprint(json.dumps([os.path.getsize(f) if os.path.exists(f) else -1 for f in {[t for _, t in jobs]!r}]))"))
+    pod.shell(f"mkdir -p {shlex.join(folders)}")
+    # A file that isn't there has the size -1.
+    each = "\n".join(f"stat -c %s {shlex.quote(there)} 2>/dev/null || echo -1" for _, there in jobs)
+    sizes = list(map(int, pod.shell(each).split()))
     todo = [job for job, size in zip(jobs, sizes) if job[0].stat().st_size != size]
     whole, start = sum(f.stat().st_size for f, _ in todo), time.time()
     print(f"{len(todo)} of {len(jobs)} files to send, {whole / 1e9:.2f} GB", flush=True)
 
     def send(job):
         for i in range(4):
-            own = Pod()
-            own.root = pod.base()
             try:
-                return own.put(job[0], job[1])
+                return pod.put(job[0], job[1])
             except (OSError, RuntimeError) as error:
                 problem = error
                 time.sleep(3**i)
-            finally:
-                own.close()
         raise problem
 
     sent = 0
@@ -205,7 +209,7 @@ def setup(pod: Pod):
 
 
 def start(pod: Pod, options: list[str]):
-    code, _ = pod.run(f"cd {HOME}/repo && bash train/gpu/start.sh {HOME} {subprocess.list2cmdline(options)}")
+    code, _ = pod.run(f"cd {HOME}/repo && bash train/gpu/start.sh {HOME} {shlex.join(options)}")
     if code:
         raise SystemExit(code)
 
@@ -217,7 +221,7 @@ def load(path):
     try: return json.load(open(path))
     except (OSError, ValueError): return None
 print(json.dumps([load('{HOME}/data/work/state.json'), [load(f) for f in sorted(glob.glob('{HOME}/data/runs/*/status.json'), key=os.path.getmtime)]]))"""
-    state, runs = json.loads(pod.python(code))
+    state, runs = json.loads(pod.shell(f"python3 -c {shlex.quote(code)}"))
     if not state:
         print("nothing was started yet")
         return
@@ -239,24 +243,21 @@ def main():
     p.add_argument("rest", nargs=argparse.REMAINDER)
     a = p.parse_args()
     pod = Pod()
-    try:
-        if a.what == "run":
-            sys.exit(pod.run(" ".join(a.rest))[0])
-        elif a.what == "put":
-            put(pod, a.rest[:-1], a.rest[-1].rstrip("/"))
-        elif a.what == "get":
-            for name in a.rest[:-1]:
-                pod.get(name, Path(a.rest[-1]) / Path(name).name)
-        elif a.what == "setup":
-            setup(pod)
-        elif a.what == "start":
-            start(pod, a.rest)
-        elif a.what == "status":
-            status(pod)
-        else:
-            pod.python(f"open('{HOME}/data/work/orders/{a.rest[0]}', 'w').close()")
-    finally:
-        pod.close()
+    if a.what == "run":
+        sys.exit(pod.run(" ".join(a.rest))[0])
+    elif a.what == "put":
+        put(pod, a.rest[:-1], a.rest[-1].rstrip("/"))
+    elif a.what == "get":
+        for name in a.rest[:-1]:
+            pod.get(name, Path(a.rest[-1]) / Path(name).name)
+    elif a.what == "setup":
+        setup(pod)
+    elif a.what == "start":
+        start(pod, a.rest)
+    elif a.what == "status":
+        status(pod)
+    else:
+        pod.shell(f"touch {HOME}/data/work/orders/{shlex.quote(a.rest[0])}")
 
 
 if __name__ == "__main__":
