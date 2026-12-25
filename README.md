@@ -21,8 +21,16 @@ modern print PP-OCRv6 makes a quarter to a third fewer errors, at about a ninth 
 
 ## Use it
 
-You need x86-64 Linux, a CPU with AVX2 (most since 2013), and Python 3.9 or later, which opens the PDFs
-with PDFium.
+You need a PC with a CPU with AVX2 (most since 2013).
+
+**On Windows**, unpack `netra-ocr-VERSION-x86_64-windows.zip`, and open a terminal in its folder. It has
+its own Python and PDFium, so nothing has to be installed, and it never uses the network:
+
+```powershell
+.\ocr file.pdf --output new.docx
+```
+
+**On Linux**, Python 3.9 or later opens the PDFs with PDFium:
 
 ```bash
 pip install "pypdfium2>=4.30"
@@ -85,7 +93,8 @@ which is why it runs in a process of its own, and they say nothing about how goo
   Formulas come out as plain characters.
 - Running heads are left out by `--format body` in 81% of the benchmark's cases, and by Indra in 90%.
 - A huge title on a page of small text may be missed.
-- Linux on x86-64 only.
+- 64-bit Linux and Windows on Intel and AMD processors only. The program for Windows is the same source
+  built with `rustc`, so the proofs don't cover it. It gives the same results.
 - Rattle is a research preview that nobody maintains. The same source also builds with `rustc`.
 
 ## Build it yourself
@@ -102,6 +111,7 @@ tools/prove.sh engine    # makes the faster, proved engine in 6 to 10 minutes; n
 | `src/`, `programs/` | The engine and its command line, in Rattle's Rust dialect |
 | `int8/` | The matrix kernels in machine code, with their proof |
 | `page-source/` | Opens PDFs with PDFium |
+| `windows/` | The command for Windows, which `tools/windows.sh` packs |
 | `train/` | Data, training and export of the models, in Python |
 | `benchmark/` | The comparison with other engines |
 | `tests/`, `bench/`, `tools/` | Tests, speed tests and build scripts |

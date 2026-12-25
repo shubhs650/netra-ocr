@@ -27,6 +27,9 @@ sys.path.insert(0, str(ROOT / "page-source"))
 from made_pdf import MadePdf  # noqa: E402
 
 FONT = b"/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>"
+# What tells the places of words, or how sure they are. PDFium draws text.pdf with a font of the system,
+# since the PDF has none, so these differ between two systems.
+WITH_PLACES = ["json", "hocr"]
 FORMATS = {
     "text": "txt", "body": "txt", "markdown": "md", "html": "html", "word": "docx", "excel": "xlsx",
     "json": "json", "hocr": "hocr", "pdf": "pdf",
@@ -90,7 +93,8 @@ def make_documents(folder, more):
     for i, file in enumerate(more):
         shutil.copy(file, folder / f"more-{i + 1}.pdf")
     for name, copy in [
-        ("text.pdf", "Größe – 数.pdf"), ("scan.pdf", "deeper, still/SCAN.PDF"), ("wrong.pdf", "wrong.pdf"),
+        ("scan.pdf", "Größe – 数.pdf"), ("scan.pdf", "deeper, still/SCAN.PDF"), ("wrong.pdf", "wrong.pdf"),
+        *((f"more-{i + 1}.pdf", f"more-{i + 1}.pdf") for i in range(len(more))),
     ]:
         shutil.copy(folder / name, folder / "folder" / copy)
 
@@ -100,11 +104,15 @@ def commands(folder):
     found = list(OTHERS)
     documents = sorted(path.name for path in folder.glob("*.pdf") if path.name != "wrong.pdf")
     for k, (name, options) in enumerate((name, options) for name in documents for options in ([], ["--ocr-all"])):
+        if name == "text.pdf" and options:
+            continue
         for kind, ending in FORMATS.items():
+            if name == "text.pdf" and kind in WITH_PLACES:
+                continue
             to = f"out/{k}-{kind}.{ending}"
             found.append([name, *options, "--format", kind, "--output", to, "--report", to + ".csv"])
     found += [["scan.pdf", *options] for options in ([], ["--pages", "2"], ["--dpi", "120"], ["--cores", "1"])]
-    found += [["text.pdf"], ["text.pdf", "--format", "json", "--pages", "2-9,1"]]
+    found += [["text.pdf"], ["scan.pdf", "--format", "json", "--pages", "2-9,1"]]
     found += [["folder", "--output", f"out/all-{kind}", "--format", kind] for kind in FORMATS]
     # A file that is replaced.
     found += [["again.pdf", "--output", "again.pdf"], ["scan.pdf", "--output", "out/named.html"]]

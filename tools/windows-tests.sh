@@ -30,10 +30,11 @@ run() {
     echo "$t: the same as on Linux"
   done
   "$1/kernel-avx2.exe"
-  if grep -qm1 '^flags.* avx512_vnni' /proc/cpuinfo; then
+  if [[ " $(grep -m1 '^flags' /proc/cpuinfo) " == *" avx512_vnni "* ]]; then
     "$1/kernel-wide.exe"
   else
-    echo "SKIPPED the kernel for AVX-512 VNNI, which this CPU doesn't have"
+    echo "SKIPPED the kernel for AVX-512 VNNI, which this CPU doesn't have:"
+    grep -m1 '^flags' /proc/cpuinfo
   fi
 }
 

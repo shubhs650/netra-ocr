@@ -32,11 +32,17 @@ fn has_avx512_vnni() -> bool {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn CreateJobObjectW(security: *const c_void, name: *const u16) -> *mut c_void;
-    fn SetInformationJobObject(job: *mut c_void, kind: i32, limits: *const Limits, size: u32) -> i32;
+    fn SetInformationJobObject(
+        job: *mut c_void,
+        kind: i32,
+        limits: *const Limits,
+        size: u32,
+    ) -> i32;
     fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
     fn GetCurrentProcess() -> *mut c_void;
     fn SetConsoleCtrlHandler(handler: extern "system" fn(u32) -> i32, is_added: i32) -> i32;
     fn SetErrorMode(mode: u32) -> u32;
+    fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
 }
 
 /// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`, of which only `flags` is used.
@@ -72,9 +78,23 @@ fn end_together() {
     }
 }
 
+/// Ends this program. After a double click, its window would close with it, so this waits until someone
+/// has read what it says. A task that Windows starts by itself has a window of its own, too, but also
+/// arguments, and must never wait.
+fn end(status: i32) -> ! {
+    let mut list = [0; 2];
+    // SAFETY: the list has room for as many numbers as the second argument says.
+    let is_alone = unsafe { GetConsoleProcessList(list.as_mut_ptr(), 2) } == 1;
+    if is_alone && std::env::args_os().len() < 2 {
+        eprintln!("\nThis program is for a terminal. Press Enter to close it.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    exit(status)
+}
+
 fn fail(message: &str) -> ! {
     eprintln!("ocr: {message}");
-    exit(1)
+    end(1)
 }
 
 fn main() {
@@ -95,7 +115,7 @@ fn main() {
         command.env("NETRA_ENGINE", folder.join("engine").join(engine));
     }
     match command.status() {
-        Ok(status) => exit(status.code().unwrap_or(1)),
+        Ok(status) => end(status.code().unwrap_or(1)),
         Err(error) => fail(&format!("{} doesn't start: {error}", command.get_program().display())),
     }
 }
