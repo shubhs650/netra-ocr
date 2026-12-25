@@ -69,12 +69,12 @@ def tidy(text: str) -> str:
     return text.replace("''", '"')
 
 
-def is_printed(grey: np.ndarray, x: float, y: float) -> bool:
+def is_printed(grey: np.ndarray, x: float, y: float, far: int = 6) -> bool:
     """Whether there is ink. Some text in a PDF is only for its makers."""
     if not (0 <= x < grey.shape[1] and 0 <= y < grey.shape[0]):
         return False
     x, y = int(x), int(y)
-    around = grey[max(y - 6, 0) : y + 7, max(x - 6, 0) : x + 7]
+    around = grey[max(y - far, 0) : y + far + 1, max(x - far, 0) : x + far + 1]
     return int(around.max()) - int(around.min()) > 40
 
 

@@ -9,7 +9,8 @@ The documents are those of `fetch_languages.py`. As in `read_pdfs.py`, each of a
 belongs to the line that has its place. Half of the pages are damaged like prints that were scanned. What
 an engine reads beside the text isn't counted, since a picture may have words that the PDF doesn't
 know. Some fonts name wrong characters, so a page where more than a fifth is wrong for the engine and for
-Tesseract doesn't count, and neither does one with many letters that its language doesn't have.
+Tesseract doesn't count, and neither does one with many letters that its language doesn't have, or with
+text that is clearly in another one than its source says.
 """
 
 import argparse
@@ -34,7 +35,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 from fetch_languages import LIST  # noqa: E402
 from fetch_pdfs import PDFS  # noqa: E402
 from make_pdf_lines import MOST_FOREIGN, folded, foreign_letters  # noqa: E402
+from netra.charset import to_charset  # noqa: E402
 from netra.damage import damage  # noqa: E402
+from netra.langid import FOREIGN, Languages  # noqa: E402
 from netra.languages import LANGUAGES  # noqa: E402
 from netra.score import distance  # noqa: E402
 from read_pdfs import DPI, LARGEST, is_printed, tidy, true_chars  # noqa: E402
@@ -42,6 +45,7 @@ from read_pdfs import DPI, LARGEST, is_printed, tidy, true_chars  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 LEAST = 200  # characters on a page
 MOST_WRONG = 0.2
+FAR = 14  # pixels from its center within which a character has ink, also a large O
 
 
 def images(path: Path, count: int, first: int):
@@ -56,12 +60,12 @@ def images(path: Path, count: int, first: int):
             continue
         grey = page.render(scale=DPI / 72, grayscale=True).to_numpy()
         grey = np.ascontiguousarray(grey.reshape(grey.shape[0], grey.shape[1], -1)[..., 0])
-        chars = [c for c in true_chars(page) if is_printed(grey, *c[1:])]
+        chars = [c for c in true_chars(page) if is_printed(grey, *c[1:], FAR)]
         if len(chars) < LEAST:
             continue
         if found % 2:
             grey = damage(255 - grey, random.Random(f"{path.stem} {n}"), 0.5)
-        yield n, grey, chars, bool(found % 2)
+        yield n, grey, chars, page.get_textpage().get_text_bounded(), bool(found % 2)
         found += 1
         if found == count:
             return
@@ -126,12 +130,14 @@ def document(job):
     out = []
     if not found:
         return out
+    table = Languages(Path(a.models, "latin/languages.nli"))
     start = time.time()
-    read = netra(a.program, a.models, [grey for _, grey, _, _ in found], a.options)
+    read = netra(a.program, a.models, [grey for _, grey, *_ in found], a.options)
     seconds = (time.time() - start) / len(found)
-    for (n, grey, chars, is_damaged), (guess, lines) in zip(found, read):
-        text = "".join(c for c, _, _ in chars)
-        if language != "en" and foreign_letters(tidy(text), language) > MOST_FOREIGN * len(text):
+    for (n, grey, chars, text, is_damaged), (guess, lines) in zip(found, read):
+        sums = table.score(to_charset(text))
+        is_other = sums.max() > sums[table.names.index(language)] + FOREIGN
+        if is_other or language != "en" and foreign_letters(tidy(text), language) > MOST_FOREIGN * len(text):
             out.append((name, n, language, is_damaged, None))
             continue
         engines = {"netra": (*match(chars, lines), seconds)}
@@ -170,7 +176,7 @@ def main():
         for some in pool.map(document, jobs):
             for name, n, language, is_damaged, found in some:
                 if not found:
-                    sums[language]["other letters"] += 1
+                    sums[language]["other language"] += 1
                     continue
                 chars, guess, engines = found
                 pages.append((name, n, language, is_damaged, chars, guess, {k: e[:2] + e[3:] for k, e in engines.items()}))
@@ -199,7 +205,7 @@ def main():
             text.append(f"{e} {rate(e, 'chars')}% (clean {rate(e + ' clean', 'clean')}, damaged {rate(e + ' damaged', 'damaged')}, "
                         f"without marks {rate(e + ' letters', 'chars')}), {1000 * s[e + ' seconds'] / s['pages']:.0f} ms a page")
         some = ", ".join(f"{k or 'none'} {v}" for k, v in guesses[language].most_common(4))
-        print("; ".join(text), f"[{some}]" if some else "", f"left out: {s['other letters']} + {s['wrong text']}" if s["other letters"] + s["wrong text"] else "")
+        print("; ".join(text), f"[{some}]" if some else "", f"left out: {s['other language']} + {s['wrong text']}" if s["other language"] + s["wrong text"] else "")
         for e, true, read, name, n in random.Random(0).sample(wrong[language], min(a.show, len(wrong[language]))):
             print(f"    {e:3} {name} {n}\n        {true}\n        {read}")
 
