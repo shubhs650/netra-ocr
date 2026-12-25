@@ -1,8 +1,9 @@
 # Netra OCR
 
 Netra reads printed English and 25 other languages of Europe from PDFs and scans, on ordinary CPUs. It
-needs no GPU, no cloud and no machine learning library: everything after the page image is written from first principles in
-Anthropic's [Rattle](https://github.com/anthropics/rattle) language. Code and weights are Apache 2.0.
+needs no GPU, no cloud and no machine learning library: everything after the page image is written from
+first principles in Anthropic's [Rattle](https://github.com/anthropics/rattle) language. Code and weights
+are Apache 2.0.
 
 | | Netra | Indra Tiny | Tesseract 5.5 |
 | --- | ---: | ---: | ---: |
@@ -34,9 +35,9 @@ its own Python and PDFium, so nothing has to be installed, and it never uses the
 
 ```bash
 pip install "pypdfium2>=4.30"
-curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.3/netra-ocr-0.3-x86_64-linux.tar.gz
-tar -xf netra-ocr-0.3-x86_64-linux.tar.gz
-cd netra-ocr-0.3-x86_64-linux
+curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.4/netra-ocr-0.4-x86_64-linux.tar.gz
+tar -xf netra-ocr-0.4-x86_64-linux.tar.gz
+cd netra-ocr-0.4-x86_64-linux
 ./ocr file.pdf
 ```
 
@@ -71,9 +72,8 @@ Without `--ocr-all`, a page whose own text is sound isn't read from its image.
 2. The engine straightens the page and evens out its contrast.
 3. A small network marks the lines of text, and each line is cut out, 32 pixels high.
 4. A second network reads each line. Lines with a doubtful character are read again by a larger one, and
-   a small language model helps to choose.
-   Pages that aren't in English get other networks, which know 80 more characters. The words of
-   the first lines tell.
+   a small language model helps to choose. Pages that aren't in English get other networks, which know 80
+   more characters. The words of the first lines tell.
 5. The lines are put in reading order.
 6. For Word, Markdown, HTML and JSON, small decision trees find headings, paragraphs, lists, captions and
    tables with their rows and columns. Photos, charts and drawings are found by the ink that isn't text.
