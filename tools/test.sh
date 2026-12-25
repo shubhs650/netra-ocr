@@ -30,6 +30,8 @@ if [ $have_rustc = yes ]; then
   tools/rustc-build.sh "${with_rustc[@]}" >build/tests/rustc.log 2>&1 &
   builds["the tests with rustc"]=$!
 fi
+tools/rattle-build.sh build/tests/netra programs/netra.rs -O3 >build/tests/netra.log 2>&1 &
+builds["the engine"]=$!
 failed=no
 for name in "${!builds[@]}"; do
   wait "${builds[$name]}" || { echo "FAILED to build $name"; failed=yes; }
@@ -68,7 +70,7 @@ if command -v python3 >/dev/null; then
   if python3 -c 'import pypdfium2_raw' 2>/dev/null; then
     python3 tests/folders.py
     # windows/ocr.py is `ocr` for Windows, but runs here, too.
-    export NETRA_ENGINE="$PWD/build/netra"
+    export NETRA_ENGINE="$PWD/build/tests/netra"
     python3 tests/front_ends.py
     python3 tests/folders.py python3 "$PWD/windows/ocr.py"
     unset NETRA_ENGINE
