@@ -9,6 +9,7 @@
 //!
 //! `train/netra/structure.py` is the plain version, and `train/train_structure.py` learns the trees.
 
+use crate::devanagari::plain_page;
 use crate::document::{Cell, Part, ROLES, Role};
 use crate::forest::{Forest, relative};
 use crate::look::{Rule, TILE, Tiles};
@@ -218,6 +219,8 @@ impl Structure {
 
     /// The parts of a page in reading order, without running heads, footers and page numbers.
     pub fn parts(&self, page: &PageText) -> Vec<Part> {
+        let plain = plain_page(page);
+        let page = plain.as_ref().unwrap_or(page);
         let mut parts = Vec::new();
         for mut part in self.units(page) {
             if part.role == Role::Table {

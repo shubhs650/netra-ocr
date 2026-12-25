@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from . import spans
+from .devanagari import plain
 from .structure import NOTHING, is_caption
 
 
@@ -53,7 +54,7 @@ def bands_of(look, inside) -> list[Band]:
         _, _, y, h = lines[i]["place"]
         words = [
             Word(i, w, word[0], word[1], text, word[2], y)
-            for w, (word, text) in enumerate(zip(lines[i]["words"], lines[i]["text"].split(" ")))
+            for w, (word, text) in enumerate(zip(lines[i]["words"], plain(lines[i]["text"]).split(" ")))
         ]
         words = [word for word in words if not is_drawn(word, y, h, look["rules"])]
         if not words:
@@ -476,7 +477,7 @@ def find_grid(look, inside, forests) -> Grid | None:
 def split_title(look, inside, grid: Grid) -> tuple[list[int], list[int]]:
     """Takes the rows with a table's title out of its grid, if they are at its top. Gives the numbers
     of the title's lines and of all others."""
-    start = look["lines"][grid.cells[0].words[0].line]["text"].split(" ")
+    start = plain(look["lines"][grid.cells[0].words[0].line]["text"]).split(" ")
     is_title = is_caption(start[0]) and len(start) > 1 and re.search("[0-9]", start[1])
     narrow = [c.row for c in grid.cells if c.columns < grid.columns]
     count = min(narrow, default=0) if is_title else 0

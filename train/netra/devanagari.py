@@ -86,6 +86,18 @@ def shown(text: str) -> str:
     return ENDS.sub(lambda m: JOINED[m[1]], text)
 
 
+# Words that say what a line is, and what they are in English.
+NAMES = {"चित्र": "figure", "आकृति": "figure", "तालिका": "table", "सारणी": "table", "पृष्ठ": "page"}
+NAME = re.compile(rf"(?<![^ ])({'|'.join(NAMES)})(?![\u0900-\u0963\u0971-\u097f])")
+PLAIN = {c: "क" for c in range(0x900, 0x980) if not 0x964 <= c <= 0x970} | {0x964: ".", 0x965: "."} | {0x966 + i: str(i) for i in range(10)}
+
+
+def plain(text: str) -> str:
+    """The text for what only knows English: with a dot at the end of a sentence, our digits, and any letter for a
+    letter or a sign. It tells headings, lists, tables and the numbers of pages from the rest."""
+    return NAME.sub(lambda m: NAMES[m[1]], text).translate(PLAIN)
+
+
 def closed_up(text: str) -> str:
     """Some print has a gap before the stroke that ends a sentence, and people type a space there or don't."""
     return re.sub(r"(?<=\S) +(?=[।॥])", "", text)

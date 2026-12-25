@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .devanagari import plain
 from .forest import UNIT, relative
 from .truth import KINDS
 
@@ -99,7 +100,7 @@ class Sheet:
         place = np.array([line["place"] for line in lines], np.float64).reshape(n, 4)
         self.x0, self.x1, self.y, self.h = place.T
         self.ends = look["ends"]
-        self.texts = [line["text"] for line in lines]
+        self.texts = [plain(line["text"]) for line in lines]
         self.counts = [max(1, len(t)) for t in self.texts]
         self.words = [t.split(" ") for t in self.texts]
         self.height = max(middle(list(self.h), self.counts), 1e-3)

@@ -5,6 +5,7 @@
 //! says which shapes there are.
 
 use crate::ctc::Char;
+use crate::page::PageText;
 use crate::tensor::Plane;
 
 /// All consonants. The last ones have a dot below.
@@ -37,8 +38,60 @@ const LONG: usize = 20;
 const HEADED: usize = 4;
 const INKED: f32 = 0.35;
 
+/// Words that say what a line is, and what they are in English.
+const NAMES: [(&str, &str); 5] = [
+    ("\u{91A}\u{93F}\u{924}\u{94D}\u{930}", "figure"),
+    ("\u{906}\u{915}\u{943}\u{924}\u{93F}", "figure"),
+    ("\u{924}\u{93E}\u{932}\u{93F}\u{915}\u{93E}", "table"),
+    ("\u{938}\u{93E}\u{930}\u{923}\u{940}", "table"),
+    ("\u{92A}\u{943}\u{937}\u{94D}\u{920}", "page"),
+];
+
 pub fn is_devanagari(char: char) -> bool {
     ('\u{900}'..'\u{980}').contains(&char)
+}
+
+/// Whether it is a letter or a sign on one.
+pub fn is_in_word(char: char) -> bool {
+    is_devanagari(char) && !matches!(char, '\u{964}'..='\u{970}')
+}
+
+fn plain_char(char: char) -> char {
+    match char {
+        '\u{964}' | '\u{965}' => '.',
+        '\u{966}'..='\u{96F}' => (b'0' + (char as u32 - 0x966) as u8) as char,
+        _ if is_in_word(char) => FULL[0],
+        _ => char,
+    }
+}
+
+/// The text for what only knows English: with a dot at the end of a sentence, our digits, and any letter
+/// for a letter or a sign. It tells headings, lists, tables and the numbers of pages from the rest.
+pub fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (i, word) in text.split(' ').enumerate() {
+        out.push_str(if i > 0 { " " } else { "" });
+        let rest =
+            |name: &str| word.strip_prefix(name).filter(|rest| !rest.starts_with(is_in_word));
+        let found = NAMES.iter().find_map(|(name, english)| Some((*english, rest(name)?)));
+        let (start, rest) = found.unwrap_or(("", word));
+        out.push_str(start);
+        out.extend(rest.chars().map(plain_char));
+    }
+    out
+}
+
+/// A page with Devanagari with such texts.
+pub fn plain_page(page: &PageText) -> Option<PageText> {
+    if !page.lines.iter().any(|line| line.text.chars().any(is_devanagari)) {
+        return None;
+    }
+    let mut page = page.clone();
+    for line in &mut page.lines {
+        line.text = plain(&line.text);
+        line.words.iter_mut().for_each(|word| word.text = plain(&word.text));
+    }
+    Some(page)
 }
 
 /// The consonant that joins the next one as this shape.
