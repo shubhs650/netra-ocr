@@ -1,6 +1,6 @@
 # Model card
 
-Netra OCR's models read printed English and 26 other languages in Latin letters from page images. They are trained from scratch by the
+Netra OCR's models read printed English, Hindi, and 26 other languages in Latin letters from page images. They are trained from scratch by the
 programs in `train/`, and their weights are Apache 2.0, like the code.
 
 | File in `models/` | What it does | Parameters | Size | Multiply-adds |
@@ -14,7 +14,7 @@ programs in `train/`, and their weights are Apache 2.0, like the code.
 | `latin/reader.ntr` | Reads lines in other languages than English | 451,000 | 0.53 MB | 87 M for a line of 1,024 pixels |
 | `latin/language.nlm` | Helps with doubtful lines in these languages | 1,370,000 strings | 4.63 MB | |
 
-The engine only loads the folder `latin` once a page needs it. The finder and the readers are networks of convolutions only, with 8-bit weights in most layers.
+The engine only loads the folders `latin` and `devanagari` once a page needs them. The finder and the readers are networks of convolutions only, with 8-bit weights in most layers.
 [MODELS.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/MODELS.md) describes how they are
 trained, [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) how the engine uses
 them, and [LANGUAGE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/LANGUAGE.md) the language model.
@@ -31,7 +31,7 @@ Finnish, Estonian, Latvian, Lithuanian, Turkish, Irish, Maltese and Catalan, and
 
 ## Not meant for
 
-- Handwriting, and scripts other than Latin.
+- Handwriting, and scripts other than Latin and Devanagari.
 - The structure of formulas. Their characters come out as lines of text.
 - Text that nobody checks where a mistake can do harm, such as doses, amounts of money, or decisions
   about people. A wrong digit sometimes looks as sure as a right one. JSON and hOCR give each word's

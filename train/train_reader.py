@@ -92,7 +92,8 @@ class ReaderTraining(Training):
     def batches(self):
         lines, a = DATA / "lines", self.a
         if a.hindi:
-            counts = {lines / a.data: SHARDS - a.real - a.modern, lines / "real": a.real, lines / "hindi-pdf": a.modern - 1, lines / "pdf": 1}
+            counts = {lines / a.data: SHARDS - 1 - a.real - a.modern, lines / "hindi-real": a.real,
+                      lines / "hindi-pdf": a.modern, lines / "pdf": 1}
             return ahead(iter(Lines(counts, self.step + a.seed, a.columns, encode=devanagari.encode)))
         if a.languages is not None:
             counts = {lines / a.data: SHARDS - a.real - a.modern - a.languages, lines / "latin-pdf": a.languages,
@@ -158,7 +159,7 @@ def main():
     p.add_argument("--modern", type=int, default=0, help="and how many are from modern PDFs")
     p.add_argument("--short", type=int, default=0, help="and how many more have only a number or a word on each line")
     p.add_argument("--languages", type=int, help="the reader of all languages; how many of the shards are from their PDFs")
-    p.add_argument("--hindi", action="store_true", help="the reader of Hindi")
+    p.add_argument("--hindi", action="store_true", help="the reader of Hindi; one more of the shards is from English PDFs")
     p.add_argument("--check", nargs="*", default=["val-clean", "val-mixed"])
     p.add_argument("--check-lines", type=int, default=2000)
     p.set_defaults(data="train", steps=20000, rate=3e-3, every=2000)

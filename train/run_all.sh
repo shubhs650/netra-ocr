@@ -148,8 +148,13 @@ if [ ! -f "$data/hindi-pdf.done" ]; then
   python train/make_pdf_lines.py --hindi --workers "$cores" --split test
   touch "$data/hindi-pdf.done"
 fi
-hindi=(--hindi --data hindi --modern 3 --check hindi-val hindi-pdf-test val-clean)
-python train/train_reader.py --run "$size-hindi" --arch "${ARCH:-tall}" --start "$size-reader" "${hindi[@]}" "${again[@]}"
-python train/quantize.py --lines hindi hindi-pdf --reader "$data/runs/$size-hindi/reader.ntr" --out models/devanagari --workers "$cores"
+# The first reader finds the lines of old books, and the second learns from them too.
+hindi=(--hindi --data hindi --arch "${ARCH:-tall}" --check hindi-val hindi-pdf-test val-clean)
+quantize_hindi() { python train/quantize.py --lines hindi hindi-pdf --reader "$data/runs/$1/reader.ntr" --out models/devanagari --workers "$cores"; }
+python train/train_reader.py --run "$size-hindi-1" --start "$size-reader" "${hindi[@]}" --modern 2 "${again[@]}"
+quantize_hindi "$size-hindi-1"
+python train/make_scan_lines.py --hindi --models models --workers "$cores"
+python train/train_reader.py --run "$size-hindi" --start "$size-hindi-1" "${hindi[@]}" --real 2 --modern 2 --seed 100003 "${again[@]}"
+quantize_hindi "$size-hindi"
 python train/read_hindi.py --program build/netra
 echo "Done. The new models are in models/."

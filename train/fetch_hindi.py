@@ -8,7 +8,8 @@ paragraph a line.
 `train/data_sources/pdfs_hindi.tsv` lists the PDFs: papers from Zenodo under CC BY 4.0 that were first
 published in 2026. The texts are what these say where their fonts name the right characters, sentences from
 Tatoeba, and the proofread pages of books from the Hindi Wikisource that were printed until 1930, which
-`books_hindi.tsv` lists.
+`books_hindi.tsv` lists. For some books, `scans_hindi.tsv` names the scan at the Internet Archive that Wikisource
+typed, or another print of the same book. Their pages go to DATA/scans, for `make_scan_lines.py --hindi`.
 """
 
 import argparse
@@ -22,19 +23,22 @@ import time
 import urllib.parse
 import urllib.request
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_fonts import get  # noqa: E402
 from fetch_languages import FIELDS, SENTENCES, download, row  # noqa: E402
 from fetch_pdfs import PDFS, YEAR, order  # noqa: E402
+from fetch_scans import PAGE, SCANS  # noqa: E402
 from netra.devanagari import cleaned, is_known, with_visarga  # noqa: E402
 from netra.hindipdf import paragraphs  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
 
 LIST = SOURCES / "pdfs_hindi.tsv"
 BOOKS = SOURCES / "books_hindi.tsv"
+SCAN_LIST = SOURCES / "scans_hindi.tsv"
+HEIGHT = 2000  # of a scanned page; the Archive doesn't know how large these books were
 TEXT = DATA / "text" / "hindi"
 WIKISOURCE = "https://dumps.wikimedia.org/hiwikisource/latest/hiwikisource-latest-pages-articles.xml.bz2"
 DUMP = DATA / "cache" / "hiwikisource.xml.bz2"
@@ -181,19 +185,78 @@ def documents():
         write(split, "pdfs", list(dict.fromkeys(p for some in parts for p in some)))
 
 
+# ---------------------------------------------------------------------------------------------
+# Scans
+
+
+def fetch_scan(job) -> str:
+    """One page in grey."""
+    import cv2
+    import numpy as np
+
+    item, number = job
+    path = SCANS / item / f"{number}.png"
+    if path.exists():
+        return ""
+    try:
+        image = cv2.imdecode(np.frombuffer(get(PAGE.format(item, number), tries=3), np.uint8), cv2.IMREAD_GRAYSCALE)
+    except OSError as e:
+        return f"{item} {number}: {e}"
+    if image is None:
+        return f"{item} {number}: not an image"
+    if image.shape[0] > HEIGHT:
+        image = cv2.resize(image, (round(image.shape[1] * HEIGHT / image.shape[0]), HEIGHT), interpolation=cv2.INTER_AREA)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(path.with_suffix(".part.png")), image)
+    path.with_suffix(".part.png").rename(path)
+    return ""
+
+
+def scans():
+    """The proofread pages of the books in the list, and their text in DATA/scans/ITEM.txt and, for tests, ITEM/PAGE.txt."""
+    with open(SCAN_LIST) as f:
+        rows = {r["file"]: r for r in csv.DictReader(f, delimiter="\t")}
+    pages = {book: {} for book in rows}
+    for kind, title, text in wiki_pages():
+        book, _, number = title.rpartition("/")
+        if kind == 250 and book in rows and number.isdecimal() and re.search(r'quality level="[34]"', text):
+            pages[book][int(number)] = " ".join(without_markup(text))
+    jobs = []
+    for book, r in rows.items():
+        numbers = sorted(pages[book], key=lambda n: order(f"{book} {n}"))[: int(r["pages"])]
+        SCANS.mkdir(parents=True, exist_ok=True)
+        printed = lambda text: " ".join(with_visarga(cleaned(text.replace("|", "।"))).replace("।।", "॥").split())
+        # What is around the chosen pages helps to find those that are numbered in another way.
+        (SCANS / f"{r['archive']}.txt").write_text(printed(" ".join(pages[book][n] for n in sorted(pages[book]))))
+        if r["split"] == "test":
+            (SCANS / r["archive"]).mkdir(exist_ok=True)
+            for n in numbers:
+                (SCANS / r["archive"] / f"{n - 1}.txt").write_text(printed(pages[book][n]))
+        jobs += [(place, r["archive"], n - 1) for place, n in enumerate(numbers)]
+    # All books' first pages come first, so a stopped run has some of every book.
+    jobs, failed, start = [job[1:] for job in sorted(jobs)], 0, time.time()
+    with ThreadPoolExecutor(5) as pool:
+        for n, why in enumerate(pool.map(fetch_scan, jobs), 1):
+            failed += why != ""
+            if n % 100 == 0 or n == len(jobs):
+                print(f"{n} of {len(jobs)} pages, {failed} failed, {time.time() - start:.0f} s {why}", flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--update", action="store_true")
-    p.add_argument("--only", choices=("pdfs", "texts"))
+    p.add_argument("--only", choices=("pdfs", "texts", "scans"))
     a = p.parse_args()
     if a.update:
         update()
-    elif a.only != "texts":
+    elif a.only in (None, "pdfs"):
         with open(LIST) as f:
             print(Counter(download(list(csv.DictReader(f, delimiter="\t"))).values()))
-    if a.only != "pdfs":
+    if a.only in (None, "texts"):
         texts()
         documents()
+    if a.only in (None, "scans"):
+        scans()
 
 
 if __name__ == "__main__":

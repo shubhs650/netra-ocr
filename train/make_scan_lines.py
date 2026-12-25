@@ -6,6 +6,10 @@
 It reads each page that fetch_scans.py got, finds the page in the book's text, and gives each line
 the words that stand in its place there. The result is DATA/lines/real, in the shards that
 make_lines.py describes, and DATA/lines/real-test from books that training never sees.
+
+    python train/make_scan_lines.py --hindi --models models --workers 4
+
+makes DATA/lines/hindi-real and hindi-real-test from the scans that fetch_hindi.py got.
 """
 
 import argparse
@@ -24,6 +28,7 @@ from fetch_fonts import get  # noqa: E402
 from fetch_scans import LIST, SCANS  # noqa: E402
 from fetch_text import MIRROR  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
+from netra import devanagari  # noqa: E402
 from netra.charset import ENGLISH, plain, to_charset  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
 from netra.score import distance  # noqa: E402
@@ -142,17 +147,25 @@ def snap(text: str, at: int) -> int:
     return at
 
 
-def label(read: str, text: str, start: int, end: int, near: float) -> str | None:
+def is_in_word(c: str) -> bool:
+    return c.isalpha() or devanagari.is_in_word(c)
+
+
+def is_english(text: str) -> bool:
+    return all(c in ENGLISH for c in text)
+
+
+def label(read: str, text: str, start: int, end: int, near: float, knows) -> str | None:
     """The true text of a line that was read as `read`, or `None` if that isn't sure."""
     start = snap(text, start)
     is_split = read.rstrip().endswith("-") and 0 < end < len(text)
-    is_split = is_split and text[end - 1].isalpha() and text[end].isalpha()
+    is_split = is_split and is_in_word(text[end - 1]) and is_in_word(text[end])
     if not is_split:
         end = snap(text, end)
     true = text[start:end].strip()
     if is_split:
         true += "-"
-    if len(true) < 4 or not all(c in ENGLISH for c in true) or re.search(r"[\[\]*|^{}~<>\\]", true):
+    if len(true) < 4 or not knows(true) or re.search(r"[\[\]*|^{}~<>\\]", true):
         return None
     a, b = plain(true), plain(read)
     if distance(a.lower(), b.lower()) > near * len(a):
@@ -163,8 +176,12 @@ def label(read: str, text: str, start: int, end: int, near: float) -> str | None
     return true
 
 
-def match(book: Book, reads: list[str]) -> list[str | None]:
-    """The true text of each of a page's lines."""
+def hindi_knows(text: str) -> bool:
+    return all(map(devanagari.is_known, text.split()))
+
+
+def match(book: Book, reads: list[str], knows=is_english) -> list[str | None]:
+    """The true text of each of a page's lines, if the reader `knows` its characters."""
     whole = " ".join(reads)
     found = book.find(whole)
     if found is None:
@@ -175,12 +192,12 @@ def match(book: Book, reads: list[str]) -> list[str | None]:
     for read in reads:
         spans.append((int(at[start]), int(at[start + len(read)])))
         start += len(read) + 1
-    labels = [label(r, text, a, b, MOST_WRONG) for r, (a, b) in zip(reads, spans)]
+    labels = [label(r, text, a, b, MOST_WRONG, knows) for r, (a, b) in zip(reads, spans)]
     if sum(x is not None for x in labels) < 0.5 * len(labels):
         return [None] * len(reads)
     for i in range(1, len(labels) - 1):
         if labels[i] is None and labels[i - 1] and labels[i + 1]:
-            labels[i] = label(reads[i], text, *spans[i], MOST_WRONG_BETWEEN)
+            labels[i] = label(reads[i], text, *spans[i], MOST_WRONG_BETWEEN, knows)
     return labels
 
 
@@ -195,15 +212,15 @@ def lines_of(job) -> tuple[str, list, int, float]:
     from netra import pipeline
     from netra.fastpage import FastPage
 
-    number, item, split, folder = job
+    number, item, split, folder, language = job
     cv2.setNumThreads(1)
     torch.set_num_threads(1)
     pipeline.Page = FastPage
     if not _state:
-        _state["models"] = pipeline.Models(f"{folder}/finder.ntr", f"{folder}/reader.ntr")
+        _state["models"] = pipeline.Models(f"{folder}/finder.ntr", f"{folder}/reader.ntr", wanted=language)
     models = _state["models"]
     try:
-        book = Book(book_text(number))
+        book = Book((SCANS / f"{item}.txt").read_text() if language == "hi" else book_text(number))
     except OSError:
         return split, [], 0, 0.0
     lines, count, wrong, length = [], 0, 0, 0
@@ -212,7 +229,7 @@ def lines_of(job) -> tuple[str, list, int, float]:
         page = FastPage(grey, 200)
         found = models.read(grey)
         count += len(found)
-        for line, true in zip(found, match(book, [x.text for x in found])):
+        for line, true in zip(found, match(book, [x.text for x in found], hindi_knows if language == "hi" else is_english)):
             if true is None:
                 continue
             crop = page.cut(line.place)
@@ -232,14 +249,17 @@ def main():
     p.add_argument("--books", type=int, default=10000)
     p.add_argument("--list", default=LIST.name, help="which list in train/data_sources")
     p.add_argument("--name", default="", help="of the list, for its shards and its folder of test lines")
+    p.add_argument("--hindi", action="store_true", help="the books of scans_hindi.tsv")
     a = p.parse_args()
+    a.list = "scans_hindi.tsv" if a.hindi else a.list
     rows = [r.split("\t") for r in (SOURCES / a.list).read_text().splitlines()[1:][a.first :][: a.books]]
     # The generator prints words of these books, and some of them only for tests.
     printed = {r.split("\t")[0] for path in SOURCES.glob("books*.tsv") for r in path.read_text().splitlines()}
-    rows = [r for r in rows if r[0] not in printed]
-    jobs = [(r[0], r[1], r[2], a.models) for r in rows if (SCANS / r[1]).is_dir()]
+    rows = [r for r in rows if r[0] not in printed or a.hindi and r[2] == "train"]
+    jobs = [(r[0], r[1], r[2], a.models, "hi" if a.hindi else "auto") for r in rows if (SCANS / r[1]).is_dir()]
     waiting, shards, total, read, start = {"train": [], "test": []}, Counter(), 0, 0, time.time()
-    folders = {"train": DATA / "lines" / "real", "test": DATA / "lines" / f"real-test{a.name and '-'}{a.name}"}
+    kind = "hindi-real" if a.hindi else "real"
+    folders = {"train": DATA / "lines" / kind, "test": DATA / "lines" / f"{kind}-test{a.name and '-'}{a.name}"}
     for folder in folders.values():
         folder.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(0)

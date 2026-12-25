@@ -140,7 +140,7 @@ alone, so it can be off for a single page. We compared it with the true text on 
 
 It counts only words that were read. Text that was missed altogether doesn't show in it, but in another
 test, on 370 pages, all 30 that missed over a tenth of their text had a quality below 0.95. A page in Russian
-got 0.68 and one in Greek 0.80, because Netra only knows Latin letters.
+got 0.68 and one in Greek 0.80, because Netra knows neither script.
 
 ## Exit codes
 

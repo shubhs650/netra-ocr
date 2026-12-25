@@ -1,6 +1,6 @@
 # Netra OCR
 
-Netra reads printed English and 25 other languages of Europe from PDFs and scans, on ordinary CPUs. It
+Netra reads printed English, Hindi and 25 other languages of Europe from PDFs and scans, on ordinary CPUs. It
 needs no GPU, no cloud and no machine learning library: everything after the page image is written from
 first principles in Anthropic's [Rattle](https://github.com/anthropics/rattle) language. Code and weights
 are Apache 2.0.
@@ -73,7 +73,7 @@ Without `--ocr-all`, a page whose own text is sound isn't read from its image.
 3. A small network marks the lines of text, and each line is cut out, 32 pixels high.
 4. A second network reads each line. Lines with a doubtful character are read again by a larger one, and
    a small language model helps to choose. Pages that aren't in English get other networks, which know 80
-   more characters. The words of the first lines tell.
+   more characters, or the shapes of Devanagari. The first lines tell, and also a single line in Hindi.
 5. The lines are put in reading order.
 6. For Word, Markdown, HTML and JSON, small decision trees find headings, paragraphs, lists, captions and
    tables with their rows and columns. Photos, charts and drawings are found by the ink that isn't text.
@@ -91,7 +91,7 @@ which is why it runs in a process of its own, and they say nothing about how goo
 
 ## Limits
 
-- Only print in Latin letters, no other script and no handwriting. The languages are English, German,
+- Only print in Latin letters and Devanagari, no other script and no handwriting. The languages are English, Hindi, German,
   French, Spanish, Portuguese, Italian, Dutch, Polish, Czech, Slovak, Hungarian, Romanian, Croatian,
   Slovenian, Swedish, Danish, Norwegian, Icelandic, Finnish, Estonian, Latvian, Lithuanian, Turkish,
   Irish, Maltese, Catalan, and Latin. The speed and accuracy above are for English.
