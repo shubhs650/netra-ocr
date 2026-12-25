@@ -154,7 +154,8 @@ lines of small print set close together would run into each other.
 1. The best class of each step, without repeats and blanks, is the text (greedy CTC).
 2. If a character's confidence is below 0.9 and the folder has a `careful.ntr`, that larger reader
    reads the line again. A few lines hold most of the errors, so this costs much less than reading
-   every line with the larger model.
+   every line with the larger model. A single line of foreign names on an English page goes to the fast
+   reader for the languages of Europe alone.
 3. If a character's confidence is below 0.7 for a reader, its scores are read again with the help of
    the [language model](LANGUAGE.md).
 4. If the two disagree, and the careful reader's mean confidence is below 0.95, it reads the line a

@@ -1291,3 +1291,23 @@ with v0.5, proved engine, median:
 | English paper, 33 pages, 4 workers | 25 | 1.11 | 1.13 |
 | English paper, 15 pages, 4 workers | 120 | 0.45 | 0.46 |
 | Old book, 4 workers | 9 | 0.30 | 0.30 |
+
+## 2026-12-25: no careful reader for single lines of names (machine A)
+
+Since the languages of Europe have a careful reader, English pages used it too, for single lines that look like
+another language. Mostly these are names in lists of references. On the first 12 pages of 405 PDFs that we
+train with, that is 1,171 lines:
+
+| These lines are read again | Better | Worse | Wrong characters in the lines that differ | Time |
+| --- | --- | --- | --- | --- |
+| By both readers for the languages of Europe | 46 | 14 | 331, then 290 | 4.4 s |
+| **Only by the fast one** | 45 | 13 | 278, then 229 | **3.3 s** |
+
+- **The careful reader brings nothing here**, so now only pages in one of these languages use it. It's also
+  loaded only then.
+- **Three papers with many such lines take 3 to 6% less time**: 2.25 s instead of 2.32, 1.32 instead of 1.39,
+  and 1.83 instead of 1.95 (one core, build with `rustc`, median of 15 runs in turns). Most papers take the same.
+- **Old English books stay the same.** On 380 pages in four sets (`read_scans.py --page 0` to `3`), one page got
+  one wrong character more, and one got one less.
+- **Few English pages are read twice as a whole.** In 2 of the 405 PDFs, one page was taken for another
+  language and read again by its readers.
