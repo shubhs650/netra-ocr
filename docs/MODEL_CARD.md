@@ -1,6 +1,6 @@
 # Model card
 
-Netra OCR's models read printed English from page images. They are trained from scratch by the
+Netra OCR's models read printed English and 26 other languages in Latin letters from page images. They are trained from scratch by the
 programs in `train/`, and their weights are Apache 2.0, like the code.
 
 | File in `models/` | What it does | Parameters | Size | Multiply-adds |
@@ -10,8 +10,11 @@ programs in `train/`, and their weights are Apache 2.0, like the code.
 | `careful.ntr` | Reads lines again that have a doubtful character | 587,000 | 0.69 MB | 174 M for such a line |
 | `language.nlm` | Helps to choose between texts for doubtful lines | 300,000 strings | 1.15 MB | |
 | `structure.ntr` | Finds headings, paragraphs, lists and tables | 1,480 decision trees | 0.43 MB | |
+| `latin/languages.nli` | Tells which language a text is in | 8,192 rows for 27 languages | 0.22 MB | |
+| `latin/reader.ntr` | Reads lines in other languages than English | 451,000 | 0.53 MB | 87 M for a line of 1,024 pixels |
+| `latin/language.nlm` | Helps with doubtful lines in these languages | 1,370,000 strings | 4.63 MB | |
 
-The first three are networks of convolutions only, with 8-bit weights in most layers.
+The engine only loads the folder `latin` once a page needs it. The finder and the readers are networks of convolutions only, with 8-bit weights in most layers.
 [MODELS.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/MODELS.md) describes how they are
 trained, [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) how the engine uses
 them, and [LANGUAGE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/LANGUAGE.md) the language model.
@@ -21,6 +24,10 @@ them, and [LANGUAGE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/LA
 Printed English in PDFs and scans: books, reports, papers, forms, tables, typewritten pages, and
 labels in drawings. The readers know 274 characters: Latin letters with accents, digits, punctuation,
 units, Greek letters, and technical signs such as ° ± µ Ø.
+
+The readers in `latin` know 354 characters, for German, French, Spanish, Portuguese, Italian, Dutch,
+Polish, Czech, Slovak, Hungarian, Romanian, Croatian, Slovenian, Swedish, Danish, Norwegian, Icelandic,
+Finnish, Estonian, Latvian, Lithuanian, Turkish, Irish, Maltese and Catalan, and for Latin in old books.
 
 ## Not meant for
 
@@ -37,6 +44,7 @@ units, Greek letters, and technical signs such as ° ± µ Ø.
 | Made lines | 942,000 | Printed by our generator in 1,896 open-licence font files, three quarters of them with scan damage. Their words come from public-domain books, US regulations and science abstracts, or are made up |
 | Real lines of old print | 160,000 | Internet Archive scans of 900 English books printed until 1928, and of 73 books in seven other languages, with Project Gutenberg's proofread text |
 | Lines of modern print | 147,000 | 1,294 PDFs first published in 2026 under open licences, drawn and damaged by our programs. Their text comes from the PDF itself |
+| Lines in other languages | 459,000 made, 195,000 of modern print | Made by the same generator, with the letters, quotes, dates and numbers of each language, and cut out of 1,032 PDFs of 2026: EU documents, papers, and what people put on Zenodo. The words come from these, from leaflets of the European Medicines Agency, from 567 public-domain books, EU acts and the sentences of Tatoeba |
 | Pages for the line finder | 9,500 made, 4,929 real | Made by our generator, or from the same PDFs |
 | Documents for the structure | 3,549 | 749 of the same PDFs, where the paper's text in XML or the PDF's own tags say what is a heading, a paragraph, a list or a table, and 2,800 that `train/make_documents.py` prints with the papers' text in other layouts, such as reports, laws, pages with three columns and tables with dots between labels and numbers |
 

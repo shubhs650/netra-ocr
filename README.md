@@ -78,8 +78,9 @@ Without `--ocr-all`, a page whose own text is sound isn't read from its image.
 6. For Word, Markdown, HTML and JSON, small decision trees find headings, paragraphs, lists, captions and
    tables with their rows and columns. Photos, charts and drawings are found by the ink that isn't text.
 
-Each core reads its own page. The networks are convolution-only, with 8-bit weights, and all models take
-2.9 MB together. The [model card](docs/MODEL_CARD.md) says what they learned from.
+Each core reads its own page. The networks are convolution-only, with 8-bit weights. All models for
+English take 2.9 MB together, and those for the other languages 5.4 MB more. The
+[model card](docs/MODEL_CARD.md) says what they learned from.
 [ARCHITECTURE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/ARCHITECTURE.md) and
 [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) have the details.
 
