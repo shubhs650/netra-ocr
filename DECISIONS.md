@@ -174,3 +174,4 @@ One line of reasoning each, newest last.
 | 2026-12-25 | A page's buffer goes back as soon as its lines are found, and there is one for every two workers and one more | It saves 4 to 11 MB, and any loss of time is within the noise. Only Word and HTML files need the page until the end, for their pictures |
 | 2026-12-25 | The line finder reads bytes and passes its output on by rows | Its input and output took 10 MB on a page full of small text, and no step needs all of either at once |
 | 2026-12-25 | Single lines with foreign names on English pages don't go to the careful reader for the languages of Europe | On 1,171 such lines it mended 46 and harmed 14, and without it, it was 45 and 13. It took a third more time for them |
+| 2026-12-25 | What is found as a picture has to have ink of some darkness, more so at the edges of the page | On 757 pages of old books, that leaves out 89 of 97 stains and shadows and no picture. On modern pages it costs a few pale ones |

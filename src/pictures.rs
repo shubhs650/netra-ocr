@@ -31,6 +31,10 @@ const MOST_TEXT: f64 = 0.3;
 /// A colored field below text has more text than this, and less ink in its other tiles.
 const FIELD_TEXT: f64 = 0.1;
 const FIELD_INK: f64 = 0.3;
+/// Stains, shadows and the print of the page behind are paler than this on average, in levels of
+/// `Tiles`. At the edges of a page, only few pictures are paler than the second.
+const PALEST: f64 = 1.5;
+const PALEST_AT_EDGE: f64 = 2.5;
 /// How much longer than a part of a picture a line may be that belongs to it, such as an axis.
 const LONGER: f64 = 1.6;
 
@@ -199,11 +203,29 @@ impl Grid<'_> {
         out
     }
 
+    /// Whether its ink is as pale as dirt on a scan.
+    fn is_pale(&self, area: Area) -> bool {
+        let (mut sum, mut count) = (0, 0);
+        for at in self.rows(area).flatten() {
+            if self.marks[at] & (INK | TEXT) == INK {
+                sum += self.tiles.levels[at] as i64;
+                count += 1;
+            }
+        }
+        let [x0, y0, x1, y1] = area.0;
+        let (across, down) = (self.tiles.across as i64, self.tiles.down as i64);
+        let is_at_edge = x0 == 0 || y0 == 0 || x1 == across || y1 == down;
+        (sum as f64) < if is_at_edge { PALEST_AT_EDGE } else { PALEST } * count as f64
+    }
+
     fn is_picture(&self, area: Area) -> bool {
         let size = area.size() as f64;
         let inked = self.count(area, INK, TEXT) as f64;
         let text = self.count(area, TEXT, 0) as f64;
         if !area.is_large() || inked < LEAST_INK * size || self.is_around_text(area) {
+            return false;
+        }
+        if self.is_pale(area) {
             return false;
         }
         // Words that aren't in a sentence, as on an axis, are no picture on their own.

@@ -25,6 +25,9 @@ MOST_PARTS = 400
 LEAST_INK, MOST_TEXT = 0.04, 0.3
 # A colored field below text has more text than this, and less ink in its other tiles.
 FIELD_TEXT, FIELD_INK = 0.1, 0.3
+# Stains, shadows and the print of the page behind are paler than this on average. At the edges of a page,
+# only few pictures are paler than the second.
+PALEST, PALEST_AT_EDGE = 1.5, 2.5
 # How much longer than a part of a picture a line may be that belongs to it, such as an axis.
 LONGER = 1.6
 
@@ -158,6 +161,10 @@ def find_pictures(look, parts) -> list[list[float]]:
     for box in joined(boxes, tiles.text):
         size, inked, text = area(box), tiles_in(free, box), tiles_in(tiles.text, box)
         if not is_large(box) or inked < LEAST_INK * size or is_around_text(box):
+            continue
+        inside = np.s_[box[1] : box[3], box[0] : box[2]]
+        is_at_edge = box[0] == 0 or box[1] == 0 or box[2] == tiles.across or box[3] == tiles.down
+        if tiles.levels[inside][free[inside]].sum() < (PALEST_AT_EDGE if is_at_edge else PALEST) * inked:
             continue
         # Words that aren't in a sentence, as on an axis, are no picture on their own.
         rows, columns = np.nonzero((free & ~tiles.loose)[box[1] : box[3], box[0] : box[2]])
