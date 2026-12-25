@@ -32,6 +32,7 @@ BITS = 8  # for a symbol
 OTHER = 0  # the symbol of rare characters
 ALIKE = ("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹", "₀₁₂₃₄₅₆₇₈₉", "०१२३४५६७८९")  # those of one group share a symbol: 1, 2, ..
 ENGLISH_SHARE = 0.12  # of the lines in the model of all languages
+MARATHI = (1, 3)  # of each five parts of the text for Hindi and Marathi
 WORST = 1e-4  # share of the probability that is left for what has no node
 
 
@@ -43,7 +44,7 @@ def make_texts(job) -> str:
     if languages == "hindi":
         from netra.hinditext import HindiText
 
-        text = HindiText(split, rng)
+        text = HindiText(split, rng, "mr" if part % 5 in MARATHI else "hi")
         some = (text.line(rng.randint(8, 130)) if rng.random() < 0.3 else text.prose(rng.randint(30, 400)) for _ in range(count))
         return "\n".join(devanagari.shown(devanagari.closed_up(line)) for line in some)
     text = Text(split, rng, SOURCES | more)
@@ -249,7 +250,7 @@ def main():
     write(a.out, symbols, kept, weigh_backoffs(kept))
     print(f"{a.out}: {a.out.stat().st_size / 1e6:.2f} MB, nodes of each length:",
           *(len(keys) for keys, _ in kept), flush=True)
-    bits = bits_per_character(make_texts(("test", 0, 400, more, languages)), a.out)
+    bits = bits_per_character("\n".join(make_texts(("test", part, 80, more, languages)) for part in range(5)), a.out)
     print(f"{bits:.3f} bits a character on unseen texts, {time.time() - start:.0f} s")
 
 

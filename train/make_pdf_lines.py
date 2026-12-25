@@ -19,8 +19,9 @@ reader that checks them may not know their accents, so those don't count. But so
 "ő" is an "õ", so lines with letters that the document's language doesn't have are left out.
 
     python train/make_pdf_lines.py --hindi [--reader RUN/reader.ntr]
+    python train/make_pdf_lines.py --marathi [--reader RUN/reader.ntr]
 
-makes DATA/lines/hindi-pdf from the documents of fetch_hindi.py. As long as there is no reader of Hindi to
+make DATA/lines/hindi-pdf and marathi-pdf from the documents of fetch_hindi.py. As long as there is no reader of Hindi to
 check their lines, only the words can tell which ones are right.
 """
 
@@ -37,7 +38,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from fetch_hindi import LIST as HINDI_LIST  # noqa: E402
+from fetch_hindi import pdf_list  # noqa: E402
 from fetch_languages import LIST as LANGUAGE_LIST  # noqa: E402
 from fetch_pdfs import LIST, PDFS  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
@@ -94,7 +95,7 @@ def cut(maker, page, line, level):
     return np.round(crop * 255).astype(np.uint8)
 
 
-def read_line(net, crop, is_hindi: bool) -> str:
+def read_line(net, charset: str, crop, is_hindi: bool) -> str:
     from netra import devanagari
     from netra.pipeline import run
     from netra.score import best_path
@@ -102,7 +103,7 @@ def read_line(net, crop, is_hindi: bool) -> str:
     scores = run(net, crop.astype(np.float32) / 255)[:, 0].T
     if not is_hindi:
         return best_path(scores)
-    return devanagari.spelled(best_path(scores.reshape(-1, len(devanagari.CHARSET) + 1), devanagari.CHARSET))
+    return devanagari.spelled(best_path(scores.reshape(-1, len(charset) + 1), charset))
 
 
 def document(job):
@@ -112,9 +113,11 @@ def document(job):
     import torch
 
     from netra.pipeline import load
-    from netra.pdftext import Page
+    from netra.devanagari import LANGUAGES
     from netra.hindipdf import HindiPage, is_sound, old_fonts, text_of
     from netra.hinditext import HindiLines
+    from netra.kokila import opened
+    from netra.pdftext import Page
     from netra.render import LineMaker
     from netra.score import distance
 
@@ -122,15 +125,15 @@ def document(job):
     if not _state:
         cv2.setNumThreads(1)
         torch.set_num_threads(1)
-        _state.update(maker=(HindiLines if language == "hi" else LineMaker)("train", 0), net=reader and load(reader)[0])
+        _state.update(maker=(HindiLines if language in LANGUAGES else LineMaker)("train", 0), net=reader and load(reader))
     maker, net = _state["maker"], _state["net"]
-    is_hindi = language == "hi"
+    is_hindi = language in LANGUAGES
     maker.rise = RISE if language and not is_hindi else 0.0
     rng = maker.rng
     rng.seed(f"{name} {seed}")
     path = PDFS / f"{name}.pdf"
     try:
-        doc = pypdfium2.PdfDocument(path)
+        doc = opened(path) if is_hindi else pypdfium2.PdfDocument(path)
         count = len(doc)
     except pypdfium2.PdfiumError:
         return name, [], "can't be opened"
@@ -138,16 +141,16 @@ def document(job):
     # The first page has the title and the authors, so it always counts.
     numbers = [0, *rng.sample(range(1, count), min(count - 1, MOST_PAGES - 1))]
     if is_hindi:
-        letters = [a for number in numbers for a in Page(doc, number, 10).letters()]
+        letters = [a for number in numbers for a in HindiPage(doc, number, 10).letters()]
         old = old_fonts(letters)
-        if not is_sound(text_of(letters, old)):
+        if not is_sound(text_of(letters, old, language), language):
             return name, [], "its fonts have wrong characters"
     for number in numbers:
         if len(found) >= MOST_READ:
             break
         dpi = 200 if rng.random() < 0.5 else rng.uniform(130, 300)
         try:
-            page = HindiPage(doc, number, dpi, old) if is_hindi else Page(doc, number, dpi)
+            page = HindiPage(doc, number, dpi, old, language) if is_hindi else Page(doc, number, dpi)
             if page.page.get_rotation() or max(page.grey.shape) > 6000:
                 continue
             lines = [line for line in page.lines(CHARSET if language else ENGLISH) if line.size * 200 / dpi > 12 and line.size > 11]
@@ -168,7 +171,7 @@ def document(job):
                 continue
             if crop is None or crop.max() < 100:
                 continue
-            read = read_line(net, crop, is_hindi) if net else line.text
+            read = read_line(net[0], net[1]["charset"], crop, is_hindi) if net else line.text
             wrong = distance(folded(read), folded(line.text)) if language and not is_hindi else distance(plain(read), plain(line.text))
             found.append((page, line, read, wrong))
     letters, errors = defaultdict(int), defaultdict(int)
@@ -216,13 +219,15 @@ def main():
     p.add_argument("--documents", type=int, default=None)
     p.add_argument("--languages", nargs="*", help="documents in these languages, or in all")
     p.add_argument("--hindi", action="store_true", help="documents in Hindi")
+    p.add_argument("--marathi", action="store_true", help="documents in Marathi")
     p.add_argument("--show", action="store_true", help="print the lines that read differently")
     a = p.parse_args()
-    kind = "hindi-pdf" if a.hindi else "pdf" if a.languages is None else "latin-pdf"
-    reader = a.reader or (None if a.hindi else "models/reader.ntr")
+    ours = "hi" if a.hindi else "mr" if a.marathi else None
+    kind = "hindi-pdf" if a.hindi else "marathi-pdf" if a.marathi else "pdf" if a.languages is None else "latin-pdf"
+    reader = a.reader or (None if ours else "models/reader.ntr")
     out = DATA / "lines" / (a.name or kind + "-short" * a.short + {"train": "", "test": "-test"}[a.split])
     out.mkdir(parents=True, exist_ok=True)
-    with open(HINDI_LIST if a.hindi else LIST if a.languages is None else LANGUAGE_LIST) as f:
+    with open(pdf_list(ours) if ours else LIST if a.languages is None else LANGUAGE_LIST) as f:
         rows = [r for r in csv.DictReader(f, delimiter="\t") if r["split"] == a.split and a.source in (None, r["source"])]
     languages = {r["name"]: r.get("language") for r in rows if not a.languages or r["language"] in a.languages}
     names = [n for n in languages if (PDFS / f"{n}.pdf").exists()]

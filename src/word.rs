@@ -298,7 +298,11 @@ fn styles(language: &str) -> String {
          w:cs=\"Nirmala UI\"/><w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/>",
     );
     // Devanagari is one of Word's "complex scripts", which have a language, sizes and a font apart.
-    let complex = if language == "hi" { " w:bidi=\"hi-IN\"" } else { "" };
+    let complex = match language {
+        "hi" => " w:bidi=\"hi-IN\"",
+        "mr" => " w:bidi=\"mr-IN\"",
+        _ => "",
+    };
     out.push_str(&format!("<w:lang w:val=\"{}\"{}/>", word_name(language), complex));
     out.push_str(
         "</w:rPr></w:rPrDefault>\

@@ -50,10 +50,10 @@ def shard(job):
 
     path, split, seed, level, short, languages = job
     if split not in _maker:
-        if languages == "hindi":
+        if isinstance(languages, str):
             from netra.hinditext import HindiLines
 
-            _maker[split] = HindiLines(split, 0)
+            _maker[split] = HindiLines(split, 0, languages)
         elif languages is None:
             _maker[split] = LineMaker(split, 0)
         else:
@@ -79,10 +79,11 @@ def main():
     p.add_argument("--short", type=float, default=0.0, help="the share of lines with only a number or the like")
     p.add_argument("--languages", nargs="*", help="lines for the reader of all languages, in these or in all")
     p.add_argument("--hindi", action="store_true", help="lines for the reader of Hindi")
+    p.add_argument("--marathi", action="store_true", help="lines in Marathi for the same reader")
     a = p.parse_args()
     out = DATA / "lines" / a.name
     out.mkdir(parents=True, exist_ok=True)
-    jobs = [(out / f"{i:05d}.npz", a.split, f"{a.name} {i}", a.level, a.short, "hindi" if a.hindi else a.languages) for i in range(a.first, a.first + a.shards)]
+    jobs = [(out / f"{i:05d}.npz", a.split, f"{a.name} {i}", a.level, a.short, "hi" if a.hindi else "mr" if a.marathi else a.languages) for i in range(a.first, a.first + a.shards)]
     jobs = [j for j in jobs if not j[0].exists()]
     start = time.time()
     with ProcessPoolExecutor(a.workers) as pool:

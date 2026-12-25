@@ -1261,10 +1261,10 @@ class Models:
         self.finder, _ = load(finder)
         self.english = Readers(reader, language)
         folder = Path(reader).parent / "devanagari"
-        is_there = (folder / "reader.ntr").exists() and wanted in ("auto", "hi")
+        is_there = (folder / "reader.ntr").exists() and wanted in ("auto", *devanagari.LANGUAGES)
         self.hindi = Readers(folder / "reader.ntr") if is_there else None
         folder = Path(reader).parent / "latin"
-        is_there = (folder / "reader.ntr").exists() and wanted not in ("en", "hi")
+        is_there = (folder / "reader.ntr").exists() and wanted not in ("en", *devanagari.LANGUAGES)
         self.latin = Readers(folder / "reader.ntr") if is_there else None
         self.languages = Languages(folder / "languages.nli") if is_there else None
         self.wanted, self.found = wanted, ""
@@ -1309,7 +1309,7 @@ class Models:
             return abs((fits[i].x1 - fits[i].x0) / fits[i].height - PROBE_LENGTH)
 
         sequence = sorted(range(len(fits)), key=lambda i: (far(i), i))
-        first = {"auto": self.english, "en": self.english, "hi": self.hindi}.get(self.wanted, self.latin) or self.english
+        first = {"auto": self.english, "en": self.english, "hi": self.hindi, "mr": self.hindi}.get(self.wanted, self.latin) or self.english
         found = self.probe(page, places, sequence, first, self.hindi is not None and self.wanted == "auto")
         if found is None:
             hindi = self.probe(page, places, sequence, self.hindi, False)
@@ -1408,10 +1408,10 @@ class Models:
                 readings[i] = new
 
     def language_of(self, readings: list[Reading]) -> str:
-        text = "".join(reading.text() for reading in readings if reading.is_text())
+        text = "\n".join(reading.text() for reading in readings if reading.is_text())
         hindi = sum(map(devanagari.is_devanagari, text))
         if self.wanted == "auto" and hindi > sum(c.isascii() and c.isalpha() for c in text):
-            return "hi"
+            return devanagari.language_of(text)
         if self.wanted != "auto" or not self.languages:
             return "" if self.wanted == "auto" else self.wanted
         rows = sum(len(rows_of(reading.text())) for reading in readings if reading.is_text())

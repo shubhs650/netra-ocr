@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! How the reader of Hindi writes. It gives one class for each printed shape, from left to right, and
+//! How the reader of Hindi and Marathi writes. It gives one class for each printed shape, from left to right, and
 //! `spell` puts these into the order of Unicode. `train/netra/devanagari.py` is the plain version, and
 //! says which shapes there are.
 
@@ -20,6 +20,8 @@ const UNDOTTED: [char; 8] = ['क', 'ख', 'ग', 'ज', 'ड', 'ढ', 'फ', '�
 const JOINED: u32 = 0xE900;
 /// The hook over a syllable that starts with र्.
 pub const HOOK: char = '\u{E940}';
+/// The shape of र् before य and ह in Marathi, which Unicode writes as ऱ्.
+const LASH: char = '\u{E941}';
 const SHORT_I: char = '\u{93F}';
 const HALANT: char = '\u{94D}';
 const NUKTA: char = '\u{93C}';
@@ -48,13 +50,52 @@ const MOST_CHANGES: usize = 11;
 const INKED: f32 = 0.35;
 
 /// Words that say what a line is, and what they are in English.
-const NAMES: [(&str, &str); 5] = [
+const NAMES: [(&str, &str); 7] = [
     ("\u{91A}\u{93F}\u{924}\u{94D}\u{930}", "figure"),
     ("\u{906}\u{915}\u{943}\u{924}\u{93F}", "figure"),
+    ("\u{906}\u{915}\u{943}\u{924}\u{940}", "figure"),
     ("\u{924}\u{93E}\u{932}\u{93F}\u{915}\u{93E}", "table"),
     ("\u{938}\u{93E}\u{930}\u{923}\u{940}", "table"),
+    ("\u{924}\u{915}\u{94D}\u{924}\u{93E}", "table"),
     ("\u{92A}\u{943}\u{937}\u{94D}\u{920}", "page"),
 ];
+
+/// The languages that the reader knows.
+pub const LANGUAGES: [&str; 2] = ["hi", "mr"];
+/// Frequent words of Hindi and of Marathi that the other language doesn't have, or rarely, and how many
+/// words of Marathi end. No word of Hindi has a ळ.
+const HINDI_WORDS: [&str; 31] = [
+    "है", "हैं", "के", "में", "से", "और", "को", "कि", "भी", "यह", "वह", "पर", "नहीं", "था", "थे", "थी", "ने", "इस", "उस", "का", "की", "वे", "हम", "मैं", "एक", "ही", "तो", "कर", "कुछ", "कोई", "हो",
+];
+const MARATHI_WORDS: [&str; 32] = [
+    "आहे", "आहेत", "आणि", "मी", "मला", "त्या", "ती", "असे", "अशी", "अशा", "नाही", "होते", "होता", "होती", "काय", "पण", "आपण", "म्हणजे", "व", "हे", "हा", "हें", "तर", "नाहीं", "असें", "तें", "केला", "केली", "केले", "झाला", "झाली", "झाले",
+];
+const MARATHI_ENDS: [&str; 12] = [
+    "च्या", "ून", "चे", "ची", "चा", "ांना", "ामध्ये", "ांनी", "ात", "तील", "णे", "ला",
+];
+
+/// Which of its languages a text in Devanagari is in.
+pub fn language_of<L: Iterator<Item = char>>(lines: Vec<L>) -> &'static str {
+    let (mut hindi, mut marathi) = (0, 0);
+    let mut word = String::new();
+    for line in lines {
+        for char in line.chain(std::iter::once(' ')) {
+            if is_in_word(char) {
+                word.push(char);
+                continue;
+            }
+            // Each character has three bytes, and an end follows at least two.
+            let ends = |end: &&str| word.len() > end.len() + 3 && word.ends_with(*end);
+            hindi += HINDI_WORDS.contains(&word.as_str()) as usize;
+            let is_marathi = MARATHI_WORDS.contains(&word.as_str())
+                || word.contains('ळ')
+                || MARATHI_ENDS.iter().any(ends);
+            marathi += is_marathi as usize;
+            word.clear();
+        }
+    }
+    LANGUAGES[(marathi > hindi) as usize]
+}
 
 pub fn is_devanagari(char: char) -> bool {
     ('\u{900}'..'\u{980}').contains(&char)
@@ -105,6 +146,9 @@ pub fn plain_page(page: &PageText) -> Option<PageText> {
 
 /// The consonant that joins the next one as this shape.
 fn joined(shape: char) -> Option<char> {
+    if shape == LASH {
+        return Some('\u{931}');
+    }
     FULL.get((shape as u32).checked_sub(JOINED)? as usize).copied()
 }
 

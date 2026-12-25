@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""How the reader of Hindi writes: one class for each shape, from left to right.
+"""How the reader of Hindi and Marathi writes: one class for each shape, from left to right.
 
 Unicode writes Devanagari as it is spoken, and print orders and joins it in other ways: "कि" shows its vowel
 first, and the र of "धर्म" is a hook over the म. A reader that goes along the line can't look that far
@@ -9,6 +9,7 @@ ahead, so it learns the order and the shapes of print:
 - ि comes before the consonants that it is spoken after
 - the hook for a leading र् comes after all else but the dots of its syllable
 - a consonant with a dot below, as in ड़, is one class
+- before य and ह, Marathi has another shape for र्, which Unicode writes as ऱ्: करणाऱ्या isn't कार्या
 
 The classes that Unicode has no single character for are private ones here. `shown` turns text into what the
 reader gives, and `spelled` back. `src/devanagari.rs` does the latter in the engine."""
@@ -28,34 +29,39 @@ DOTS = "ँंः"
 OTHERS = "ऽॐ।॥॰०१२३४५६७८९₹"
 HALANT, NUKTA, SHORT_I, RA = "्", "़", "ि", "र"
 FULL = CONSONANTS + DOTTED
-JOINED = {c: chr(0xE900 + i) for i, c in enumerate(FULL)}  # those with a halant
+LASH = "ऱ"  # only with a halant
+JOINED = {c: chr(0xE900 + i) for i, c in enumerate(FULL)} | {LASH: "\ue941"}  # those with a halant
 HOOK = "\ue940"
+LANGUAGES = {"hi": "hindi", "mr": "marathi"}
 SINGLE = {unicodedata.normalize("NFD", c): c for c in DOTTED}
-LETTERS = VOWELS + FULL + "".join(JOINED.values()) + SIGNS + DOTS + HOOK + OTHERS
+MARATHI = "ॲ" + JOINED[LASH]
+LETTERS = VOWELS + FULL + "".join(JOINED[c] for c in FULL) + SIGNS + DOTS + HOOK + OTHERS + MARATHI
 CHARSET = ENGLISH + LETTERS
-RAW = "".join(c for c in LETTERS if c not in DOTTED and not 0xE000 <= ord(c) < 0xF900) + HALANT + NUKTA  # as fonts have them
+RAW = "".join(c for c in LETTERS if c not in DOTTED and not 0xE000 <= ord(c) < 0xF900) + LASH + HALANT + NUKTA  # as fonts have them
 CLASS = {c: i + 1 for i, c in enumerate(CHARSET)}
 TOP, BOTTOM = 1.39, 0.33  # how far the line finder's boxes reach from the baseline, in heights of the headline
 _BACK = {v: k for k, v in JOINED.items()}
 
 # What people type for the same shape, as it should be written.
 _TYPED = {
-    "अा": "आ", "अो": "ओ", "अौ": "औ", "अॉ": "ऑ", "आॅ": "ऑ", "आे": "ओ", "आै": "औ", "एे": "ऐ", "अॅ": "ऍ", "ॲ": "ऍ",
+    "अा": "आ", "अो": "ओ", "अौ": "औ", "अॉ": "ऑ", "आॅ": "ऑ", "आे": "ओ", "आै": "औ", "एे": "ऐ", "अॅ": "ॲ",
     "ाे": "ो", "ाै": "ौ", "ाॅ": "ॉ", "ेा": "ो", "ैा": "ौ", "ॅा": "ॉ", "ॊ": "ो", "ॆ": "े", "ऎ": "ए", "ऒ": "ओ", "ॅं": "ँ",
-    "ॄ": "ृ", "ॠ": "ऋ", "ऩ": "न", "ऱ": "र", "ऴ": "ळ", "\u200c": "", "\u200d": "", "\ufeff": "",
+    "ॄ": "ृ", "ॠ": "ऋ", "ऩ": "न", "ऴ": "ळ", "\u200c": "", "\u200d": "", "\ufeff": "",
 }
 _TYPED_ANY = re.compile("|".join(sorted(_TYPED, key=len, reverse=True)))
 _TWICE = re.compile(f"([{SIGNS}{DOTS}{HALANT}])\\1+")  # some PDFs have the signs of a syllable twice
-_CONSONANT = f"[{FULL}]"
-SYLLABLE = re.compile(f"((?:{_CONSONANT}{HALANT})*)({_CONSONANT})(?!{HALANT})([{SIGNS}]*)([{DOTS}]*)")
-ENDS = re.compile(f"({_CONSONANT}){HALANT}")
+_LASH = re.compile(f"{RA}{HALANT}\u200d(?=[यह])|{RA}\u200d{HALANT}|{LASH}{HALANT}")
+_CONSONANT, _JOINING = f"[{FULL}]", f"[{FULL}{LASH}]"
+SYLLABLE = re.compile(f"((?:{_JOINING}{HALANT})*)({_CONSONANT})(?!{HALANT})([{SIGNS}]*)([{DOTS}]*)")
+ENDS = re.compile(f"({_JOINING}){HALANT}")
 IS_SHOWN = re.compile(f"[{re.escape(CHARSET)}]*")
 
 
 def cleaned(text: str) -> str:
-    """Hindi as Unicode wants it, with a dotted consonant as one character."""
+    """Hindi or Marathi as Unicode wants it, with a dotted consonant as one character."""
     text = unicodedata.normalize("NFC", text)  # which splits the dotted ones
     text = re.sub(f"[{CONSONANTS}]{NUKTA}", lambda m: SINGLE.get(m[0], m[0][0]), text)
+    text = _LASH.sub("\ue941", text).replace(LASH, RA).replace("\ue941", LASH + HALANT)
     before = None
     while before != text:
         before, text = text, _TYPED_ANY.sub(lambda m: _TYPED[m[0]], text)
@@ -87,8 +93,9 @@ def shown(text: str) -> str:
 
 
 # Words that say what a line is, and what they are in English.
-NAMES = {"चित्र": "figure", "आकृति": "figure", "तालिका": "table", "सारणी": "table", "पृष्ठ": "page"}
+NAMES = {"चित्र": "figure", "आकृति": "figure", "आकृती": "figure", "तालिका": "table", "सारणी": "table", "तक्ता": "table", "पृष्ठ": "page"}
 NAME = re.compile(rf"(?<![^ ])({'|'.join(NAMES)})(?![\u0900-\u0963\u0971-\u097f])")
+WORD = re.compile("[\u0900-\u0963\u0971-\u097f]+")
 PLAIN = {c: "क" for c in range(0x900, 0x980) if not 0x964 <= c <= 0x970} | {0x964: ".", 0x965: "."} | {0x966 + i: str(i) for i in range(10)}
 
 
@@ -186,6 +193,28 @@ def has_headline(crop: np.ndarray, least: int) -> bool:
     area = longest * len(HANGING)
     has_letters = FEWEST_CHANGES * area <= 32 * changes <= MOST_CHANGES * area
     return count >= SHORTEST and 10 * longest >= HEADED * count and has_letters
+
+
+# Frequent words of Hindi and of Marathi that the other language doesn't have, or rarely, and how many words of
+# Marathi end. No word of Hindi has a ळ.
+HINDI_WORDS = frozenset(
+    "है हैं के में से और को कि भी यह वह पर नहीं था थे थी ने इस उस का की वे हम मैं एक ही तो कर कुछ कोई हो".split()
+)
+MARATHI_WORDS = frozenset(
+    "आहे आहेत आणि मी मला त्या ती असे अशी अशा नाही होते होता होती काय पण आपण म्हणजे व हे हा हें तर नाहीं असें तें "
+    "केला केली केले झाला झाली झाले".split()
+)
+MARATHI_ENDS = ("च्या", "ून", "चे", "ची", "चा", "ांना", "ामध्ये", "ांनी", "ात", "तील", "णे", "ला")
+
+
+def language_of(text: str) -> str:
+    """Which of its languages a text in Devanagari is in."""
+    hindi = marathi = 0
+    for word in WORD.findall(text):
+        has_end = any(word.endswith(end) and len(word) > len(end) + 1 for end in MARATHI_ENDS)
+        hindi += word in HINDI_WORDS
+        marathi += word in MARATHI_WORDS or "ळ" in word or has_end
+    return "mr" if marathi > hindi else "hi"
 
 
 def is_devanagari(c: str) -> bool:
