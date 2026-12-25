@@ -202,6 +202,21 @@ def test_languages():
     assert not rows_of("12 + 3 = 15 € (x) Привет") and table.name(table.score("12"), 0) == ""
 
 
+def test_devanagari():
+    """What the reader gives turns back into the text, and so do the glyphs of Kokila."""
+    from netra.devanagari import cleaned, language_of, shown, spelled
+    from netra.kokila import FIRST, to_unicode
+
+    for text in ("करणाऱ्या दुसऱ्या तऱ्हा ऱ्हास", "ॲप कार्या र्कि आर्ट्स", "किंवा स्त्री क्ष्म वाक्"):
+        assert spelled(shown(text)) == text
+    assert cleaned("करणार्\u200dया अॅप दुसऱ") == "करणाऱ्या ॲप दुसर"
+    words = {(68, 107, 94, 107, 170): "कार्या", (53, 189, 170, 103): "आर्ट्स", (103, 50, 110, 85, 95): "सुंदर",
+             (85, 103, 246, 94, 107): "दसऱ्या", (78, 172, 68): "ट्रक", (108, 68, 171): "र्किं"}
+    for glyphs, word in words.items():
+        assert to_unicode("".join(chr(FIRST + n) for n in glyphs)) == word
+    assert language_of("शाळेच्या मुलांना") == "mr" and language_of("यह एक पुस्तक है") == "hi"
+
+
 def test_average():
     """The average of two runs gives what the middle of their weights gives."""
     import torch
