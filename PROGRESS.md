@@ -75,7 +75,10 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    up (`src/excel.rs`). The name of the output file is enough to choose any of the formats.
 5. **Pictures in Word and HTML.** `src/pictures.rs` finds photos, charts and drawings by the ink that isn't
    text, and `src/jpeg_writer.rs` writes them in color. `tests/pictures.py` checks place and colors.
-6. **Next:** other parts that are taken for tables, such as lists of authors, then figures that come out in several
+6. **Windows.** `tools/windows.sh VERSION` packs a zip with `ocr.exe` on Linux. The workflow "windows" runs
+   exactly that zip on Windows Server 2025 and compares all outputs with those on Linux. Not tested:
+   Windows 10 and 11, network drives, and what virus scanners say to a program without a signature.
+7. **Next:** other parts that are taken for tables, such as lists of authors, then figures that come out in several
    pieces because their panels lie far apart.
 
 ## Next

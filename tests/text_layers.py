@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "page-source"))
-import page_source  # noqa: E402
+import pages  # noqa: E402
 from made_pdf import MadePdf  # noqa: E402
 from pdfium import Pdfium  # noqa: E402
 
@@ -78,8 +78,8 @@ def fault(child, i, lines):
     header, payload = child.draw(0, i)
     kind = struct.unpack_from("<H", header, 6)[0]
     if lines is None:
-        return None if kind == page_source.GREY else "is not drawn"
-    if kind != page_source.WORDS:
+        return None if kind == pages.GREY else "is not drawn"
+    if kind != pages.WORDS:
         return "is not sound"
     words = words_in(payload)
     found = [b" ".join(w[-1] for w in words if w[1] == i) for i in range(words[-1][1] + 1)]
@@ -111,8 +111,8 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         path = str(Path(folder, "cases.pdf"))
         Path(path).write_bytes(make_pdf(CASES.values()))
-        child = page_source.Child(pdf, page_source.options_from([path]), None, 0, None)
-        child.document = pdf.open(path)
+        child = pages.Pages(pdf, pages.options_from([path]))
+        child.open()
         for i, (name, (*_, lines)) in enumerate(CASES.items()):
             if reason := fault(child, i, lines):
                 is_good = False

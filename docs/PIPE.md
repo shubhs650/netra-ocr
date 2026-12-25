@@ -1,7 +1,7 @@
 # Pages through the pipe
 
 The page source writes one message for each page to a pipe, and the engine reads them.
-`page-source/page_source.py` writes this format and `src/message.rs` reads it. All numbers are
+`page-source/pages.py` writes this format and `src/message.rs` reads it. All numbers are
 little-endian. A message is a header of 64 bytes and then its payload.
 
 | Offset | Type | Meaning |
@@ -39,4 +39,4 @@ refused at that point, and the pages before it are still written.
 
 With `--list FILE`, both programs do several documents one after another, each with all of the above.
 The file has four texts for each document, with a zero byte after each: the PDF, where its output goes,
-where the table with its pages goes, and what that table calls it. `page-source/folder.sh` writes such lists.
+where the table with its pages goes, and what that table calls it. `page-source/folder.sh` and `windows/ocr.py` write such lists.

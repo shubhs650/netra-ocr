@@ -244,6 +244,12 @@ impl Reader for Hasher {
     }
 }
 
+/// The system's number for a pipe that nobody reads any more.
+#[cfg(not(windows))]
+const CLOSED_PIPE: i32 = 32;
+#[cfg(windows)]
+const CLOSED_PIPE: i32 = 232;
+
 /// An output that takes no more than a number of bytes, and then gives an error of the system.
 struct Limited {
     left: usize,
@@ -351,7 +357,7 @@ fn main() {
     // Each way for the output to end, at the start, between pages and at the last byte.
     let whole = run(&good, Format::Text, 1).1.len();
     for left in [0, 1, whole / 2, whole - 1] {
-        for (error, is_reader) in [(32, false), (28, true)] {
+        for (error, is_reader) in [(CLOSED_PIPE, false), (28, true)] {
             let mut input = &good[..];
             let mut output = Limited { left, error };
             let reader = Hasher { is_lazy: false };
