@@ -36,6 +36,13 @@ const FOOT: usize = 28;
 const LONG: usize = 20;
 /// So many of ten columns with ink are below such strokes.
 const HEADED: usize = 4;
+/// Columns with ink. Many marks in drawings look like one letter.
+const SHORTEST: usize = 50;
+/// Where the letters hang below the headline, and how often a row changes there between ink and paper in
+/// 32 columns.
+const HANGING: std::ops::Range<usize> = 9..15;
+const FEWEST_CHANGES: usize = 4;
+const MOST_CHANGES: usize = 11;
 const INKED: f32 = 0.35;
 
 /// Words that say what a line is, and what they are in English.
@@ -157,28 +164,42 @@ pub fn spell(chars: &mut Vec<Char>) {
     }
 }
 
-/// Whether a line hangs from a headline, as words in Devanagari do. Other scripts and rules do so at
-/// times.
+/// Whether a line hangs from a headline, as words in Devanagari do. In drawings, other marks do so at
+/// times, but few have as many strokes side by side.
 pub fn has_headline(crop: &Plane) -> bool {
-    if crop.h < FOOT {
+    if crop.h < HEADLINE.end + HANGING.end {
         return false;
     }
     let is_inked = |y: usize, x: usize| crop.row(y)[x] >= INKED;
     let count = (0..crop.w).filter(|&x| (HEADLINE.start..FOOT).any(|y| is_inked(y, x))).count();
-    let mut longest = 0;
+    let (mut longest, mut changes) = (0, 0);
+    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
     for y in HEADLINE {
-        let (mut run, mut sum) = (0, 0);
+        runs.clear();
+        let mut start = 0;
         for x in 0..=crop.w {
             if x < crop.w && (is_inked(y, x) || is_inked(y + 1, x)) {
-                run += 1;
                 continue;
             }
-            if run >= LONG {
-                sum += run;
+            if x - start >= LONG {
+                runs.push(start..x);
             }
-            run = 0;
+            start = x + 1;
         }
-        longest = longest.max(sum);
+        let total: usize = runs.iter().map(|run| run.len()).sum();
+        if total <= longest {
+            continue;
+        }
+        longest = total;
+        changes = 0;
+        for run in &runs {
+            for below in y + HANGING.start..y + HANGING.end {
+                let is_change = |x: &usize| is_inked(below, *x) != is_inked(below, x - 1);
+                changes += (run.start + 1..run.end).filter(is_change).count();
+            }
+        }
     }
-    longest > 0 && 10 * longest >= HEADED * count
+    let area = longest * HANGING.len();
+    let has_letters = FEWEST_CHANGES * area <= 32 * changes && 32 * changes <= MOST_CHANGES * area;
+    count >= SHORTEST && 10 * longest >= HEADED * count && has_letters
 }

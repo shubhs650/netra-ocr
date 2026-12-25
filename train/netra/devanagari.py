@@ -161,19 +161,30 @@ HEADLINE = range(5, 15)  # rows of a line's crop that the headline can be in
 FOOT = 28
 LONG = 20  # columns; no letter of another script has a stroke as long as this
 HEADED = 4  # of ten columns with ink are below such strokes
+SHORTEST = 50  # columns with ink; many marks in drawings look like one letter
+# Where the letters hang, a row changes so often between ink and paper in 32 columns.
+HANGING, FEWEST_CHANGES, MOST_CHANGES = range(9, 15), 4, 11
 INKED = 0.35
 
 
 def has_headline(crop: np.ndarray) -> bool:
-    """Whether a line hangs from a headline, as words in Devanagari do. Other scripts and rules do so at times."""
+    """Whether a line hangs from a headline, as words in Devanagari do. In drawings, other marks do so at times, but
+    few have as many strokes side by side."""
     inked = crop >= INKED
     count = int(inked[HEADLINE.start : FOOT].any(0).sum())
-    longest = 0
+    longest, changes = 0, 0
     for y in HEADLINE:
-        edges = np.flatnonzero(np.diff(np.concatenate([[False], inked[y] | inked[y + 1], [False]])))
-        runs = edges[1::2] - edges[::2]
-        longest = max(longest, int(runs[runs >= LONG].sum()))
-    return longest > 0 and 10 * longest >= HEADED * count
+        row = inked[y] | inked[y + 1]
+        edges = np.flatnonzero(np.diff(np.concatenate([[False], row, [False]])))
+        runs = [run for run in zip(edges[::2], edges[1::2]) if run[1] - run[0] >= LONG]
+        total = int(sum(end - start for start, end in runs))
+        if total > longest:
+            longest = total
+            hanging = inked[y + HANGING.start : y + HANGING.stop]
+            changes = int(sum((hanging[:, start + 1 : end] != hanging[:, start : end - 1]).sum() for start, end in runs))
+    area = longest * len(HANGING)
+    has_letters = FEWEST_CHANGES * area <= 32 * changes <= MOST_CHANGES * area
+    return count >= SHORTEST and 10 * longest >= HEADED * count and has_letters
 
 
 def is_devanagari(c: str) -> bool:
