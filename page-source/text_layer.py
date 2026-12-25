@@ -31,6 +31,12 @@ COMMON, RARE, ENOUGH = "\u093e\u093f\u0947\u0915\u0924\u0928\u0930\u0938", 0.008
 SIGNS = "\u0901-\u0903\u093c\u093e-\u094d"
 # Spaces before a sign, and a sign that comes twice, are in many PDFs. Neither can be meant.
 EXCESS = re.compile(f"[ \xa0]+(?=[{SIGNS}])|([{SIGNS}])(?=\\1)")
+# InDesign has fonts that say the letter after half a letter twice. Some words are like that by right.
+TWICE = re.compile("(?<=\u094d)([\u0915-\u0939])(?=\\1)")
+RIGHT = re.compile(
+    "ध्ययन|प्रत्यय|व्यय|(?:विश्व|सर्व)व(?=[ि्])|(?:र्ववर्त|र्ववत|थर्ववे|र्ववै)|(?<!व)क्तता|प्तता|यत्तता|र्तता|न्तत[ःि]|र्रर"
+)
+MOST_TWICE = 0.01  # of the words
 # Fonts like Kruti Dev print Devanagari for Latin letters. These are the commonest words of Hindi then.
 OLD_WORDS = frozenset(("ds", "esa", "dh", "gS", "dk", "vkSj", "ls", "dks", "gSA", "gSa", "Hkh", "fd"))
 MOST_OLD = 0.03
@@ -153,10 +159,21 @@ def are_words(letters):
     return 0.2 < vowels / len(latin) < 0.6
 
 
+def excess_of(text):
+    """The places of characters in Devanagari that are there without need, and of the spaces before signs."""
+    found = {i for part in EXCESS.finditer(text) for i in range(*part.span())}
+    right = {i for part in RIGHT.finditer(text) for i in range(*part.span())}
+    twice = {part.start() for part in TWICE.finditer(text)} - right
+    if len(twice) > MOST_TWICE * len(HINDI.findall(text)):
+        found |= twice
+    return found
+
+
 def is_hindi_sound(text):
     """Whether the words in Devanagari can be right, if there are any, and those in Latin letters aren't Hindi
     in an old font."""
-    text = EXCESS.sub("", text)
+    excess = excess_of(text)
+    text = "".join(c for i, c in enumerate(text) if i not in excess)
     words = HINDI.findall(text)
     if len(words) > 10 and len(WRONG.findall(text)) > MOST_WRONG * len(words):
         return False
@@ -272,7 +289,7 @@ def words_of(pdf, page, textpage, width, height):
         start = len(words)
 
     text = "".join(map(character, codes))
-    excess = {i for found in EXCESS.finditer(text) for i in range(*found.span())}
+    excess = excess_of(text)
     for i, c in enumerate(text):
         if i in excess:
             continue

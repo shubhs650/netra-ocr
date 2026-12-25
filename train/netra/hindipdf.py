@@ -22,6 +22,7 @@ RAISED_DIGIT = 0xF000  # these stand for raised digits, which mean something els
 SOUND = 0.82  # of a document's Hindi words are in the books, or else its fonts are wrong
 WORD = re.compile("[\u0900-\u0963\u0970\u0972-\u097f]+")
 TORN = re.compile("(?<![\u0900-\u097f])[\u0916-\u0939]ि(?![\u0900-\u097f])")  # a syllable that is no word
+TWICE = re.compile("(?<=\u094d)([\u0915-\u0939])(?=\\1)")  # InDesign has fonts that say a letter after half a letter twice
 ALONE = frozenset("वनएओईआऔक०१२३४५६७८९")  # words of one letter
 _words: Counter = Counter()
 
@@ -59,7 +60,7 @@ def text_of(letters, old: set[str]) -> str:
         out.append(lead + to_unicode(part) if in_old else part)
     text = re.sub(" +(?=[\u0900-\u0903\u093a-\u093c\u093e-\u094f])", "", "".join(out))  # no word starts with a sign
     text = to_charset(with_visarga(cleaned(text.replace("|", "।"))))
-    return " ".join(text.split())
+    return " ".join(WORD.sub(lambda m: once(m[0]), text).split())
 
 
 def words() -> Counter:
@@ -70,6 +71,12 @@ def words() -> Counter:
             count.update(WORD.findall(path.read_text()))
         _words.update({w: n for w, n in count.items() if n > 1})
     return _words
+
+
+def once(word: str) -> str:
+    """The word without the doubled letters of some fonts, unless it is common with them."""
+    short = TWICE.sub("", word)
+    return short if short != word and words()[short] > words()[word] else word
 
 
 def share_known(text: str) -> float:
@@ -118,6 +125,8 @@ def is_sure(text: str) -> bool:
     """Whether a line has some Hindi, and only words that can be right."""
     found, known = WORD.findall(text), words()
     right = sum(w in known and (len(w) > 1 or w in ALONE) for w in found)
+    if any(w not in known and TWICE.search(w) for w in found):
+        return False
     if any(known[a + b] > 20 * min(known[a], known[b]) for a, b in zip(found, found[1:])):
         return False  # there may be a space too many
     if any(w not in known and any(w[:i] in known and w[i:] in known for i in range(3, len(w) - 2)) for w in found):
