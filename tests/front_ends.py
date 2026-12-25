@@ -167,12 +167,12 @@ def check(folder, command):
     shutil.rmtree(results, ignore_errors=True)
     wanted = json.loads((folder / "expected.json").read_text())
     found = run_all(command, folder / "documents", results)
+    assert [arguments for arguments, _ in found] == [arguments for arguments, _ in wanted]
     differences = [
-        f"{arguments}: {name} is {mine[name]!r:.400} instead of {its[name]!r:.400}"
+        f"{arguments}: {name} is {str(mine[name])[:400]!r} instead of {str(its[name])[:400]!r}"
         for (arguments, its), (_, mine) in zip(wanted, found)
         for name in its if mine[name] != its[name]
     ]
-    assert len(found) == len(wanted)
     old, new = files_of(folder / "expected"), files_of(results)
     for name in sorted(old.keys() | new.keys()):
         if name not in new or name not in old:
