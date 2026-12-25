@@ -9,3 +9,4 @@ fonttools
 pypdfium2
 lightgbm
 lxml
+babel

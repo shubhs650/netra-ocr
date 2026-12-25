@@ -58,11 +58,11 @@ def folded(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
 
 
-def is_foreign(text: str, language: str) -> bool:
-    """Whether it has a letter with a mark that the language doesn't use."""
+def foreign_letters(text: str, language: str) -> int:
+    """How many letters it has with a mark that the language doesn't use."""
     own = LANGUAGES[language].letters
     own = to_charset(own + own.upper())
-    return any(c.isalpha() and "\u00c0" <= c <= "\u024f" and c not in own for c in text)
+    return sum(c.isalpha() and "\u00c0" <= c <= "\u024f" and c not in own for c in text)
 
 
 def cut(maker, page, line, level):
@@ -154,10 +154,10 @@ def document(job):
     bad = {f for f in letters if errors[f] > (5 if letters[f] > 40 else 0) and errors[f] > MOST_WRONG_FONT * letters[f]}
     good = [f for f in found if f[1].font not in bad and f[3] <= max(1, MOST_WRONG * len(f[1].text))]
     if language:
-        foreign = sum(is_foreign(f[1].text, language) for f in good)
+        foreign = sum(foreign_letters(f[1].text, language) > 0 for f in good)
         if foreign > max(3, MOST_FOREIGN * sum(len(f[1].text) for f in good)):
             return name, [], f"{foreign} lines with letters of other languages"
-        good = [f for f in good if not is_foreign(f[1].text, language)] if foreign > 3 else good
+        good = [f for f in good if not foreign_letters(f[1].text, language)] if foreign > 3 else good
     if is_short:
         # A reader may be wrong about them, so only their fonts count.
         good = [f for f in found if len(f[1].text) <= SHORT and f[1].font not in bad and letters[f[1].font] > 40]

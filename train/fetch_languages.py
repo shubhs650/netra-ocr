@@ -29,6 +29,7 @@ import io
 import json
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -234,6 +235,7 @@ def download(rows: list[dict]) -> dict[str, str]:
     return results
 
 
+PDFIUM = threading.Lock()  # it isn't for several threads at once
 PRINTED = [x for x in LANGUAGES if x not in ("en", "la")]  # that people still write
 
 
@@ -340,6 +342,31 @@ def papers(language: str, rows: list[dict]) -> list[tuple[str, list[str]]]:
         return list(pool.map(paper, [r for r in rows if r["source"] == "pmc" and r["language"] == language]))
 
 
+def printed(one: dict, most: int = 40) -> list[str]:
+    """Paragraphs from a PDF, by its own order of the text. Words that a line's end splits are left out, since
+    nobody can tell here whether they have a hyphen of their own."""
+    import pypdfium2
+
+    path, parts, last = PDFS / f"{one['name']}.pdf", [], ""
+    try:
+        doc = pypdfium2.PdfDocument(path)
+        pages = [doc[i].get_textpage().get_text_bounded() for i in range(min(most, len(doc)))]
+    except (pypdfium2.PdfiumError, FileNotFoundError):
+        return []
+    for line in "\n".join(pages).replace("\r", "").split("\n"):
+        line, is_cut = one_line(line), "\ufffe" in line or "\x02" in line or line.rstrip().endswith("-")
+        if is_cut:
+            line = line.rsplit(" ", 1)[0] if " " in line else ""
+        last = f"{last} {line}".strip()
+        if len(last) > 300 or is_cut or line.endswith((".", ":", ";")):
+            # Not tables, lists of names, and what fonts with wrong characters give.
+            letters = sum(c.isalpha() for c in last)
+            if len(last) > 40 and letters > 0.7 * len(last.replace(" ", "")):
+                parts.append(last)
+            last = ""
+    return parts
+
+
 def texts(language: str, rows: list[dict]) -> str:
     """Writes SPLIT-KIND-LANGUAGE.txt for each kind of text that there is."""
     out: dict[tuple[str, str], list[str]] = {}
@@ -355,6 +382,10 @@ def texts(language: str, rows: list[dict]) -> str:
         out.setdefault(("test" if order("split " + sentence)[0] < 13 else "train", "sentences"), []).append(one_line(sentence))
     for split, parts in papers(language, rows):
         out.setdefault((split, "papers"), []).extend(parts)
+    for one in rows:
+        if one["language"] == language:
+            with PDFIUM:
+                out.setdefault((one["split"], "pdfs"), []).extend(printed(one))
     about = []
     for (split, kind), parts in sorted(out.items()):
         parts = list(dict.fromkeys(parts))

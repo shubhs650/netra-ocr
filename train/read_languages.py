@@ -9,7 +9,7 @@ The documents are those of `fetch_languages.py`. As in `read_pdfs.py`, each of a
 belongs to the line that has its place. Half of the pages are damaged like prints that were scanned. What
 an engine reads beside the text isn't counted, since a picture may have words that the PDF doesn't
 know. Some fonts name wrong characters, so a page where more than a fifth is wrong for the engine and for
-Tesseract doesn't count, and neither does one with letters that its language doesn't have.
+Tesseract doesn't count, and neither does one with many letters that its language doesn't have.
 """
 
 import argparse
@@ -33,7 +33,7 @@ import pypdfium2 as pdfium
 sys.path.insert(0, str(Path(__file__).parent))
 from fetch_languages import LIST  # noqa: E402
 from fetch_pdfs import PDFS  # noqa: E402
-from make_pdf_lines import folded, is_foreign  # noqa: E402
+from make_pdf_lines import MOST_FOREIGN, folded, foreign_letters  # noqa: E402
 from netra.damage import damage  # noqa: E402
 from netra.languages import LANGUAGES  # noqa: E402
 from netra.score import distance  # noqa: E402
@@ -131,7 +131,7 @@ def document(job):
     seconds = (time.time() - start) / len(found)
     for (n, grey, chars, is_damaged), (guess, lines) in zip(found, read):
         text = "".join(c for c, _, _ in chars)
-        if language != "en" and is_foreign(tidy(text), language):
+        if language != "en" and foreign_letters(tidy(text), language) > MOST_FOREIGN * len(text):
             out.append((name, n, language, is_damaged, None))
             continue
         engines = {"netra": (*match(chars, lines), seconds)}
