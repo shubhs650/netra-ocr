@@ -1,9 +1,9 @@
 # Netra OCR
 
-Netra reads printed English, Hindi and 25 other languages of Europe from PDFs and scans, on ordinary CPUs. It
-needs no GPU, no cloud and no machine learning library: everything after the page image is written from
-first principles in Anthropic's [Rattle](https://github.com/anthropics/rattle) language. Code and weights
-are Apache 2.0.
+Netra reads printed English, Hindi and 25 more languages, all of them European, from PDFs and scans, on
+ordinary CPUs. It needs no GPU, no cloud and no machine learning library: everything after the page image
+is written from first principles in Anthropic's [Rattle](https://github.com/anthropics/rattle) language.
+Code and weights are Apache 2.0.
 
 | | Netra | Indra Tiny | Tesseract 5.5 |
 | --- | ---: | ---: | ---: |
@@ -35,9 +35,9 @@ its own Python and PDFium, so nothing has to be installed, and it never uses the
 
 ```bash
 pip install "pypdfium2>=4.30"
-curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.4/netra-ocr-0.4-x86_64-linux.tar.gz
-tar -xf netra-ocr-0.4-x86_64-linux.tar.gz
-cd netra-ocr-0.4-x86_64-linux
+curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.5/netra-ocr-0.5-x86_64-linux.tar.gz
+tar -xf netra-ocr-0.5-x86_64-linux.tar.gz
+cd netra-ocr-0.5-x86_64-linux
 ./ocr file.pdf
 ```
 
@@ -57,7 +57,7 @@ where it was.
 | `--format excel --output new.xlsx` | An Excel file with all tables, each on a sheet of its own, and with numbers that Excel can add up |
 | `--format pdf --output new.pdf` | Makes the PDF searchable: the same file with invisible text in its place |
 | `--report pages.csv` | Also writes a table with the quality of each page |
-| `--language de` | Reads all pages as German. Without it, each page's own words tell its language |
+| `--language hi` | Reads all pages as Hindi. Without it, each page itself tells its language |
 | `--cores 4` | Uses this many cores. Without it, all of them |
 | `--pages 1-3,7` or `--pages 5-` | Reads only these pages |
 | `--ocr-all` | Reads the image of every page, even if the PDF has the page's text |
@@ -79,8 +79,8 @@ Without `--ocr-all`, a page whose own text is sound isn't read from its image.
    tables with their rows and columns. Photos, charts and drawings are found by the ink that isn't text.
 
 Each core reads its own page. The networks are convolution-only, with 8-bit weights. All models for
-English take 2.9 MB together, those for the other languages of Europe 5.4 MB more, and those for Hindi 2.2 MB. The
-[model card](docs/MODEL_CARD.md) says what they learned from.
+English take 2.9 MB together, those for the other languages of Europe 5.4 MB more, and those for Hindi
+2.2 MB. The [model card](docs/MODEL_CARD.md) says what they learned from.
 [ARCHITECTURE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/ARCHITECTURE.md) and
 [PIPELINE.md](https://github.com/shubhs650/netra-ocr/blob/main/docs/PIPELINE.md) have the details.
 
@@ -91,10 +91,11 @@ which is why it runs in a process of its own, and they say nothing about how goo
 
 ## Limits
 
-- Only print in Latin letters and Devanagari, no other script and no handwriting. The languages are English,
-  Hindi, German, French, Spanish, Portuguese, Italian, Dutch, Polish, Czech, Slovak, Hungarian, Romanian,
-  Croatian, Slovenian, Swedish, Danish, Norwegian, Icelandic, Finnish, Estonian, Latvian, Lithuanian,
-  Turkish, Irish, Maltese, Catalan, and Latin. The speed and accuracy above are for English. The
+- Only print in Latin letters and Devanagari, no other script and no handwriting. The languages are
+  English, Hindi, German, French, Spanish, Portuguese, Italian, Dutch, Polish, Czech, Slovak, Hungarian,
+  Romanian, Croatian, Slovenian, Swedish, Danish, Norwegian, Icelandic, Finnish, Estonian, Latvian,
+  Lithuanian, Turkish, Irish, Maltese, Catalan, and Latin. Marathi, Nepali and other languages in
+  Devanagari haven't been tried. The speed and accuracy above are for English. The
   [model card](docs/MODEL_CARD.md#results) has the others.
 - Headings, lists and tables aren't always found rightly. In papers, 96% of the lines get the right kind,
   but only 70% of the tables come out whole. Given a table's lines, 55% have no mistake in their cells.

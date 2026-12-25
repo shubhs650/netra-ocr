@@ -12,7 +12,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | M4. PDF to text at full speed | Done |
 | M5. Public benchmark | Done: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | M6. Int8 and proofs | Done |
-| M7. Win and release | [v0.4](https://github.com/shubhs650/netra-ocr/releases/tag/v0.4) is the first release. v0.1 to v0.3 were packed, but not published. It meets all targets, but scaling was only measured on 4 virtual cores, not on physical ones, and the models for English fit into 3 MB, but not those for the other languages, which take 5.4 MB more |
+| M7. Win and release | [v0.5](https://github.com/shubhs650/netra-ocr/releases/tag/v0.5) is the first release. v0.1 to v0.4 were packed, but not published. It meets all targets, but scaling was only measured on 4 virtual cores, not on physical ones, and the models for English fit into 3 MB, but not those for the other languages, which take 7.6 MB more |
 
 ## Start a session
 
