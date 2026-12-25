@@ -7,27 +7,7 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::process::{Command, exit};
 
-/// What the engine needs, as `-C target-cpu=x86-64-v3` allows the compiler to use it.
-fn has_avx2() -> bool {
-    is_x86_feature_detected!("avx2")
-        && is_x86_feature_detected!("bmi1")
-        && is_x86_feature_detected!("bmi2")
-        && is_x86_feature_detected!("f16c")
-        && is_x86_feature_detected!("fma")
-        && is_x86_feature_detected!("lzcnt")
-        && is_x86_feature_detected!("movbe")
-}
-
-/// The same for the engine whose name ends in `-wide`.
-fn has_avx512_vnni() -> bool {
-    is_x86_feature_detected!("avx512f")
-        && is_x86_feature_detected!("avx512bw")
-        && is_x86_feature_detected!("avx512cd")
-        && is_x86_feature_detected!("avx512dq")
-        && is_x86_feature_detected!("avx512vl")
-        && is_x86_feature_detected!("avx512vbmi")
-        && is_x86_feature_detected!("avx512vnni")
-}
+mod cpu;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -99,14 +79,14 @@ fn fail(message: &str) -> ! {
 
 fn main() {
     const { assert!(size_of::<Limits>() == 144) };
-    if !has_avx2() {
+    if !cpu::has_avx2() {
         fail("the engine needs a CPU with AVX2, and this one has none");
     }
     // On the PATH there may be a link to this program.
     let program = std::env::current_exe().unwrap_or_default();
     let program = std::fs::read_link(&program).unwrap_or(program);
     let folder = program.parent().unwrap_or(Path::new("."));
-    let engine = if has_avx512_vnni() { "netra-wide.exe" } else { "netra.exe" };
+    let engine = if cpu::has_avx512_vnni() { "netra-wide.exe" } else { "netra.exe" };
     end_together();
     let mut command = Command::new(folder.join("python").join("python.exe"));
     command.args(["-X", "utf8"]).arg(folder.join("windows").join("ocr.py"));

@@ -62,7 +62,9 @@ def start_long(folder):
         assert process.poll() is None, process.stderr.read()
         time.sleep(0.01)
     # ocr.exe, the engine, and the two Pythons of the command and of its page source.
-    assert len(programs()) == 4 and process.poll() is None, programs()
+    running = programs()
+    assert len(running) == 4 and process.poll() is None, running
+    print("running:", *(Path(name).name for name in running))
     return process
 
 

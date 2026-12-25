@@ -18,6 +18,7 @@ build() {
   tools/rustc-build.sh "${here[@]}"
   tools/rustc-build.sh --windows --kernel avx2 "${there[@]}" "$dir/kernel-avx2.exe" int8/check/src/main.rs
   tools/rustc-build.sh --windows --kernel wide "$dir/kernel-wide.exe" int8/check/src/main.rs
+  rustc --edition 2024 -D warnings --target x86_64-pc-windows-gnu -o "$dir/has-wide.exe" windows/has_wide.rs
   for t in "${tests[@]}"; do
     "$dir/linux/$t" $(arguments "$t") >"$dir/$t.out" & jobs+=($!)
   done
@@ -33,11 +34,10 @@ run() {
     echo "$t: the same as on Linux"
   done
   "$1/kernel-avx2.exe"
-  if [[ " $(grep -m1 '^flags' /proc/cpuinfo) " == *" avx512_vnni "* ]]; then
+  if "$1/has-wide.exe"; then
     "$1/kernel-wide.exe"
   else
-    echo "SKIPPED the kernel for AVX-512 VNNI, which this CPU doesn't have:"
-    grep -m1 '^flags' /proc/cpuinfo
+    echo "SKIPPED the kernel for AVX-512 VNNI, which this CPU doesn't have"
   fi
 }
 
