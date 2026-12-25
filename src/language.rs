@@ -6,6 +6,8 @@
 
 use crate::crc::Crc;
 use crate::weights::Error;
+use std::fs::File;
+use std::io::Read;
 use std::simd::cmp::SimdPartialEq;
 use std::simd::u8x16;
 
@@ -24,7 +26,7 @@ pub struct Language {
     symbols: Vec<u8>,
     costs: Vec<u8>,
     /// Of the nodes that can have children, which come first.
-    backoffs: Vec<i32>,
+    backoffs: Vec<u8>,
     /// Where each node's children start, and in the end where the last one's end.
     first: Vec<u32>,
     /// The symbol that stands for a character, and the cost of picking it among those that share
@@ -54,57 +56,73 @@ fn word(bytes: &[u8], at: usize) -> u32 {
 
 impl Language {
     pub fn read(path: &str) -> Result<Language, Error> {
-        let Ok(bytes) = std::fs::read(path) else {
+        let file = File::open(path).and_then(|file| Ok((file.metadata()?.len(), file)));
+        let Ok((length, file)) = file else {
             return Err(Error("can't read the language model"));
         };
-        Language::parse(&bytes)
+        Language::from_input(file, length)
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Language, Error> {
-        let is_ours = bytes.len() >= HEADER && bytes[..8] == MAGIC;
+        Language::from_input(bytes, bytes.len() as u64)
+    }
+
+    /// Reads a file of `length` bytes part by part, so that it's never in memory twice.
+    fn from_input(mut input: impl Read, length: u64) -> Result<Language, Error> {
+        let mut header = [0; HEADER];
+        let is_ours = input.read_exact(&mut header).is_ok() && header[..8] == MAGIC;
         check(is_ours, "language: not a Netra language model")?;
-        let order = word(bytes, 8) as usize;
+        let order = word(&header, 8) as usize;
         check((2..=MOST_ORDER).contains(&order), "language: unknown order")?;
-        let is_whole = Crc::new().of(&bytes[HEADER..]) == word(bytes, 12);
-        check(is_whole, "language: wrong checksum")?;
-        let count = word(bytes, 16) as usize;
-        let sizes: Vec<usize> = (0..order).map(|n| word(bytes, 24 + 4 * n) as usize).collect();
+        let count = word(&header, 16) as usize;
+        let sizes: Vec<usize> = (0..order).map(|n| word(&header, 24 + 4 * n) as usize).collect();
         // None of these sums can overflow, since each number has 32 bits.
         let inner: usize = sizes[..order - 1].iter().sum();
-        let length = HEADER + 8 * count + 4 * inner + 2 * sizes[order - 1];
-        check(length == bytes.len(), "language: the file has the wrong length")?;
+        let nodes = inner + sizes[order - 1];
+        let wanted = HEADER + 8 * count + 2 * inner + 2 * nodes;
+        check(wanted as u64 == length, "language: the file has the wrong length")?;
         let roots = sizes[0];
         check((1..=256).contains(&roots), "language: wrong number of symbols")?;
 
+        let (crc, mut checksum) = (Crc::new(), 0);
+        let mut append = |to: &mut Vec<u8>, size: usize| {
+            let from = to.len();
+            to.resize(from + size, 0);
+            let is_whole = input.read_exact(&mut to[from..]).is_ok();
+            checksum = crc.of_more(checksum, &to[from..]);
+            check(is_whole, "language: the file ends too early")
+        };
+        let mut part = Vec::new();
+        append(&mut part, 8 * count)?;
         let mut known = Vec::with_capacity(count);
-        for i in 0..count {
-            let at = HEADER + 8 * i;
-            let symbol = word(bytes, at + 4);
+        for entry in part.chunks_exact(8) {
+            let symbol = word(entry, 4);
             check(((symbol & 255) as usize) < roots, "language: unknown symbol")?;
-            known.push((word(bytes, at), symbol as u8, (symbol >> 8) as u8));
+            known.push((word(entry, 0), symbol as u8, (symbol >> 8) as u8));
         }
-        let (mut symbols, mut costs) = (Vec::new(), Vec::new());
-        let (mut backoffs, mut first) = (Vec::new(), Vec::new());
-        let mut at = HEADER + 8 * count;
+        let (mut symbols, mut costs) = (Vec::with_capacity(nodes), Vec::with_capacity(nodes));
+        let mut backoffs = Vec::with_capacity(inner);
+        let mut first = Vec::with_capacity(inner + 1);
         // Of the nodes so far, which is where the next node's children start.
         let mut end = roots;
         for (n, &size) in sizes.iter().enumerate() {
-            let part = |k: usize| &bytes[at + k * size..at + (k + 1) * size];
-            symbols.extend_from_slice(part(0));
-            costs.extend_from_slice(part(1));
+            append(&mut symbols, size)?;
+            append(&mut costs, size)?;
             if n + 1 == order {
                 break;
             }
-            backoffs.extend(part(2).iter().map(|&b| b as i32 - NO_BACKOFF));
+            append(&mut backoffs, size)?;
+            part.clear();
+            append(&mut part, size)?;
             let before = end;
-            for &children in part(3) {
+            for &children in &part {
                 first.push(end as u32);
                 end += children as usize;
             }
             check(end - before == sizes[n + 1], "language: wrong number of children")?;
-            at += 4 * size;
         }
         first.push(end as u32);
+        check(checksum == word(&header, 12), "language: wrong checksum")?;
         let in_order = symbols[..roots].iter().enumerate().all(|(i, &symbol)| symbol as usize == i);
         check(in_order, "language: symbols are missing")?;
         Ok(Language { order, symbols, costs, backoffs, first, known })
@@ -181,7 +199,7 @@ impl Language {
                 return cost + self.costs[found as usize] as i32;
             }
             // Nodes of the last length are not in a state, so this one has a backoff.
-            cost += self.backoffs[node as usize];
+            cost += self.backoffs[node as usize] as i32 - NO_BACKOFF;
         }
         cost + self.costs[symbol as usize] as i32
     }

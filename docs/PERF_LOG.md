@@ -1182,3 +1182,21 @@ the middle of the abstract. v0.1 and v0.2 have this. On 569 pages of our 187 tes
 
 The time is the same: 2,317 and 2,345 ms for a paper of 15 pages, 6,472 and 6,504 ms for one of 33 (unproved
 builds, best of four). Sideways text itself still isn't read.
+
+## 2026-12-25: the memory of the other languages (machine A)
+
+A line of names in an English paper can look like another language, and is then read by those readers
+too. That loads their models, which v0.3 doesn't have. The largest is the language model with 4.6 MB: its
+file and the parsed model were in memory at the same time, and each backoff took 4 bytes.
+
+| Highest memory of the proved engine with one worker, in MB | v0.3 | with the languages | now |
+| --- | --- | --- | --- |
+| English paper, 33 pages | 53.4 | 67.4 | **60.5** |
+| English paper, 15 pages | 45.3 | 59.1 | **52.7** |
+| German leaflet, 14 pages | | 51.5 | **46.9** |
+| Old book, which needs no other language | 53.0 | 53.2 | 52.6 |
+
+- **Exact sizes for the vectors, and one byte for each backoff**, bring 4 MB.
+- **Reading the file part by part** brings 1 to 3 MB more.
+
+The text is the same, and so is the time.
