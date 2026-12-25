@@ -80,7 +80,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    Windows 10 and 11, network drives, and what virus scanners say to a program without a signature.
 7. **25 more languages of Europe, and Latin.** `models/latin` has readers and a language model of its own,
    and a table that tells the language of each page (`src/langid.rs`, `settle_language` in `src/read.rs`).
-   English pages are read as before, and as fast. On 453 pages of 2026 in these languages, 1.0% of the
+   English pages are read as before, and as fast. On 453 pages of 2026 in these languages, 0.9% of the
    characters are wrong, against 3.4% with Tesseract. [docs/MODEL_CARD.md](docs/MODEL_CARD.md) has
    each language, and `train/read_languages.py --tesseract` measures it.
 8. **Hindi.** `models/devanagari` has a reader and a language model whose characters are the printed shapes
@@ -89,7 +89,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    characters are wrong, against 4.9% with Tesseract, and on 109 pages from old books 2.8% against 8.0%.
    `train/read_hindi.py --tesseract hin` measures it, with `--scans` on the old books. Other languages
    in Devanagari, such as Marathi and Nepali, haven't been tried.
-9. **Next:** a careful reader for all these languages, which only English has so far. Then other parts that are
+9. **Next:** a careful reader for Hindi, which English and the languages of Europe have. Then other parts that are
    taken for tables, such as lists of authors, and figures that come out in several pieces because their
    panels lie far apart.
 

@@ -12,6 +12,7 @@ They are trained from scratch by the programs in `train/`, and their weights are
 | `structure.ntr` | Finds headings, paragraphs, lists and tables | 1,480 decision trees | 0.43 MB | |
 | `latin/languages.nli` | Tells which language a text is in | 8,192 rows for 27 languages | 0.22 MB | |
 | `latin/reader.ntr` | Reads lines in other languages than English | 451,000 | 0.53 MB | 87 M for a line of 1,024 pixels |
+| `latin/careful.ntr` | Reads their lines again that have a doubtful character | 600,000 | 0.70 MB | 177 M for such a line |
 | `latin/language.nlm` | Helps with doubtful lines in these languages | 1,370,000 strings | 4.63 MB | |
 | `devanagari/reader.ntr` | Reads lines in Hindi | 509,000 | 0.59 MB | 101 M for a line of 1,024 pixels |
 | `devanagari/language.nlm` | Helps with doubtful lines in Hindi | 400,000 strings | 1.58 MB | |
@@ -85,32 +86,32 @@ had 0.045 and 3.5%.
 
 Other languages, on 453 pages of 138 documents of 2026 that training never saw, half of them damaged
 like prints that were scanned. Tesseract 5.3.4 got the same pixels and was told each page's language.
-Netra found out itself, rightly on all pages but one. Clean pages have 0.58% errors (Tesseract 1.89%)
-and damaged ones 1.46% (5.04%).
+Netra found out itself, rightly on all pages but one. Clean pages have 0.53% errors (Tesseract 1.89%)
+and damaged ones 1.31% (5.04%). Not in the table is a damaged French page on which both had more than a
+fifth wrong until the careful reader came. Netra now has 20% there, and Tesseract 22%.
 
 | | Pages | Netra | Tesseract | | Pages | Netra | Tesseract |
 | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |
-| Catalan | 7 | 2.78 | 4.57 | Latvian | 1 | 0.45 | 3.90 |
-| Croatian | 29 | 1.91 | 2.36 | Lithuanian | 15 | 0.33 | 7.47 |
-| Czech | 8 | 0.30 | 2.06 | Maltese | 10 | 1.54 | 9.32 |
-| Danish | 33 | 1.13 | 2.44 | Norwegian | 15 | 1.21 | 7.40 |
-| Dutch | 22 | 0.36 | 1.08 | Polish | 14 | 0.21 | 1.24 |
-| Estonian | 17 | 0.31 | 1.13 | Portuguese | 17 | 2.83 | 7.18 |
-| Finnish | 23 | 0.85 | 4.26 | Romanian | 31 | 1.11 | 4.84 |
-| French | 20 | 0.54 | 1.16 | Slovak | 12 | 1.65 | 2.68 |
-| German | 34 | 1.09 | 3.47 | Slovenian | 20 | 0.10 | 1.31 |
-| Hungarian | 23 | 0.12 | 0.75 | Spanish | 30 | 1.29 | 3.54 |
-| Icelandic | 8 | 1.22 | 4.54 | Swedish | 26 | 1.12 | 5.30 |
-| Irish | 7 | 0.44 | 6.20 | Turkish | 5 | 0.61 | 1.34 |
-| Italian | 26 | 1.20 | 2.70 | All | 453 | 1.01 | 3.44 |
+| Catalan | 7 | 2.65 | 4.57 | Latvian | 1 | 0.22 | 3.90 |
+| Croatian | 29 | 1.79 | 2.36 | Lithuanian | 15 | 0.22 | 7.47 |
+| Czech | 8 | 0.25 | 2.06 | Maltese | 10 | 1.38 | 9.32 |
+| Danish | 33 | 1.09 | 2.44 | Norwegian | 15 | 1.09 | 7.40 |
+| Dutch | 22 | 0.29 | 1.08 | Polish | 14 | 0.19 | 1.24 |
+| Estonian | 17 | 0.21 | 1.13 | Portuguese | 17 | 2.71 | 7.18 |
+| Finnish | 23 | 0.66 | 4.26 | Romanian | 31 | 0.94 | 4.84 |
+| French | 20 | 0.47 | 1.16 | Slovak | 12 | 1.36 | 2.68 |
+| German | 34 | 0.97 | 3.47 | Slovenian | 20 | 0.05 | 1.31 |
+| Hungarian | 23 | 0.10 | 0.75 | Spanish | 30 | 1.22 | 3.54 |
+| Icelandic | 8 | 1.14 | 4.54 | Swedish | 26 | 1.02 | 5.30 |
+| Irish | 7 | 0.37 | 6.20 | Turkish | 5 | 0.58 | 1.34 |
+| Italian | 26 | 1.14 | 2.70 | All | 453 | 0.91 | 3.44 |
 
 With few pages, one bad page decides: a page whose back shines through holds most of the Croatian
 errors, and another one half of the Italian ones.
 
-On the benchmark's 433 pages of old print, these models lower the errors from 3.7% to 3.5%: French from
-3.4 to 3.2%, and English from 3.8 to 3.7%, since such books have names and quotes in other languages.
-German stays at 2.5 to 2.6%, and the 12 pages in Latin got worse, from 11.6 to 12.1%. On modern English
-nothing changes.
+On the benchmark's 433 pages of old print, these models lower the errors from 3.7% to 3.3%: French from
+3.4 to 2.7%, and English from 3.8 to 3.7%, since such books have names and quotes in other languages.
+German stays at 2.5%, and the 12 pages in Latin at 11.5 to 11.6%. On modern English nothing changes.
 
 Hindi, on documents that training never saw. The modern ones are papers, and every other page is damaged
 like a print that was scanned. The old books were printed from 1933 to 1956. Tesseract 5.3.4 got the same
