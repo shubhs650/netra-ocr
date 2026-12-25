@@ -83,13 +83,14 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    English pages are read as before, and as fast. On 453 pages of 2026 in these languages, 0.9% of the
    characters are wrong, against 3.4% with Tesseract. [docs/MODEL_CARD.md](docs/MODEL_CARD.md) has
    each language, and `train/read_languages.py --tesseract` measures it.
-8. **Hindi.** `models/devanagari` has a reader and a language model whose characters are the printed shapes
-   of Devanagari, and `src/devanagari.rs` turns them into text. The line over the words tells which pages
-   and which single lines are in Hindi (`settle_script` in `src/read.rs`). On 47 pages of 2026, 1.2% of the
-   characters are wrong, against 4.9% with Tesseract, and on 109 pages from old books 2.8% against 8.0%.
-   `train/read_hindi.py --tesseract hin` measures it, with `--scans` on the old books. Other languages
-   in Devanagari, such as Marathi and Nepali, haven't been tried.
-9. **Next:** a careful reader for Hindi, which English and the languages of Europe have. Then other parts that are
+8. **Hindi and Marathi.** `models/devanagari` has a reader and a language model for both, whose characters
+   are the printed shapes of Devanagari, and `src/devanagari.rs` turns them into text. The line over the
+   words tells which pages and which single lines are in Devanagari (`settle_script` in `src/read.rs`).
+   On papers of 2026, 1.1% of the characters are wrong in Hindi and 0.7% in Marathi, against 3.8% and 2.4%
+   with Tesseract, and on old books 2.8% and 4.7% against 8.0% and 7.3%. `train/read_hindi.py --tesseract`
+   measures it, with `--language mr` for Marathi and `--scans` for the old books. Other languages in
+   Devanagari, such as Nepali, haven't been tried.
+9. **Next:** a careful reader for Hindi and Marathi, which English and the languages of Europe have. Then other parts that are
    taken for tables, such as lists of authors, and figures that come out in several pieces because their
    panels lie far apart.
 

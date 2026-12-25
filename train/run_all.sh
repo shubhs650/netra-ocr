@@ -139,7 +139,7 @@ if [ ! -f "$data/devanagari.done" ]; then
   touch "$data/devanagari.done"
 fi
 mkdir -p models/devanagari
-python train/make_language.py models/devanagari/language.nlm --hindi --workers "$cores"
+python train/make_language.py models/devanagari/language.nlm --hindi --nodes 550000 --workers "$cores"
 for language in hindi marathi; do
   python train/make_lines.py --name "$language-val" "--$language" --split test --shards 1 --workers 1
   python train/make_lines.py --name "$language" "--$language" --shards "$shards" --workers "$makers"
