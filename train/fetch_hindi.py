@@ -161,16 +161,19 @@ def books(language: str) -> dict[str, list[str]]:
     return out
 
 
-LASHES = re.compile("(?<=[\u0905-\u0939\u093e-\u094c])-(?=या|ये)")
+# People type a hyphen for the ऱ् of करणाऱ्या and ऱ्हास.
+LASHES = re.compile(r"(?<=[\u0905-\u0939\u093e-\u094c])-(?=या|ये)|(?<!\S)-(?=हास|हस्व)")
+
+
+def with_lashes(text: str, language: str) -> str:
+    return LASHES.sub("ऱ्", text) if language == "mr" else text
 
 
 def devanagari(parts: list[str], language: str) -> list[str]:
     """Those paragraphs that are in Devanagari, as Unicode wants them."""
     out = []
     for part in parts:
-        if language == "mr":  # where people type a hyphen for the ऱ् of करणाऱ्या
-            part = LASHES.sub("ऱ्", part)
-        part = with_visarga(cleaned(re.sub(r"\s*[|]\s*[|]", "॥", part).replace("|", "।")))
+        part = with_visarga(cleaned(re.sub(r"\s*[|]\s*[|]", "॥", with_lashes(part, language)).replace("|", "।")))
         letters = sum("\u0900" <= c < "\u0980" for c in part)
         words = part.split()
         if letters > 12 and letters > 0.5 * len(part.replace(" ", "")) and sum(is_known(w) for w in words) > 0.95 * len(words):
@@ -244,7 +247,7 @@ def scans(language: str):
     for book, r in rows.items():
         numbers = sorted(pages[book], key=lambda n: order(f"{book} {n}"))[: int(r["pages"])]
         SCANS.mkdir(parents=True, exist_ok=True)
-        printed = lambda text: " ".join(with_visarga(cleaned(text.replace("|", "।"))).replace("।।", "॥").split())
+        printed = lambda text: " ".join(with_visarga(cleaned(with_lashes(text, language).replace("|", "।"))).replace("।।", "॥").split())
         # What is around the chosen pages helps to find those that are numbered in another way.
         (SCANS / f"{r['archive']}.txt").write_text(printed(" ".join(pages[book][n] for n in sorted(pages[book]))))
         if r["split"] == "test":

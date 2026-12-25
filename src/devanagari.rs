@@ -64,15 +64,12 @@ const NAMES: [(&str, &str); 7] = [
 pub const LANGUAGES: [&str; 2] = ["hi", "mr"];
 /// Frequent words of Hindi and of Marathi that the other language doesn't have, or rarely, and how many
 /// words of Marathi end. No word of Hindi has a ळ.
-const HINDI_WORDS: [&str; 31] = [
-    "है", "हैं", "के", "में", "से", "और", "को", "कि", "भी", "यह", "वह", "पर", "नहीं", "था", "थे", "थी", "ने", "इस", "उस", "का", "की", "वे", "हम", "मैं", "एक", "ही", "तो", "कर", "कुछ", "कोई", "हो",
-];
-const MARATHI_WORDS: [&str; 32] = [
-    "आहे", "आहेत", "आणि", "मी", "मला", "त्या", "ती", "असे", "अशी", "अशा", "नाही", "होते", "होता", "होती", "काय", "पण", "आपण", "म्हणजे", "व", "हे", "हा", "हें", "तर", "नाहीं", "असें", "तें", "केला", "केली", "केले", "झाला", "झाली", "झाले",
-];
-const MARATHI_ENDS: [&str; 12] = [
-    "च्या", "ून", "चे", "ची", "चा", "ांना", "ामध्ये", "ांनी", "ात", "तील", "णे", "ला",
-];
+const HINDI_WORDS: &str = "है हैं के में से और को कि भी यह वह पर नहीं था थे थी ने इस उस का की वे \
+    हम मैं एक ही तो कर कुछ कोई हो";
+const MARATHI_WORDS: &str = "आहे आहेत आणि मी मला त्या ती असे अशी अशा नाही होते होता होती काय पण आपण \
+    म्हणजे व हे हा हें तर नाहीं असें तें केला केली केले झाला झाली झाले";
+const MARATHI_ENDS: [&str; 12] =
+    ["च्या", "ून", "चे", "ची", "चा", "ांना", "ामध्ये", "ांनी", "ात", "तील", "णे", "ला"];
 
 /// Which of its languages a text in Devanagari is in.
 pub fn language_of<L: Iterator<Item = char>>(lines: Vec<L>) -> &'static str {
@@ -86,8 +83,8 @@ pub fn language_of<L: Iterator<Item = char>>(lines: Vec<L>) -> &'static str {
             }
             // Each character has three bytes, and an end follows at least two.
             let ends = |end: &&str| word.len() > end.len() + 3 && word.ends_with(*end);
-            hindi += HINDI_WORDS.contains(&word.as_str()) as usize;
-            let is_marathi = MARATHI_WORDS.contains(&word.as_str())
+            hindi += HINDI_WORDS.split(' ').any(|known| known == word) as usize;
+            let is_marathi = MARATHI_WORDS.split(' ').any(|known| known == word)
                 || word.contains('ळ')
                 || MARATHI_ENDS.iter().any(ends);
             marathi += is_marathi as usize;
