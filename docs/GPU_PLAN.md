@@ -111,5 +111,14 @@ python train/gpu/pod.py status
 python train/gpu/pod.py get /workspace/netra/data/runs/reader-l/reader.ntr runs/reader-l
 ```
 
-`pod.py` needs the package `websockets`. To change the plan while it runs, send a new file to
-`/workspace/netra/data/work/plan.toml`. All of this was tried out with a Jupyter server on our own machine.
+Before that, somebody has to paste one line into a terminal of the machine, and again after each restart:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/shubhs650/netra-ocr/main/train/gpu/listen.py | python3 -
+```
+
+Our sessions reach the machine by plain HTTPS only, without SSH or WebSockets. That is enough for Jupyter to take
+files but not commands. So `pod.py` leaves commands as files, and `listen.py` carries them out.
+
+To change the plan while it runs, send a new file to `/workspace/netra/data/work/plan.toml`. All of this was tried
+out with a Jupyter server on our own machine, not yet on a rented one.
