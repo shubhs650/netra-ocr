@@ -1163,7 +1163,7 @@ HARD = 0.95
 
 
 # A line in another language than its page's, by how much that has to be likelier than English.
-FOREIGN_LINE = 128
+FOREIGN_LINE = 256
 
 
 class Readers:

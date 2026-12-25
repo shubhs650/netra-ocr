@@ -63,7 +63,7 @@ const HARD: f32 = 0.95;
 /// `widen` makes a line this much wider.
 const WIDER: f32 = 9.0 / 8.0;
 /// A single line on a page in English is in another language if that is likelier by this.
-const FOREIGN_LINE: i64 = 128;
+const FOREIGN_LINE: i64 = 256;
 
 /// All models. The threads share them.
 pub struct Models {
