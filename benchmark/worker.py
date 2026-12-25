@@ -207,6 +207,30 @@ class Netra:
         return text, text
 
 
+class NetraMarkdown(Netra):
+    """The same, with tables, headings and formulas. A document in Markdown ends with its last page, so each
+    page gets a process of its own. That costs time, so it isn't for the speed test."""
+
+    def __init__(self, program: str):
+        self.root = Path(__file__).resolve().parent.parent
+        self.program = self.root / "build" / program
+
+    def read(self, page: dict) -> tuple[str, str]:
+        from PIL import Image
+
+        image = Image.open(page["path"]).convert("L")
+        pixels = image.tobytes()
+        first = (0, 0, image.width, image.height, image.width, page.get("dpi") or 200, len(pixels))
+        pack = lambda kind, header: struct.pack("<4sHHIIIIIIQ24x", b"NPG1", 1, kind, *header)
+        done = subprocess.run(
+            [self.program, "--models", self.root / "models", "--cores", "1", "--format", "markdown"],
+            input=pack(1, first) + pixels + pack(4, (1, 1, 0, 0, 0, 0, 0)),
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+        return done.stdout.decode(), done.stdout.decode()
+
+
 def load(name: str, home: Path):
     blocks = name.endswith("+blocks")
     match name.removesuffix("+blocks"):
@@ -231,6 +255,9 @@ def load(name: str, home: Path):
             return Netra("netra-proved", blocks)
         case "netra-unproved":
             return Netra("netra", blocks)
+        case "netra-markdown":
+            wide = subprocess.run([Path(__file__).resolve().parent.parent / "tools/has-wide.sh"]).returncode == 0
+            return NetraMarkdown("netra-proved-wide" if wide else "netra-proved")
     raise SystemExit(f"worker: unknown engine {name}")
 
 
@@ -267,7 +294,7 @@ def main():
             value = {"error": f"{type(error).__name__}: {error}"}
         answer({"id": page["id"], "ms": round((time.perf_counter() - start) * 1000, 2), **value})
     memory = peak_memory("self")
-    if isinstance(engine, Netra):
+    if isinstance(engine, Netra) and not isinstance(engine, NetraMarkdown):
         memory = peak_memory(engine.process.pid)
         engine.send(4)
     answer({"peak_mb": round(memory, 1)})
