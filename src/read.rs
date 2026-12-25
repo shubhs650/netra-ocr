@@ -71,7 +71,8 @@ const WIDER: f32 = 9.0 / 8.0;
 /// All models. The threads share them.
 pub struct Models {
     finder: Net,
-    english: Readers,
+    english: Reader,
+    careful: Option<Net>,
     helper: Option<Helper>,
     /// For the other languages in Latin script, and for Hindi, if they are there.
     latin: Option<Later>,
@@ -91,16 +92,15 @@ enum Set {
     English,
     /// The other languages in that script.
     Latin,
-    /// The same, but without their helper. It isn't worth its memory for a few names.
+    /// The same, but without the careful reader and the helper. For a few names, they aren't worth
+    /// their time and memory.
     LatinAlone,
     Devanagari,
 }
 
 /// What reads the lines of some languages.
-struct Readers {
-    reader: Net,
-    /// A larger reader, if there is one. It reads the lines again that the first is unsure of.
-    careful: Option<Net>,
+struct Reader {
+    net: Net,
     charset: Vec<char>,
     /// Whether its classes are the shapes of Devanagari.
     is_shaped: bool,
@@ -126,31 +126,40 @@ fn new_reader(file: &File, characters: usize) -> Result<Net, Error> {
     Ok(net)
 }
 
-impl Readers {
-    /// Loads `reader.ntr` and, if it is there, `careful.ntr`.
-    fn load(folder: &str) -> Result<Readers, Error> {
+/// How many rows more a reader sees above a line's box, and its characters.
+fn view(file: &File) -> Result<(usize, Vec<char>), Error> {
+    let Some(charset) = file.text("charset") else {
+        return Err(Error("reader: the weights file has no charset"));
+    };
+    let rise = file.text("rise").map_or(Some(0), |rise| rise.parse().ok());
+    let Some(rise) = rise.filter(|&rise| rise < LINE_HEIGHT) else {
+        return Err(Error("reader: its rise is no number of rows"));
+    };
+    Ok((rise, charset.chars().collect()))
+}
+
+impl Reader {
+    /// Loads `reader.ntr`.
+    fn load(folder: &str) -> Result<Reader, Error> {
         let file = File::read(&format!("{}/reader.ntr", folder))?;
-        let Some(charset) = file.text("charset") else {
-            return Err(Error("reader: the weights file has no charset"));
-        };
-        let rise = file.text("rise").map_or(Some(0), |rise| rise.parse().ok());
-        let Some(rise) = rise.filter(|&rise| rise < LINE_HEIGHT) else {
-            return Err(Error("reader: its rise is no number of rows"));
-        };
-        let charset: Vec<char> = charset.chars().collect();
-        let careful = format!("{}/careful.ntr", folder);
-        let careful = if is_there(&careful) {
-            let careful = File::read(&careful)?;
-            let is_same = careful.text("charset") == file.text("charset")
-                && careful.text("rise") == file.text("rise");
-            check(is_same, "careful: its charset or its rise is not the reader's")?;
-            Some(new_reader(&careful, charset.len())?)
-        } else {
-            None
-        };
-        let reader = new_reader(&file, charset.len())?;
+        let (rise, charset) = view(&file)?;
+        let net = new_reader(&file, charset.len())?;
         let is_shaped = charset.contains(&HOOK);
-        Ok(Readers { reader, careful, charset, is_shaped, rise })
+        Ok(Reader { net, charset, is_shaped, rise })
+    }
+
+    /// Loads `careful.ntr` if it is there: a larger reader, which reads the lines again that this one
+    /// is unsure of.
+    fn careful(&self, folder: &str) -> Result<Option<Net>, Error> {
+        let path = format!("{}/careful.ntr", folder);
+        if !is_there(&path) {
+            return Ok(None);
+        }
+        let file = File::read(&path)?;
+        let (rise, charset) = view(&file)?;
+        let is_same = rise == self.rise && charset == self.charset;
+        check(is_same, "careful: its charset or its rise is not the reader's")?;
+        new_reader(&file, charset.len()).map(Some)
     }
 
     /// Loads `language.nlm` if it is there.
@@ -170,7 +179,8 @@ impl Readers {
 /// for a whole page.
 struct Later {
     folder: String,
-    readers: OnceLock<Result<Readers, Error>>,
+    reader: OnceLock<Result<Reader, Error>>,
+    careful: OnceLock<Result<Option<Net>, Error>>,
     helper: OnceLock<Result<Option<Helper>, Error>>,
 }
 
@@ -179,23 +189,30 @@ impl Later {
     fn new(folder: String) -> Option<Later> {
         is_there(&folder).then(|| Later {
             folder,
-            readers: OnceLock::new(),
+            reader: OnceLock::new(),
+            careful: OnceLock::new(),
             helper: OnceLock::new(),
         })
     }
 
-    fn readers(&self) -> Result<&Readers, &Error> {
-        self.readers.get_or_init(|| Readers::load(&self.folder)).as_ref()
+    fn reader(&self) -> Result<&Reader, &Error> {
+        self.reader.get_or_init(|| Reader::load(&self.folder)).as_ref()
+    }
+
+    fn careful(&self) -> Option<&Net> {
+        let load = || self.reader().map_err(|error| *error)?.careful(&self.folder);
+        self.careful.get_or_init(load).as_ref().ok()?.as_ref()
     }
 
     fn helper(&self) -> Option<&Helper> {
-        let load = || self.readers().map_err(|error| *error)?.helper(&self.folder);
+        let load = || self.reader().map_err(|error| *error)?.helper(&self.folder);
         self.helper.get_or_init(load).as_ref().ok()?.as_ref()
     }
 
     fn failure(&self) -> Option<&Error> {
-        let of_readers = self.readers.get().and_then(|readers| readers.as_ref().err());
-        of_readers.or_else(|| self.helper.get()?.as_ref().err())
+        let of_reader = self.reader.get().and_then(|reader| reader.as_ref().err());
+        let of_careful = || self.careful.get()?.as_ref().err();
+        of_reader.or_else(of_careful).or_else(|| self.helper.get()?.as_ref().err())
     }
 }
 
@@ -214,11 +231,13 @@ impl Models {
     pub fn load_for(folder: &str, language: &str) -> Result<Models, Error> {
         let finder = Net::new(&File::read(&format!("{}/finder.ntr", folder))?)?;
         check(finder.output_channels() == 3, "finder: it should give 3 maps")?;
-        let english = Readers::load(folder)?;
+        let english = Reader::load(folder)?;
+        let careful = english.careful(folder)?;
         let helper = english.helper(folder)?;
         let mut models = Models {
             finder,
             english,
+            careful,
             helper,
             latin: None,
             devanagari: None,
@@ -243,6 +262,7 @@ impl Models {
         };
         check(is_known, "there are no models for this language")?;
         if !language.is_empty() {
+            models.careful(models.first_set());
             models.helper(models.first_set());
         }
         match models.failure() {
@@ -275,12 +295,21 @@ impl Models {
             Set::Latin | Set::LatinAlone => self.latin.as_ref(),
             Set::Devanagari => self.devanagari.as_ref(),
         };
-        later.filter(|later| later.readers().is_ok())
+        later.filter(|later| later.reader().is_ok())
     }
 
     /// What reads the lines of a set. If its readers don't load, those of English have to.
-    fn readers(&self, set: Set) -> &Readers {
-        self.later(set).and_then(|later| later.readers().ok()).unwrap_or(&self.english)
+    fn reader(&self, set: Set) -> &Reader {
+        self.later(set).and_then(|later| later.reader().ok()).unwrap_or(&self.english)
+    }
+
+    /// What reads its doubtful lines again.
+    fn careful(&self, set: Set) -> Option<&Net> {
+        match self.later(set) {
+            Some(_) if set == Set::LatinAlone => None,
+            Some(later) => later.careful(),
+            None => self.careful.as_ref(),
+        }
     }
 
     /// What reads a page's first lines.
@@ -1205,22 +1234,23 @@ fn read_line(
     work: &mut PageWork,
     watch: &mut Watch,
 ) -> Reading {
-    let readers = models.readers(sheet.set);
-    work.cutter.line(&sheet.ink, place, readers.rise, &mut work.plane);
+    let reader = models.reader(sheet.set);
+    work.cutter.line(&sheet.ink, place, reader.rise, &mut work.plane);
     watch.lap(&mut work.nanos, 5);
-    let scores = readers.reader.run(&work.plane, &mut work.reader);
+    let scores = reader.net.run(&work.plane, &mut work.reader);
     watch.lap(&mut work.nanos, 6);
     let Ok(scores) = scores else { return Reading::default() };
     let PageWork { decoder, second, third, chooser, .. } = work;
-    decoder.decode(scores, &readers.charset);
+    decoder.decode(scores, &reader.charset);
     let is_doubtful = decoder.least_confidence() < UNSURE;
+    let careful = if is_doubtful { models.careful(sheet.set) } else { None };
     let mut again = None;
-    if let Some(careful) = readers.careful.as_ref().filter(|_| is_doubtful) {
+    if let Some(careful) = careful {
         watch.lap(&mut work.nanos, 7);
         again = careful.run(&work.plane, &mut work.careful).ok();
         watch.lap(&mut work.nanos, 6);
         if let Some(again) = again {
-            second.decode(again, &readers.charset);
+            second.decode(again, &reader.charset);
         }
     }
     let last = if again.is_some() { &*second } else { &*decoder };
@@ -1232,7 +1262,7 @@ fn read_line(
     // The careful reader is as good at a wider line, but makes other mistakes.
     let mut wider = None;
     let is_hard = certainty < HARD * count as f32;
-    if let (Some(careful), Some(first), Some(_)) = (&readers.careful, again, helper)
+    if let (Some(careful), Some(first), Some(_)) = (careful, again, helper)
         && is_hard
         && !decoder.agrees_with(second)
     {
@@ -1243,16 +1273,16 @@ fn read_line(
         wider = careful.run(&work.wide, &mut work.careful).ok();
         watch.lap(&mut work.nanos, 6);
         if let Some(wider) = wider {
-            third.decode(wider, &readers.charset);
+            third.decode(wider, &reader.charset);
         }
     }
     if let Some(again) = again {
         chooser.clear();
-        let mut offer = |reader: &mut Decoder, scores: &Tensor, scale: f32| {
-            chooser.offer(&reader.chars, scale);
+        let mut offer = |decoder: &mut Decoder, scores: &Tensor, scale: f32| {
+            chooser.offer(&decoder.chars, scale);
             if let Some(Helper { language, classes }) = helper {
-                reader.improve(scores, &readers.charset, classes, language);
-                chooser.offer(&reader.chars, scale);
+                decoder.improve(scores, &reader.charset, classes, language);
+                chooser.offer(&decoder.chars, scale);
             }
         };
         // The careful reader comes first, and so it wins if two texts are as likely.
@@ -1276,9 +1306,9 @@ fn read_line(
             decoder.chars.clone_from(&second.chars);
         }
     } else if let Some(Helper { language, classes }) = helper {
-        decoder.improve(scores, &readers.charset, classes, language);
+        decoder.improve(scores, &reader.charset, classes, language);
     }
-    if readers.is_shaped {
+    if reader.is_shaped {
         spell(&mut decoder.chars);
     }
     decoder.split_words(&work.plane);
