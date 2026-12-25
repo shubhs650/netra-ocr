@@ -4,7 +4,6 @@
 import ctypes
 import itertools
 import math
-import unicodedata
 
 from pdfium import IMAGE, PdfiumError, Rect
 
@@ -13,6 +12,10 @@ LEAST = 16  # characters in a text layer that can stand in for the page's image
 PLAIN = "0123456789+-\u2212\u2013"
 RAISED = dict(zip(PLAIN, "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁻"))
 LOWERED = dict(zip(PLAIN[:10], "₀₁₂₃₄₅₆₇₈₉"))
+# The Windows package has no `unicodedata`, which could take off the accents.
+VOWELS = frozenset(
+    "aeiouyæøœıàáâãäåèéêëìíîïòóôõöùúûüýÿāăąēĕėęěĩīĭįōŏőũūŭůűųŷơưǎǐǒǔǖǘǚǜǟǡǣǫǭǻǽǿȁȃȅȇȉȋȍȏȕȗȧȩȫȭȯȱȳ"
+)
 
 
 def sound_words(pdf, page, width, height):
@@ -127,7 +130,7 @@ def are_words(letters):
     # Vietnamese has a mark on every third letter. More of them stand for another script.
     if sum(c > "\x7f" for c in latin) > 0.5 * len(latin):
         return False
-    vowels = sum(unicodedata.normalize("NFD", c)[0] in "aeiouyæøœı" for c in latin)
+    vowels = sum(c in VOWELS for c in latin)
     return 0.2 < vowels / len(latin) < 0.6
 
 
