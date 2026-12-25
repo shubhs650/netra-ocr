@@ -24,10 +24,15 @@ CHARSET = ENGLISH + (
     "¿¡ªĄąĘęŃńŚśŹźŻżĚěŘřŮůĎďŤťŇňĹĺĽľŔŕŐőŰűĂăŞşŢţĞğİıĐđ"
     + "ĀāĒēĢģĪīĶķĻļŅņŪūĖėĮįŲųÞþðĊċĠġĦħ"
 )
+# The large reader knows these too: signs of formulas that stand in a line of text, boxes to tick, and the
+# Greek letters that the others lack.
+BROAD = CHARSET + "ουςϑϖάέήίόύώ" + "∈∉∋⊂⊃⊆⊇∪∩∀∃¬∧∨⊕⊗⊥∥∠∇∝≡≅≃≪≫≲≳⟨⟩⌈⌉⌊⌋∏ℓℏ⇒⇔↔⋯⋮" + "☑☒○◆◇▲△▼▽★☆►"
+
 # What a letter that ENGLISH lacks looks like among those that it has.
 BASES = {"¿": "?", "¡": "!", "ª": "a", "Đ": "D", "đ": "d", "ı": "i", "Þ": "P", "þ": "p", "ð": "d", "Ħ": "H", "ħ": "h"}
 BASES |= {c: unicodedata.normalize("NFD", c)[0] for c in CHARSET[len(ENGLISH) :] if c not in BASES}
 CLASS = {c: i + 1 for i, c in enumerate(CHARSET)}
+BROAD_CLASS = {c: i + 1 for i, c in enumerate(BROAD)}
 
 # Characters that look the same as one of the set, or that print as two of it.
 SAME = {
@@ -37,7 +42,7 @@ SAME = {
     "\u03bc": "µ", "\u2126": "Ω", "Δ": "∆", "Σ": "∑", "º": "°", "\u02da": "°", "⌀": "Ø", "∅": "Ø",
     "ﬁ": "fi", "ﬂ": "fl", "ﬀ": "ff", "ﬃ": "ffi", "ﬄ": "ffl", "Ĳ": "IJ", "ĳ": "ij",
     "Ș": "Ş", "ș": "ş", "Ț": "Ţ", "ț": "ţ", "Ð": "Đ", "Ŀ": "L·", "ŀ": "l·",
-    "\u2219": "·", "\u22c5": "·", "●": "•", "▪": "■", "\u2044": "/", "‹": "<", "›": ">",
+    "\u2219": "·", "\u22c5": "·", "●": "•", "▪": "■", "∼": "~", "∣": "|", "ϕ": "φ", "ϵ": "ε", "ϱ": "ρ", "▶": "►", "\u2044": "/", "‹": "<", "›": ">",
 }
 
 # Of these, print shows which one it is, or the language does. Made lines are drawn from them.
@@ -73,4 +78,4 @@ def plain(text: str) -> str:
     return " ".join(re.sub(r"\.(?:\s?\.){3,}", "....", text).split())
 
 
-assert len(set(CHARSET)) == len(CHARSET)
+assert len(set(BROAD)) == len(BROAD)

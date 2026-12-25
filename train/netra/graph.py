@@ -124,8 +124,9 @@ class Net(nn.Module):
                 return conv(x.float())
         return conv(x)
 
-    def forward(self, image: torch.Tensor) -> torch.Tensor:
-        values = {0: image}
+    def forward(self, image: torch.Tensor, also: int | None = None):
+        """The last layer's result, and with `also` that value's image too."""
+        values, wanted = {0: image}, None
         for i, node in enumerate(self.graph.nodes):
             x = values[node.in0]
             if node.op in ("conv", "depthwise"):
@@ -153,10 +154,13 @@ class Net(nn.Module):
             else:
                 raise ValueError(node.op)
             values[i + 1] = ACTIVATIONS[node.act](x)
+            if also == i + 1:
+                wanted = values[also]
             for value in (node.in0, node.in1):
                 if self.last_use.get(value) == i:
                     values.pop(value, None)
-        return values[len(self.graph.nodes)]
+        result = values[len(self.graph.nodes)]
+        return result if also is None else (result, wanted)
 
     @torch.no_grad()
     def export(self, texts: dict[str, str] | None = None) -> ModelFile:

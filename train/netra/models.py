@@ -93,11 +93,47 @@ def large_reader(classes: int, width: int = 256, kernels=(7, 11, 15, 11), steps:
     return g
 
 
+def bottleneck(g, x, kernel, wider=2, act="relu"):
+    """A residual step that thinks in more channels than it passes on. Both of its matrix layers read
+    numbers that aren't negative, so they can have 8-bit weights."""
+    c = g.channels[x]
+    y = g.conv(g.depthwise(x, kernel, act=act), wider * c, act=act)
+    return g.add(x, g.conv(y, c))
+
+
+def broad_reader(classes: int, stem=(32, 64, 128), depths=(2, 4), width: int = 384,
+                 kernels=(7, 11, 15, 19, 15, 11), wider: int = 2, skip: int = 192, ends: int = 1, steps: int = 1) -> Graph:
+    """The larger readers, which a GPU trains. They are built like the ones above, but the steps along the line
+    think in `wider` times as many channels."""
+    g = Graph()
+    x = g.conv(0, stem[0], 3, stride=2, act="relu")
+    x = separable(g, x, stem[1], 3, stride=2)
+    for _ in range(depths[0]):
+        x = residual(g, x, 3)
+    x = separable(g, x, stem[2], 3, stride=(2, 1))
+    for _ in range(depths[1]):
+        x = residual(g, x, 3)
+    # The line loses its height here: one row is left, with a column for every 4 px.
+    fine = g.conv(x, skip, (4, 1), pad=(0, 0), act="relu")
+    x = separable(g, fine, width, (1, 5), stride=(1, 2))
+    for k in kernels:
+        x = bottleneck(g, x, (1, k), wider)
+    x = g.add(g.upsample(g.conv(x, skip), (1, 2)), fine, act="relu")
+    for _ in range(ends):
+        x = residual(g, x, (1, 5))
+    g.conv(x, steps * classes)
+    return g
+
+
 # The designs that were tried, by name. docs/MODELS.md has what each one reached.
 READERS = {
     "base": reader,
     "tall": tall_reader,
     "large": large_reader,
+    "broad-s": lambda classes, steps=1: broad_reader(classes, width=256, kernels=(7, 11, 15, 11), steps=steps),
+    "broad-m": lambda classes, steps=1: broad_reader(classes, steps=steps),
+    "broad-l": lambda classes, steps=1: broad_reader(
+        classes, stem=(48, 96, 192), depths=(3, 5), width=512, kernels=(7, 11, 15, 19, 23, 19, 15, 11), skip=256, ends=2, steps=steps),
 }
 FINDERS = {
     "base": finder,

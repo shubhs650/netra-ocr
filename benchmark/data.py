@@ -14,6 +14,7 @@ in truth.json beside it, which engines never see.
              that expect whole pages drop text that touches the edge of the image.
     bhl      Every fifth page of six books from 1708 to 1913, in English, French, German and Latin
     olmocr   The olmOCR-bench pages that test text and not tables or formulas, at 200 dpi
+    olmocr-full  All 1,403 pages of it, as the public board counts them. Not made by default
     speed    40 pages of olmocr, all of them A4 or US Letter at 200 dpi
 """
 
@@ -41,6 +42,8 @@ BHL_IMAGES = "https://bhl-open-data.s3.amazonaws.com/web"
 OLMOCR = f"{HUB}/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data"
 # The parts, with the number of pages that each gives to the speed test.
 OLMOCR_PARTS = {"multi_column": 14, "long_tiny_text": 5, "old_scans": 10, "headers_footers": 11}
+
+OLMOCR_ALL = (*OLMOCR_PARTS, "table_tests", "arxiv_math", "old_scans_math")
 
 # Tesseract has to be told each book's language. The other engines find out themselves.
 BOOKS = {
@@ -161,13 +164,13 @@ def bhl():
     write("bhl", pages, truth)
 
 
-def olmocr():
+def olmocr(is_full: bool = False):
     import pypdfium2
 
-    folder = DATA / "olmocr"
-    download_all([(f"{OLMOCR}/{part}.jsonl", folder / f"{part}.jsonl") for part in OLMOCR_PARTS])
+    folder, parts = DATA / "olmocr", OLMOCR_ALL if is_full else tuple(OLMOCR_PARTS)
+    download_all([(f"{OLMOCR}/{part}.jsonl", folder / f"{part}.jsonl") for part in parts])
     names = {}
-    for part in OLMOCR_PARTS:
+    for part in parts:
         for line in (folder / f"{part}.jsonl").read_text().splitlines():
             names.setdefault(json.loads(line)["pdf"], part)
     download_all([(f"{OLMOCR}/pdfs/{quote(name)}", folder / "pdfs" / name) for name in names])
@@ -179,7 +182,7 @@ def olmocr():
             page.render(scale=scale).to_pil().convert("RGB").save(file, compress_level=1)
         return {"id": name, "path": str(file), "dpi": 200}
 
-    pages, candidates = [], {part: [] for part in OLMOCR_PARTS}
+    pages, candidates = [], {part: [] for part in parts}
     for name, part in names.items():
         page = pypdfium2.PdfDocument(folder / "pdfs" / name)[0]
         width, height = page.get_size()
@@ -191,7 +194,9 @@ def olmocr():
             candidates[part].append((name, 2200 / height))  # US Letter at 200 dpi
         elif 590 <= width <= 615 and 780 <= height <= 845:
             candidates[part].append((name, 200 / 72))
-    write("olmocr", pages, names)
+    write("olmocr-full" if is_full else "olmocr", pages, names)
+    if is_full:
+        return
 
     choice, chosen = random.Random(1), []
     for part, count in OLMOCR_PARTS.items():
@@ -216,4 +221,5 @@ def scan_scale(page) -> float | None:
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ("omnidoc", "bhl", "olmocr"):
-        {"omnidoc": omnidoc, "bhl": bhl, "olmocr": olmocr}[name]()
+        sets = {"omnidoc": omnidoc, "bhl": bhl, "olmocr": olmocr, "olmocr-full": lambda: olmocr(is_full=True)}
+        sets[name]()

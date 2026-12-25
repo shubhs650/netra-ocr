@@ -239,6 +239,80 @@ def test_differences():
         assert mix == b
 
 
+def test_corpus():
+    """Packed lines come back as they were, moved by less than 8 columns and by the rows asked for."""
+    import torch
+    from make_lines import write
+    from netra.charset import BROAD
+    from netra.corpus import Batches, Corpus
+    from pack_lines import lines_of
+
+    r = np.random.default_rng(0)
+    lines = [(r.integers(1, 255, (32, int(w)), np.uint8), "".join(r.choice(list("abc°µé"), w // 8))) for w in r.integers(24, 700, 300)]
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        write(folder / "lines.npz", lines)
+        pixels, widths, classes, lengths, bad = lines_of(folder / "lines.npz")
+        assert bad == 0 and list(widths) == [p.shape[1] for p, _ in lines]
+        (folder / "x.pixels").write_bytes(pixels)
+        np.savez(folder / "x.npz", widths=widths, classes=classes, lengths=lengths)
+        corpus = Corpus(folder / "x", 2)
+    known = {text: pixels for pixels, text in lines}
+    batches = Batches({corpus: 1}, 0, 4000, 2)
+    for _ in range(20):
+        images, widths, labels, lengths, _ = next(batches)
+        texts = ["".join(BROAD[c - 1] for c in part) for part in torch.split(labels, lengths.tolist())]
+        for image, width, text in zip(images.numpy(), widths, texts):
+            line = known[text]
+            start = int(width) - line.shape[1]
+            assert 0 <= start < 8 and (image[0, 2:, start:width] == line[:-2]).all() and not image[0, :2].any()
+
+
+def test_wear():
+    """Damage keeps the size, stays between 0 and 1, and leaves lines alone that should get none."""
+    import torch
+    from netra.wear import Wear
+
+    lines = torch.rand(12, 1, 32, 200)
+    level = torch.tensor([0.0, 1.0] * 6)
+    worn = Wear(torch.device("cpu"), 0)(lines, level, torch.full((12,), 180))
+    assert worn.shape == lines.shape and worn.min() >= 0 and worn.max() <= 1 and worn.isfinite().all()
+    assert (worn[::2] - lines[::2]).abs().max() < 1e-2 and (worn[1::2] - lines[1::2]).abs().mean() > 0.01
+
+
+def test_supervisor():
+    """A plan's jobs run in order, again after a failure, and fillers give way."""
+    import subprocess
+
+    plan = """
+        [[job]]
+        name = "first"
+        command = "test -e {0}/seen && exit 0; touch {0}/seen; exit 3"
+        memory = 10
+        [[job]]
+        name = "second"
+        after = ["first"]
+        memory = 20
+        command = "echo 2 >> {0}/order"
+        [[job]]
+        name = "filler"
+        filler = true
+        memory = 10
+        command = "echo f >> {0}/order; sleep 1"
+        [[job]]
+        name = "broken"
+        command = "exit 1"
+        """
+    with tempfile.TemporaryDirectory() as folder:
+        (Path(folder) / "plan.toml").write_text(plan.format(folder))
+        program = Path(__file__).parent / "gpu" / "supervise.py"
+        options = ["--every", "0.05", "--wait", "0.1", "--patience", "0.005", "--at-end", f"touch {folder}/end"]
+        subprocess.run([sys.executable, program, f"{folder}/plan.toml", "--work", folder, *options], check=True, capture_output=True, timeout=50)
+        jobs = __import__("json").loads((Path(folder) / "state.json").read_text())["jobs"]
+        assert {n: j["state"] for n, j in jobs.items()} == {"first": "done", "second": "done", "filler": "done", "broken": "failed"}
+        assert "2" in (Path(folder) / "order").read_text() and (Path(folder) / "end").exists()
+
+
 def test_widen():
     """Each edge moves to 9/8 of its place, and an even color stays as it is."""
     line = np.zeros((32, 160), np.float32)

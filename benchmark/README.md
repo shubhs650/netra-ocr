@@ -28,6 +28,11 @@ without AVX-512 VNNI. Both need `tools/prove.sh engine` first. `netra-unproved` 
 `--sets`, `--cores` and `--limit` make shorter runs, and a run that is already there isn't repeated
 unless you pass `--again`.
 
+`data.py olmocr-full` adds all 1,403 pages of olmOCR-bench, with its tests of tables and formulas. Read
+them with `--sets olmocr-full --engines netra-markdown`, which writes Markdown as `ocr` does. `score.py`
+then also gives the overall number of the public leaderboard. Formulas are compared as a browser draws
+them: set `PLAYWRIGHT_BROWSERS_PATH` to a folder that has the Chromium of Playwright 1.63.
+
 | File | What it does |
 | --- | --- |
 | `setup.sh` | Installs each rival in its own environment, with pinned versions |

@@ -17,8 +17,10 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("NETRA_BENCH_HOME", Path.home() / "netra-bench"))
 RESULTS = HOME / "results"
-SETS = ("omnidoc", "omnidoc-margin", "bhl", "olmocr")
+SETS = ("omnidoc", "omnidoc-margin", "bhl", "olmocr", "olmocr-full")
 PARTS = ("multi_column", "long_tiny_text", "old_scans", "headers_footers")  # of olmOCR-bench
+PIECES = 16
+ALL_PARTS = (*PARTS, "table_tests", "arxiv_math", "old_scans_math")
 sys.path += [str(HOME / "src/bhl-ocr-eval/scoring"), str(HOME / "src/OmniDocBench")]
 
 
@@ -109,12 +111,15 @@ def bhl(engine: str) -> dict:
     return result
 
 
-def olmocr_pages(found: dict[str, dict], part: str) -> dict[str, tuple[int, int]]:
-    """How many of each page's tests pass, and how many it has."""
+def olmocr_pages(found: dict[str, dict], part: str, piece: int = 0, pieces: int = 1) -> dict[str, tuple[int, int]]:
+    """How many of each page's tests pass, and how many it has. With `pieces`, only for one page in so many."""
     from olmocr.bench.tests import load_single_test
 
+    mine = set(sorted(found)[piece::pieces])
     pages = defaultdict(list)
     for line in (HOME / f"data/olmocr/{part}.jsonl").read_text().splitlines():
+        if pieces > 1 and json.loads(line)["pdf"] not in mine:
+            continue
         test = load_single_test(line)
         if test.pdf in found:
             passed, _ = test.run(found[test.pdf].get("markdown", ""))
@@ -122,14 +127,42 @@ def olmocr_pages(found: dict[str, dict], part: str) -> dict[str, tuple[int, int]
     return {page: (sum(tests), len(tests)) for page, tests in pages.items()}
 
 
-def olmocr(engine: str) -> dict:
+def olmocr(engine: str, name: str = "olmocr") -> dict:
     """olmOCR-bench: the share of its yes-or-no tests that pass."""
-    found = outputs("olmocr", engine)
+    found = outputs(name, engine)
     result = {"pages": len(found)}
-    for part in PARTS:
-        units = list(olmocr_pages(found, part).values())
-        result[part] = with_range(units, share) if units else None
+    parts = PARTS if name == "olmocr" else ALL_PARTS
+    # A browser sets each formula, which takes half a second of waiting, so many are at work at once.
+    with ProcessPoolExecutor(PIECES) as pool:
+        pieces = {part: [pool.submit(olmocr_pages, found, part, i, PIECES) for i in range(PIECES)] for part in parts}
+        for part in parts:
+            units = [counts for piece in pieces[part] for counts in piece.result().values()]
+            result[part] = with_range(units, share) if units else None
+    if name == "olmocr-full":
+        result["baseline"] = olmocr_baseline(found)
+        # As the official report has it: the mean of the parts, and of the check that a page gives sound text.
+        parts = [result[part] for part in (*ALL_PARTS, "baseline")]
+        if all(parts):
+            result["overall"] = {"value": average([part["value"] for part in parts])}
     return result
+
+
+def olmocr_baseline(found: dict[str, dict]) -> dict:
+    """The official test for pages that no part has one for: some text, no loops, no odd characters."""
+    from olmocr.bench.tests import BaselineTest, load_single_test
+
+    has_own = set()
+    for part in ALL_PARTS:
+        for line in (HOME / f"data/olmocr/{part}.jsonl").read_text().splitlines():
+            test = load_single_test(line)
+            if test.type == "baseline":
+                has_own.add(test.pdf)
+    units = []
+    for page, answer in found.items():
+        if page not in has_own:
+            test = BaselineTest(id=f"{page}_baseline", pdf=page, page=1, type="baseline")
+            units.append((test.run(answer.get("markdown", ""))[0], 1))
+    return with_range(units, share)
 
 
 def speed() -> dict:
@@ -158,7 +191,9 @@ def score(job: tuple[str, str]) -> tuple[str, str, dict]:
     name, engine = job
     if name.startswith("omnidoc"):
         return name, engine, omnidoc(engine, name)
-    return name, engine, {"bhl": bhl, "olmocr": olmocr}[name](engine)
+    if name.startswith("olmocr"):
+        return name, engine, olmocr(engine, name)
+    return name, engine, bhl(engine)
 
 
 def main():
