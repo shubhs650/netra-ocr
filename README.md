@@ -7,16 +7,16 @@ Code and weights are Apache 2.0.
 
 | | Netra | Indra Tiny | Tesseract 5.5 |
 | --- | ---: | ---: | ---: |
-| Pages a second on one core | 4.2 | 1.2 | 1.0 |
-| Pages a second on four cores | 14.3 | 4.2 | 3.4 |
-| Memory with one worker | 74 MB | 483 MB | 116 MB |
+| Pages a second on one core | 4.6 | 1.3 | 1.1 |
+| Pages a second on four cores | 14.9 | 4.2 | 3.7 |
+| Memory with one worker | 62 MB | 454 MB | 115 MB |
 | Errors in modern print (OmniDocBench, edit distance) | 0.040 | 0.083 | 0.090 |
-| Errors in old print (BHL, wrong characters) | 3.5% | 5.7% | 6.4% |
+| Errors in old print (BHL, wrong characters) | 3.3% | 5.7% | 6.4% |
 
 All engines read the same images on the same shared cloud machine with 4 virtual cores at 2.1 GHz. The
 speeds are for Netra on AVX2, while the others could use the CPU's AVX-512. With that, Netra
-reads 6.0 pages a second on one core and 22 on four. Several workers share the weights, so with four,
-each takes 46 MB.
+reads 6.2 pages a second on one core and 21 on four. Several workers share the weights, so with four,
+each takes 38 MB.
 [The benchmark report](docs/BENCHMARK.md) has five more engines, the method, and where Netra loses: on
 modern print PP-OCRv6 makes a quarter to a third fewer errors, at about an eighth of the speed or less.
 
@@ -35,9 +35,9 @@ its own Python and PDFium, so nothing has to be installed, and it never uses the
 
 ```bash
 pip install "pypdfium2>=4.30"
-curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.5/netra-ocr-0.5-x86_64-linux.tar.gz
-tar -xf netra-ocr-0.5-x86_64-linux.tar.gz
-cd netra-ocr-0.5-x86_64-linux
+curl -LO https://github.com/shubhs650/netra-ocr/releases/download/v0.6/netra-ocr-0.6-x86_64-linux.tar.gz
+tar -xf netra-ocr-0.6-x86_64-linux.tar.gz
+cd netra-ocr-0.6-x86_64-linux
 ./ocr file.pdf
 ```
 

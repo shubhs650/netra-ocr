@@ -12,7 +12,7 @@ Read this first in every session, then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | M4. PDF to text at full speed | Done |
 | M5. Public benchmark | Done: [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | M6. Int8 and proofs | Done |
-| M7. Win and release | [v0.5](https://github.com/shubhs650/netra-ocr/releases/tag/v0.5) is the first release. v0.1 to v0.4 were packed, but not published. It meets all targets, but scaling was only measured on 4 virtual cores, not on physical ones, and the models for English fit into 3 MB, but not those for the other languages, which take 7.6 MB more. One worker takes 74 MB of memory, where the plan's goal is 64 MB |
+| M7. Win and release | [v0.6](https://github.com/shubhs650/netra-ocr/releases/tag/v0.6) is the first release. v0.1 to v0.5 were packed, but not published. It meets all targets, but scaling was only measured on 4 virtual cores, not on physical ones, and the models for English fit into 3 MB, but not those for the other languages, which take 9.7 MB more. One worker takes 62 MB of memory, where the plan's goal is 64 MB |
 
 ## Start a session
 
@@ -48,7 +48,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 | M4 | Identical output for any thread count | Yes with 1, 2, 4, 7 and 9 workers on 60 pages |
 | M4 | 350 ms a page on one core | Yes: 141 ms for a page of 42 full lines, and 142 ms a page for a 15-page PDF with rendering and start-up. Since then 81 ms a page for that PDF with AVX2 on a faster machine, or 60 to 62 with AVX-512 VNNI, and 47 to 55 for JPEG scans of it |
 | M4 | 85% scaling | Yes: no loss measurable on 4 virtual cores. Not measured on more. |
-| M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. At 615bd21 Netra is 3.7 times as fast as Indra Tiny with AVX2. It has 0.040 on OmniDocBench (target 0.058), and 3.5% on BHL (target: below the 5.7% of Indra Tiny). v0.1 had 0.045 and 3.5%. Version 0.5 (a2bb185) has the same scores and speed as 615bd21, and takes 74 MB with one worker, 3 MB more |
+| M5 | A reproducible report with raw outputs, including where this engine loses | Yes: `benchmark/README.md` has the commands, and docs/BENCHMARK.md the results. At 615bd21 Netra is 3.7 times as fast as Indra Tiny with AVX2. It has 0.040 on OmniDocBench (target 0.058), and 3.5% on BHL (target: below the 5.7% of Indra Tiny). v0.1 had 0.045 and 3.5%. Version 0.6 (14f4e70) has 0.040 and 3.3%, is 3.5 times as fast as Indra Tiny, and takes 62 MB with one worker (0.5: 74 MB) |
 | M6 | Int8 kernel proved equal to the plain integer formula, with no overflow | Yes: `tools/prove.sh`, at 91 to 114 G multiply-adds/s on one core. A second one for AVX-512 VNNI reaches 261 to 370. Both now include scaling, adding and storing, and the proof covers those too. |
 | M6 | Exact match with the reference integer model | Yes: the proof covers each sum, and the proved engine gives the same text, scores and boxes as one with the plain 16-bit kernel, on 111 pages |
 | M6 | Accuracy loss under 0.1 points | Yes: 0.01 points on 2,000 clean made lines and 0.05 on 2,000 damaged ones, without training for 8 bits |
