@@ -37,7 +37,7 @@ from fetch_pdfs import PDFS  # noqa: E402
 from make_pdf_lines import MOST_FOREIGN, folded, foreign_letters  # noqa: E402
 from netra.charset import to_charset  # noqa: E402
 from netra.damage import damage  # noqa: E402
-from netra.langid import FOREIGN, Languages  # noqa: E402
+from netra.langid import Languages  # noqa: E402
 from netra.languages import LANGUAGES  # noqa: E402
 from netra.score import distance  # noqa: E402
 from read_pdfs import DPI, LARGEST, is_printed, tidy, true_chars  # noqa: E402
@@ -136,7 +136,7 @@ def document(job):
     seconds = (time.time() - start) / len(found)
     for (n, grey, chars, text, is_damaged), (guess, lines) in zip(found, read):
         sums = table.score(to_charset(text))
-        is_other = sums.max() > sums[table.names.index(language)] + FOREIGN
+        is_other = sums.max() > sums[table.names.index(language)] + SLACK
         if is_other or language != "en" and foreign_letters(tidy(text), language) > MOST_FOREIGN * len(text):
             out.append((name, n, language, is_damaged, None))
             continue

@@ -21,7 +21,7 @@ ROWS = 8192
 UNIT = 16
 END = 32  # stands for both ends of a word
 BEYOND = "\u0250"  # letters from here on are no Latin ones, and tell nothing
-FOREIGN = 96  # a text that another language makes likelier than English by more than this isn't English
+FOREIGN = 256  # a text that another language makes likelier than English by more than this isn't English
 FEWEST = 40  # threes that a page in English has to have for that to be known
 
 
@@ -67,9 +67,12 @@ class Languages:
         """How much likelier the likeliest other language is than English."""
         return int(np.delete(sums, self.english).max() - sums[self.english])
 
+    def is_foreign(self, sums: np.ndarray) -> bool:
+        return self.foreign(sums) > FOREIGN
+
     def name(self, sums: np.ndarray, rows: int) -> str:
         """The language of a page with so many threes, or nothing if there are too few to tell."""
-        if self.foreign(sums) > FOREIGN:
+        if self.is_foreign(sums):
             return self.names[int(sums.argmax())]
         return "en" if rows >= FEWEST else ""
 

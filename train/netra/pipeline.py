@@ -19,7 +19,7 @@ import numpy as np
 
 from .heads import BODY, Seen, find_kinds
 from .hyphens import Joint, Split, find_joints
-from .langid import FOREIGN, Languages, rows_of
+from .langid import Languages, rows_of
 from .language import Language, best_text, choose, find_steps, whole_scores
 from .lists import Look, are_numbers, find_lists, look
 from .page import END_ROOM, FINDER_DPI, FINDER_LIMIT, LINE_HEIGHT, LINE_ROOM, WIDER, Frame, Line, Page, halve, widen
@@ -1162,10 +1162,6 @@ UNSURE = 0.9
 HARD = 0.95
 
 
-# A single line or the first few of a page are in another language if that is likelier by this.
-FOREIGN_LINE = 256
-
-
 class Readers:
     """The reader, and what may lie next to it: the careful reader and their language model."""
 
@@ -1236,8 +1232,8 @@ class Models:
         return sum((self.languages.score(reading.text()) for reading in readings if reading.is_text()),
                    np.zeros(len(self.languages.names), np.int64))
 
-    def is_foreign(self, readings: list[Reading], least: int = FOREIGN) -> bool:
-        return self.languages.foreign(self.evidence(readings)) > least
+    def is_foreign(self, readings: list[Reading]) -> bool:
+        return self.languages.is_foreign(self.evidence(readings))
 
     def lines(self, page: Page, turn: Turn) -> tuple[list[Fit], Frame]:
         # A tenth of a degree isn't worth sampling the whole page at an angle.
@@ -1277,7 +1273,7 @@ class Models:
                 places = [turn_over(place) for place in places]
             break
         # Which way is up shows in any language, and now also in which one.
-        if self.latin and readers is self.english and self.is_foreign(list(readings.values()), FOREIGN_LINE):
+        if self.latin and readers is self.english and self.is_foreign(list(readings.values())):
             readers = self.latin
             readings = {i: readers.read_line(page, places[i]) for i in readings}
             _, mean = sum_up(list(readings.values()))
@@ -1296,7 +1292,7 @@ class Models:
         is_foreign = self.is_foreign(list(readings.values()))
         for i in sorted(readings):
             old = readings[i]
-            is_other = is_foreign or self.is_foreign([old], FOREIGN_LINE)
+            is_other = is_foreign or self.is_foreign([old])
             if is_other == was_foreign:
                 continue
             new = (self.latin if is_other else self.english).read_line(page, attempt.places[i])

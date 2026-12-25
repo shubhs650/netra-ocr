@@ -18,7 +18,7 @@ const END: u32 = 32;
 const BEYOND: char = '\u{250}';
 /// A text that another language makes likelier than English by more than this isn't English. It is
 /// in sixteenths of a natural logarithm.
-pub const FOREIGN: i64 = 96;
+const FOREIGN: i64 = 256;
 /// Threes of letters that a page in English has to have for that to be known.
 const FEWEST: usize = 40;
 const ENGLISH: &str = "en";
@@ -161,9 +161,13 @@ impl Languages {
         most - evidence.sums.get(self.english).copied().unwrap_or(0)
     }
 
+    pub fn is_foreign(&self, evidence: &Evidence) -> bool {
+        self.foreign(evidence) > FOREIGN
+    }
+
     /// The language of a page, or nothing if it has too few letters to tell.
     pub fn name(&self, evidence: &Evidence) -> &str {
-        if self.foreign(evidence) <= FOREIGN {
+        if !self.is_foreign(evidence) {
             return if evidence.count >= FEWEST { ENGLISH } else { "" };
         }
         let mut best = 0;

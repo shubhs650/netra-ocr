@@ -18,13 +18,14 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from netra.charset import ENGLISH, to_charset  # noqa: E402
-from netra.langid import FOREIGN, ROWS, UNIT, Languages, rows_of, write  # noqa: E402
+from netra.langid import ROWS, UNIT, Languages, rows_of, write  # noqa: E402
 from netra.languages import LANGUAGES  # noqa: E402
 from netra.paths import DATA  # noqa: E402
 
 FOLDER = DATA / "text"
 KINDS = ("acts", "sentences", "books")
 MIXED = ("papers", "pdfs")
+SLACK = 48  # by how much a paragraph may look likelier in another language
 ENGLISH_KINDS = ("general", "nature", "technical", "science", "articles", "rules")
 CHARACTERS = 3_000_000  # of each language, at most
 SMOOTH = 0.5
@@ -57,7 +58,7 @@ def texts(split: str, language: str, most: int, first: Languages | None = None) 
                 break
             if any(kind in path.name for kind in MIXED):
                 sums = first.score(line)
-                if sums.max() > sums[first.names.index(language)] + FOREIGN // 2:
+                if sums.max() > sums[first.names.index(language)] + SLACK:
                     continue
             some.append(to_charset(line))
             size += len(line)

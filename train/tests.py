@@ -184,7 +184,7 @@ def test_letters_of_languages():
 
 def test_languages():
     """A table made from a sentence of each language tells them apart, and signs and digits say nothing."""
-    from netra.langid import FOREIGN, ROWS, UNIT, Languages, rows_of, write
+    from netra.langid import ROWS, UNIT, Languages, rows_of, write
 
     texts = {"de": "Der Vertrag endet nach drei Jahren, wenn ihn niemand verlängert.",
              "en": "The contract ends after three years unless somebody renews it."}
@@ -198,7 +198,7 @@ def test_languages():
         table = Languages(path)
     for name, text in texts.items():
         sums = table.score(text)
-        assert table.name(sums, len(rows_of(text))) == name and (table.foreign(sums) > FOREIGN) == (name == "de")
+        assert table.name(sums, len(rows_of(text))) == name and table.is_foreign(sums) == (name == "de")
     assert not rows_of("12 + 3 = 15 € (x) Привет") and table.name(table.score("12"), 0) == ""
 
 

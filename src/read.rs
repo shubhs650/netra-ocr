@@ -8,7 +8,7 @@ use crate::ctc::{Char, Decoder, Span};
 use crate::cut::{Cutter, Frame, LINE_HEIGHT, Place, finder_scale, widen};
 use crate::heads::{find_kinds, mark_heads, upright_boxes};
 use crate::hyphens::mark_joints;
-use crate::langid::{Evidence, FOREIGN, Languages, respelled};
+use crate::langid::{Evidence, Languages, respelled};
 use crate::language::{Classes, Language};
 use crate::lines::{Fit, Lines};
 use crate::lists::Look;
@@ -62,8 +62,6 @@ const UNSURE: f32 = 0.9;
 const HARD: f32 = 0.95;
 /// `widen` makes a line this much wider.
 const WIDER: f32 = 9.0 / 8.0;
-/// A single line or the first few of a page are in another language if that is likelier by this.
-const FOREIGN_LINE: i64 = 256;
 
 /// All models. The threads share them.
 pub struct Models {
@@ -201,9 +199,9 @@ impl Models {
         latin.and_then(|latin| latin.readers().ok()).unwrap_or(&self.english)
     }
 
-    fn is_foreign(&self, readings: &[Reading], least: i64) -> bool {
+    fn is_foreign(&self, readings: &[Reading]) -> bool {
         let Some(languages) = &self.languages else { return false };
-        languages.foreign(&evidence(languages, readings)) > least
+        languages.is_foreign(&evidence(languages, readings))
     }
 
     fn language_of(&self, evidence: impl Fn(&Languages) -> Evidence) -> String {
@@ -735,10 +733,10 @@ fn settle_language(
     if !models.wanted.is_empty() {
         return;
     }
-    let is_foreign = models.is_foreign(readings, FOREIGN);
+    let is_foreign = models.is_foreign(readings);
     let is_chosen = |&i: &usize| {
         let line = std::slice::from_ref(&readings[i]);
-        (is_foreign || models.is_foreign(line, FOREIGN_LINE)) != was_foreign
+        (is_foreign || models.is_foreign(line)) != was_foreign
     };
     let chosen: Vec<usize> = (0..readings.len()).filter(is_chosen).collect();
     if chosen.is_empty() {
@@ -882,7 +880,7 @@ fn try_turn(
         break;
     }
     // Which way is up shows in any language, and now also in which one.
-    if !is_foreign && models.is_foreign(&probed, FOREIGN_LINE) {
+    if !is_foreign && models.is_foreign(&probed) {
         is_foreign = true;
         let some = sequence[..probed.len()].iter().map(|&i| places[i]).collect();
         probed = read_lines(models, share, (some, is_foreign), work, call, watch);
