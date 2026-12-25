@@ -10,7 +10,7 @@
 use crate::act::Act;
 use crate::conv::Scratch;
 use crate::shape::Window;
-use crate::tensor::{LANES, Plane, Tensor, V, blocks, zero};
+use crate::tensor::{LANES, Picture, Tensor, V, blocks, zero};
 use std::ops::Range;
 use std::simd::StdFloat;
 
@@ -38,14 +38,15 @@ impl Stem {
 
     pub fn run(
         &self,
-        x: &Plane,
+        x: &dyn Picture,
         act: Act,
         rows: Range<usize>,
         out: &mut Tensor,
         scratch: &mut Scratch,
     ) {
         let w = &self.window;
-        let padded = w.left + x.w + w.right;
+        let Some((high, wide)) = x.size() else { return };
+        let padded = w.left + wide + w.right;
         if scratch.lines.len() < w.kh * padded {
             scratch.lines.resize(w.kh * padded, 0.0);
         }
@@ -53,10 +54,10 @@ impl Stem {
             for ky in 0..w.kh {
                 let line = &mut scratch.lines[ky * padded..(ky + 1) * padded];
                 let from = y * w.sh + ky;
-                if from >= w.top && from - w.top < x.h {
+                if from >= w.top && from - w.top < high {
                     line[..w.left].fill(0.0);
-                    line[w.left..w.left + x.w].copy_from_slice(x.row(from - w.top));
-                    line[w.left + x.w..].fill(0.0);
+                    x.copy_row(from - w.top, &mut line[w.left..w.left + wide]);
+                    line[w.left + wide..].fill(0.0);
                 } else {
                     line.fill(0.0);
                 }

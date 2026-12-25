@@ -21,7 +21,7 @@ use netra::order::{Block, Box, Extent, order, split_lines};
 use netra::page::{GreyPage, Kind, Line};
 use netra::sideways::find_sideways;
 use netra::skew::{SLOPE_UNITS, Skew, find_turn};
-use netra::tensor::{Plane, Tensor};
+use netra::tensor::{Picture, Plane, Shades, Tensor};
 use std::fmt::Write;
 
 fn main() {
@@ -180,7 +180,8 @@ fn pages(out: &mut String) {
     let crc = Crc::new();
     // All pages use the same memory, as they do in the engine.
     let (mut ink, mut skew, mut cutter) = (Ink::default(), Skew::default(), Cutter::default());
-    let (mut plane, mut wide) = (Plane::default(), Plane::default());
+    let (mut image, mut plane) = (Shades::default(), Plane::default());
+    let mut wide = Plane::default();
     for (n, &(w, h, slope, is_turned, shade, noise, flip, dpi)) in PAGES.iter().enumerate() {
         let page = Made { w, h, slope, is_turned, shade, noise, flip, dpi }.page();
         ink.read(&page);
@@ -202,9 +203,13 @@ fn pages(out: &mut String) {
             [(0, 0.0, usual), (1, 0.0, usual), (2, 0.03, usual), (3, -0.05, own)]
         {
             for (name, is_whole) in [("finder", true), ("cropped", false)] {
-                let frame = cutter.finder_input(&ink, scale, turns, slope, is_whole, &mut plane);
-                let _ = write!(out, "{} {} {} ", name, plane.h, plane.w);
-                let _ = write!(out, "{:08x} ", crc_of_plane(&crc, &plane));
+                let frame = cutter.finder_input(&ink, scale, turns, slope, is_whole, &mut image);
+                let mut seen = Plane::new(image.h, image.w);
+                for y in 0..image.h {
+                    image.copy_row(y, &mut seen.data[y * image.w..(y + 1) * image.w]);
+                }
+                let _ = write!(out, "{} {} {} ", name, image.h, image.w);
+                let _ = write!(out, "{:08x} ", crc_of_plane(&crc, &seen));
                 show_bits(out, &[frame.ox, frame.oy]);
                 if is_whole {
                     out.push(' ');
@@ -317,7 +322,13 @@ fn maps(out: &mut String) {
     let frame = Frame { ox: 3.5, oy: -7.25, ux: 1.99, uy: 0.13 };
     let mut lines = Lines::default();
     for (n, (h, w)) in [(40, 60), (90, 130), (55, 200), (30, 30), (4, 4)].into_iter().enumerate() {
-        lines.find(&made_maps(n as i64, h, w));
+        // In parts, as the finder makes them.
+        let maps = made_maps(n as i64, h, w);
+        lines.clear();
+        for y in (0..maps.h).step_by(7) {
+            lines.add(&maps, y..(y + 7).min(maps.h));
+        }
+        lines.find();
         let _ = writeln!(out, "maps {} lines {}", n, lines.found.len());
         for f in &lines.found {
             out.push_str("line ");
@@ -340,11 +351,12 @@ fn maps(out: &mut String) {
 /// Lines with dashes of many sizes and shades at their ends, and other ink near some of them.
 fn dashes(out: &mut String) {
     let count = 90;
-    let mut image = Plane::new(20 * count as usize, 200);
+    let (h, w) = (20 * count as usize, 200);
+    let mut image = Shades { h, w, data: vec![0; h * w], most: 100 };
     let mut draw = |x: i64, y: i64, w: i64, h: i64, shade: i64| {
         for r in y.max(0)..(y + h).min(20 * count) {
             for c in x.max(0)..(x + w).min(200) {
-                image.data[(r * 200 + c) as usize] = (shade as f64 / 100.0) as f32;
+                image.data[(r * 200 + c) as usize] = shade as u8;
             }
         }
     };

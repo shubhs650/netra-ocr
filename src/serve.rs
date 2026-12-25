@@ -53,20 +53,23 @@ pub trait Reader: Sync {
     fn keep_memory(&self, memory: Self::Memory);
 
     /// Reads one page. `call` hands the share to workers that have nothing else to do. It costs
-    /// little, so call it often.
+    /// little, so call it often. `give_back` has to get the page, as soon as it isn't needed any
+    /// more, and also if reading fails.
     fn read(
         &self,
-        page: &GreyPage,
+        page: GreyPage,
         memory: &mut Self::Memory,
         call: &impl Fn(&Self::Share),
+        give_back: &mut dyn FnMut(GreyPage),
     ) -> Result<PageText, String>;
 
     /// Finds the places of a page's words, which its text layer has.
     fn place(
         &self,
-        page: &GreyPage,
+        page: GreyPage,
         words: PageText,
         memory: &mut Self::Memory,
+        give_back: &mut dyn FnMut(GreyPage),
     ) -> Result<PageText, String>;
 
     /// Finds out about a page from a text layer what `read` finds out about an image, too: what
@@ -186,13 +189,17 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
     reader: &R,
 ) -> Result<Totals, Stop> {
     let threads = threads.max(1);
-    // One page for each worker, and one that waits or is on its way.
-    let buffers = threads + 1;
+    // Pictures are cut out of a page at the end. Without them, a page's buffer is free as soon as its
+    // lines are found, after a third of the time. One more is for a page that waits or is on its way.
+    let has_pictures = form.has_pictures();
+    let buffers = if has_pictures { threads } else { threads / 2 } + 1;
     let empty: Queue<GreyPage> = Queue::new(buffers);
     for _ in 0..buffers {
         empty.push(GreyPage::default());
     }
-    let crew: Crew<Job, R::Share> = Crew::new(threads, buffers);
+    // For the pixels of pages that come as JPEG files.
+    let decoded: Mutex<Vec<GreyPage>> = Mutex::new(Vec::new());
+    let crew: Crew<Job, R::Share> = Crew::new(threads, threads + 1);
     let (first, progress) = form.start();
     let sink = Mutex::new(Sink {
         output,
@@ -210,7 +217,7 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
         for _ in 0..threads {
             scope.spawn(|| {
                 let mut memory = reader.new_memory();
-                let (mut decoder, mut decoded) = (Decoder::new(), GreyPage::default());
+                let mut decoder = Decoder::new();
                 while let Some(task) = crew.next() {
                     let job = match task {
                         Task::Page(job) => job,
@@ -220,38 +227,40 @@ pub fn serve<I: Read, W: Write + Send, R: Reader>(
                         }
                     };
                     let is_read = matches!(job.work, Work::Image(_) | Work::Jpeg(_));
-                    let (mut used, mut is_decoded) = (None, false);
+                    let is_decoded = matches!(job.work, Work::Jpeg(_));
+                    let free = |image: GreyPage| {
+                        if is_decoded { lock(&decoded).push(image) } else { empty.push(image) }
+                    };
+                    let mut used = None;
+                    let mut give_back =
+                        |image| if has_pictures { used = Some(image) } else { free(image) };
+                    let call = |share: &R::Share| crew.call(share);
                     let result = match job.work {
-                        Work::Image(image) => {
-                            let text = reader.read(&image, &mut memory, &|share| crew.call(share));
-                            used = Some(image);
-                            text.map(|text| (text, Source::Image))
-                        }
+                        Work::Image(image) => reader
+                            .read(image, &mut memory, &call, &mut give_back)
+                            .map(|text| (text, Source::Image)),
                         Work::Jpeg(mut file) => {
-                            let result = decode(&mut decoder, &mut file, &mut decoded);
+                            let mut image = lock(&decoded).pop().unwrap_or_default();
+                            let result = decode(&mut decoder, &mut file, &mut image);
                             empty.push(file);
-                            is_decoded = true;
                             result
                                 .and_then(|()| {
-                                    reader.read(&decoded, &mut memory, &|share| crew.call(share))
+                                    reader.read(image, &mut memory, &call, &mut give_back)
                                 })
                                 .map(|text| (text, Source::Image))
                         }
-                        Work::Both(image, words) => {
-                            let text = reader.place(&image, words, &mut memory);
-                            used = Some(image);
-                            text.map(|text| (text, Source::TextLayer))
-                        }
+                        Work::Both(image, words) => reader
+                            .place(image, words, &mut memory, &mut give_back)
+                            .map(|text| (text, Source::TextLayer)),
                         Work::Done(result) => result.map(|mut text| {
                             reader.complete(&mut text);
                             (text, Source::TextLayer)
                         }),
                     };
                     let mut finished = Finished { page: job.page, dpi: job.dpi, result };
-                    let image = if is_decoded { Some(&decoded) } else { used.as_ref() };
-                    let made = form.page(job.turn, &mut finished, image);
+                    let made = form.page(job.turn, &mut finished, used.as_ref());
                     if let Some(image) = used {
-                        empty.push(image);
+                        free(image);
                     }
                     let mut sink = lock(&sink);
                     sink.count(job.turn, &finished, is_read);

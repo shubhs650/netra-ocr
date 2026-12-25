@@ -8,8 +8,10 @@ use crate::crc::Crc;
 use crate::weights::Error;
 use std::fs::File;
 use std::io::Read;
-use std::simd::cmp::SimdPartialEq;
-use std::simd::u8x16;
+use std::ops::Range;
+use std::simd::cmp::{SimdPartialEq, SimdPartialOrd};
+use std::simd::num::SimdUint;
+use std::simd::{Select, u8x16};
 
 const MAGIC: [u8; 8] = *b"NETRALM1";
 const HEADER: usize = 64;
@@ -18,6 +20,8 @@ const MOST_COST: u8 = 255;
 /// Backoffs are stored with this added.
 const NO_BACKOFF: i32 = 128;
 const NONE: u32 = u32::MAX;
+/// Nodes in a row whose children's places come from one number.
+const GROUP: usize = 16;
 
 /// Nodes are strings of up to `order` symbols that were worth keeping. A node's children add one
 /// symbol at its end, and stand next to each other. The first nodes are those of one symbol.
@@ -27,8 +31,10 @@ pub struct Language {
     costs: Vec<u8>,
     /// Of the nodes that can have children, which come first.
     backoffs: Vec<u8>,
-    /// Where each node's children start, and in the end where the last one's end.
-    first: Vec<u32>,
+    /// How many children each of these has, with zeros up to a whole group.
+    children: Vec<u8>,
+    /// Where the children of each group's first node start.
+    starts: Vec<u32>,
     /// The symbol that stands for a character, and the cost of picking it among those that share
     /// the symbol.
     known: Vec<(u32, u8, u8)>,
@@ -102,7 +108,8 @@ impl Language {
         }
         let (mut symbols, mut costs) = (Vec::with_capacity(nodes), Vec::with_capacity(nodes));
         let mut backoffs = Vec::with_capacity(inner);
-        let mut first = Vec::with_capacity(inner + 1);
+        let mut children = Vec::with_capacity(inner.next_multiple_of(GROUP));
+        let mut starts = Vec::with_capacity(inner.div_ceil(GROUP));
         // Of the nodes so far, which is where the next node's children start.
         let mut end = roots;
         for (n, &size) in sizes.iter().enumerate() {
@@ -112,20 +119,21 @@ impl Language {
                 break;
             }
             append(&mut backoffs, size)?;
-            part.clear();
-            append(&mut part, size)?;
-            let before = end;
-            for &children in &part {
-                first.push(end as u32);
-                end += children as usize;
+            let (from, before) = (children.len(), end);
+            append(&mut children, size)?;
+            for (node, &count) in children.iter().enumerate().skip(from) {
+                if node % GROUP == 0 {
+                    starts.push(end as u32);
+                }
+                end += count as usize;
             }
             check(end - before == sizes[n + 1], "language: wrong number of children")?;
         }
-        first.push(end as u32);
+        children.resize(inner.next_multiple_of(GROUP), 0);
         check(checksum == word(&header, 12), "language: wrong checksum")?;
         let in_order = symbols[..roots].iter().enumerate().all(|(i, &symbol)| symbol as usize == i);
         check(in_order, "language: symbols are missing")?;
-        Ok(Language { order, symbols, costs, backoffs, first, known })
+        Ok(Language { order, symbols, costs, backoffs, children, starts, known })
     }
 
     pub fn classes(&self, charset: &[char]) -> Classes {
@@ -146,13 +154,26 @@ impl Language {
         found.map_or((0, MOST_COST), |known| (known.1, known.2))
     }
 
+    /// The children of a node that can have some.
+    #[inline]
+    fn children(&self, node: usize) -> Range<usize> {
+        const PLACES: [u8; GROUP] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+        let (group, place) = (node / GROUP, node % GROUP);
+        let counts = u8x16::from_slice(&self.children[group * GROUP..(group + 1) * GROUP]);
+        let is_before = u8x16::from_array(PLACES).simd_lt(u8x16::splat(place as u8));
+        let before = is_before.select(counts, u8x16::splat(0)).cast::<u16>().reduce_sum();
+        let from = self.starts[group] as usize + before as usize;
+        from..from + counts.to_array()[place] as usize
+    }
+
     fn child(&self, node: u32, symbol: u8) -> u32 {
         // This is also true for NONE.
         if node as usize >= self.backoffs.len() {
             return NONE;
         }
-        let from = self.first[node as usize] as usize;
-        let children = &self.symbols[from..self.first[node as usize + 1] as usize];
+        let children = self.children(node as usize);
+        let from = children.start;
+        let children = &self.symbols[children];
         let sixteens = children.chunks_exact(16);
         let rest = sixteens.remainder();
         let wanted = u8x16::splat(symbol);

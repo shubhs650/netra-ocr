@@ -1254,3 +1254,40 @@ English training PDFs, up to 12 pages of each, that is 1,156 lines. Compared wit
   paper of 33 pages, and 45.6 instead of 52.7 for the one of 15 pages.
 
 Pages that are in another language as a whole read as before.
+
+## 2026-12-25: less memory for each worker (machine A)
+
+Version 0.5 takes 74 MB with one worker on the benchmark's pages, where the goal is 64. The heaviest page
+of a paper, full of small text, had 49 MB in use: 10 for the line finder's results, 8 for its input, 9 for
+the language models, 7 for the readers' work, 4 for the page and 4 for a cleaned copy of it.
+
+| Highest memory of the proved engine, in MB | v0.5, one worker | now | v0.5, 4 workers | now |
+| --- | --- | --- | --- | --- |
+| English paper, 33 pages | 66.9 | **50.1** | 174.8 | **129.4** |
+| Its heaviest page alone | 52.7 | **40.7** | 71.4 | **61.8** |
+| English paper, 15 pages | 46.1 | **37.0** | 130.3 | **101.9** |
+| Old book | 52.5 | **45.2** | 114.8 | **98.7** |
+| German leaflet, 14 pages, with the careful reader | 48.1 | **37.4** | 122.2 | **97.0** |
+
+- **The finder's input stays in bytes** (`Shades` in `src/tensor.rs`), and only the rows that the first layer
+  needs become `f32`. **Its output goes on in parts**, a few rows at a time (`Net::run_by_rows`), so it's
+  never there as a whole. On the heaviest page, both together bring 7.6 MB in a build with `rustc`.
+- **A language model keeps one start for 16 strings** and the number of children of each in a byte, not a
+  start of 4 bytes for each string. That brings 3.2 MB if both English and the other languages are loaded.
+- **A page's buffer goes back once its lines are found**, after about a third of the time, and the next page
+  arrives in it. So 4 workers need 3 buffers, not 5. Word and HTML files get pictures cut out of the page at
+  the end, so for these it stays as it was.
+
+The text is the same on these five sets, and so are 140 files in seven formats, made from five other PDFs
+with one and with four workers. The time is the same with one worker. With four it's 1 to 2% more in these
+runs, no more than the noise: the same comparison of two builds with `rustc` gave 0 to 3% less. In turns
+with v0.5, proved engine, median:
+
+| Time in s | Runs | v0.5 | now |
+| --- | --- | --- | --- |
+| English paper, 33 pages, one worker | 9 | 4.20 | 4.26 |
+| English paper, 15 pages, one worker | 9 | 1.59 | 1.58 |
+| Old book, one worker | 9 | 1.09 | 1.08 |
+| English paper, 33 pages, 4 workers | 25 | 1.11 | 1.13 |
+| English paper, 15 pages, 4 workers | 120 | 0.45 | 0.46 |
+| Old book, 4 workers | 9 | 0.30 | 0.30 |

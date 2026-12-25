@@ -84,12 +84,19 @@ impl Reader for PageReader {
 
     fn read(
         &self,
-        page: &GreyPage,
+        page: GreyPage,
         memory: &mut PageWork,
         call: &impl Fn(&Share),
+        give_back: &mut dyn FnMut(GreyPage),
     ) -> Result<PageText, String> {
-        let models = self.models.as_ref().map_err(|message| message.clone())?;
-        let text = read_shared_page(models, page, memory, call);
+        let models = match &self.models {
+            Ok(models) => models,
+            Err(message) => {
+                give_back(page);
+                return Err(message.clone());
+            }
+        };
+        let text = read_shared_page(models, page, memory, call, give_back);
         match models.failure() {
             Some(error) if !["", "en"].contains(&text.language.as_str()) => {
                 Err(format!("the models of other languages don't load: {}", error.0))
@@ -100,12 +107,18 @@ impl Reader for PageReader {
 
     fn place(
         &self,
-        page: &GreyPage,
+        page: GreyPage,
         words: PageText,
         memory: &mut PageWork,
+        give_back: &mut dyn FnMut(GreyPage),
     ) -> Result<PageText, String> {
-        let models = self.models.as_ref().map_err(|message| message.clone())?;
-        Ok(place_words(models, page, &words, memory))
+        match &self.models {
+            Ok(models) => Ok(place_words(models, page, &words, memory, give_back)),
+            Err(message) => {
+                give_back(page);
+                Err(message.clone())
+            }
+        }
     }
 
     fn complete(&self, page: &mut PageText) {

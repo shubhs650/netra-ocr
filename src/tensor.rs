@@ -9,7 +9,9 @@
 //! Each block's run has `margin` pixels of zeros on both sides, so a filter that hangs over the
 //! edge reads zeros without a test in its inner loop.
 
-use std::simd::f32x8;
+use std::simd::cmp::SimdOrd;
+use std::simd::num::SimdUint;
+use std::simd::{f32x8, u8x8};
 
 pub const LANES: usize = 8;
 pub type V = f32x8;
@@ -41,6 +43,69 @@ impl Plane {
     #[inline]
     pub fn row(&self, y: usize) -> &[f32] {
         &self.data[y * self.w..(y + 1) * self.w]
+    }
+}
+
+/// What a network reads: one value for each pixel, from 0 for paper to 1 for ink.
+pub trait Picture {
+    /// Height and width, if all pixels are there.
+    fn size(&self) -> Option<(usize, usize)>;
+
+    fn copy_row(&self, y: usize, to: &mut [f32]);
+}
+
+impl Picture for Plane {
+    fn size(&self) -> Option<(usize, usize)> {
+        if self.data.len() == self.h * self.w { Some((self.h, self.w)) } else { None }
+    }
+
+    fn copy_row(&self, y: usize, to: &mut [f32]) {
+        to.copy_from_slice(self.row(y));
+    }
+}
+
+/// A page for a network, with one byte per pixel.
+#[derive(Clone, Default)]
+pub struct Shades {
+    pub h: usize,
+    pub w: usize,
+    pub data: Vec<u8>,
+    /// This much ink and more counts as 1.
+    pub most: u8,
+}
+
+impl Shades {
+    #[inline]
+    pub fn at(&self, y: usize, x: usize) -> f32 {
+        scaled(self.data[y * self.w + x], 0, 0, self.most)
+    }
+}
+
+impl Picture for Shades {
+    fn size(&self) -> Option<(usize, usize)> {
+        if self.data.len() >= self.h * self.w { Some((self.h, self.w)) } else { None }
+    }
+
+    fn copy_row(&self, y: usize, to: &mut [f32]) {
+        scale_values(&self.data[y * self.w..(y + 1) * self.w], 0, 0, self.most, to);
+    }
+}
+
+#[inline]
+fn scaled(v: u8, flip: u8, paper: u8, span: u8) -> f32 {
+    (v ^ flip).saturating_sub(paper).min(span) as f32 / span as f32
+}
+
+/// Puts `paper` at 0, and `span` above it at 1, after inverting the pixels if `flip` is 255.
+pub fn scale_values(from: &[u8], flip: u8, paper: u8, span: u8, out: &mut [f32]) {
+    let n = from.len() / 8 * 8;
+    for (v, o) in from[..n].chunks_exact(8).zip(out[..n].chunks_exact_mut(8)) {
+        let v = u8x8::from_slice(v) ^ u8x8::splat(flip);
+        let v = v.saturating_sub(u8x8::splat(paper)).simd_min(u8x8::splat(span));
+        (v.cast::<f32>() / f32x8::splat(span as f32)).copy_to_slice(o);
+    }
+    for (&v, o) in from[n..].iter().zip(&mut out[n..]) {
+        *o = scaled(v, flip, paper, span);
     }
 }
 

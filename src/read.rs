@@ -21,7 +21,7 @@ use crate::order::{Box, Extent, LONGEST_LABEL, Piece, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
 use crate::sideways::{find_sideways, is_suspect};
 use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
-use crate::tensor::{Plane, Tensor};
+use crate::tensor::{Plane, Shades, Tensor};
 use crate::weights::{Error, File};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -370,9 +370,12 @@ pub struct PageWork {
     share: Share,
     skew: Skew,
     cutter: Cutter,
-    plane: Plane,
+    /// The page as the finder sees it.
+    image: Shades,
     finder: Workspace,
     lines: Lines,
+    /// A line as the readers see it.
+    plane: Plane,
     reader: Workspace,
     careful: Workspace,
     /// The careful reader's first scores, while it reads the line again, and the wider line.
@@ -397,9 +400,10 @@ impl PageWork {
         let ink = self.share.0.sheet.read().unwrap_or_else(PoisonError::into_inner).ink.bytes();
         ink + self.skew.bytes()
             + self.cutter.bytes()
-            + self.plane.data.capacity() * size_of::<f32>()
+            + self.image.data.capacity()
             + self.finder.bytes()
             + self.lines.bytes()
+            + self.plane.data.capacity() * size_of::<f32>()
             + self.reader.bytes()
             + self.careful.bytes()
             + self.kept.bytes()
@@ -592,49 +596,55 @@ fn sum_up(readings: &[Reading]) -> (f32, f32) {
 /// places. That gives all that reading gives, but with no wrong letters, and it is faster.
 pub fn place_words(
     models: &Models,
-    page: &GreyPage,
+    page: GreyPage,
     words: &PageText,
     work: &mut PageWork,
+    give_back: &mut dyn FnMut(GreyPage),
 ) -> PageText {
-    read_or_place(models, page, Some(words), work, &|_| ())
+    read_or_place(models, page, Some(words), work, &|_| (), give_back)
 }
 
 /// Reads a page on this thread alone.
-pub fn read_page(models: &Models, page: &GreyPage, work: &mut PageWork) -> PageText {
-    read_shared_page(models, page, work, &|_| ())
+pub fn read_page(models: &Models, page: GreyPage, work: &mut PageWork) -> PageText {
+    read_shared_page(models, page, work, &|_| (), &mut |_| ())
 }
 
 /// Reads a page of any size. A page without pixels, or whose rows aren't all there, has no text.
 ///
 /// It passes a share of the page to `call` before each line, so that others can `help` with it.
-/// The text is the same whether they do or not.
+/// The text is the same whether they do or not. Once the page's lines are found, `give_back` gets
+/// the page, whose memory the next one can use.
 pub fn read_shared_page(
     models: &Models,
-    page: &GreyPage,
+    page: GreyPage,
     work: &mut PageWork,
     call: &impl Fn(&Share),
+    give_back: &mut dyn FnMut(GreyPage),
 ) -> PageText {
-    read_or_place(models, page, None, work, call)
+    read_or_place(models, page, None, work, call, give_back)
 }
 
 fn read_or_place(
     models: &Models,
-    page: &GreyPage,
+    page: GreyPage,
     known: Option<&PageText>,
     work: &mut PageWork,
     call: &impl Fn(&Share),
+    give_back: &mut dyn FnMut(GreyPage),
 ) -> PageText {
     let (w, h) = (page.width, page.height);
     let mut text = PageText { width: w, height: h, ..PageText::default() };
-    if !is_whole(page) {
+    if !is_whole(&page) {
+        give_back(page);
         return text;
     }
     if w.max(h) <= LARGEST_SIDE {
-        read_whole(models, page, 1, known, work, call, &mut text);
+        read_whole(models, page, 1, known, work, call, give_back, &mut text);
         return text;
     }
-    let (small, times) = shrink(page);
-    read_whole(models, &small, times, known, work, call, &mut text);
+    let (small, times) = shrink(&page);
+    give_back(page);
+    read_whole(models, small, times, known, work, call, &mut |_| (), &mut text);
     text
 }
 
@@ -686,19 +696,20 @@ fn smaller(page: &GreyPage, times: usize, dpi: usize) -> GreyPage {
 /// words, whose boxes are in the pixels of that page, take the place of what could be read.
 fn read_whole(
     models: &Models,
-    page: &GreyPage,
+    page: GreyPage,
     times: usize,
     known: Option<&PageText>,
     work: &mut PageWork,
     call: &impl Fn(&Share),
+    give_back: &mut dyn FnMut(GreyPage),
     text: &mut PageText,
 ) {
     let mut watch = Watch(Instant::now());
     let share = work.share.clone();
-    let mut attempt = try_page(models, &share, page, work, call, &mut watch);
+    let mut attempt = try_page(models, &share, &page, work, call, &mut watch);
     let (mut times, mut small) = (times, None);
     loop {
-        let now = small.as_ref().unwrap_or(page);
+        let now = small.as_ref().unwrap_or(&page);
         if !attempt.may_be_large(now.dpi) || now.width.min(now.height) < SMALLER * LEAST_SIDE {
             break;
         }
@@ -711,6 +722,9 @@ fn read_whole(
         }
         (attempt, small, times) = (second, Some(next), times * SMALLER);
     }
+    drop(small);
+    // From here on, the ink is enough.
+    give_back(page);
 
     let Attempt { mut fits, mut places, sequence, probed, is_flipped, ends, .. } = attempt;
     let (rules, tiles) = (attempt.rules, attempt.tiles);
@@ -1041,22 +1055,25 @@ fn try_turn(
     let slope = if turn.slope.abs() < 2 { 0.0 } else { turn.slope as f64 / SLOPE_UNITS };
     let scale = finder_scale(dpi, size[0].max(size[1]), &turn);
     let sheet = share.0.sheet.read().unwrap_or_else(PoisonError::into_inner);
-    let plane = &mut work.plane;
-    let frame = work.cutter.finder_input(&sheet.ink, scale, turn.turns, slope, false, plane);
+    let image = &mut work.image;
+    let frame = work.cutter.finder_input(&sheet.ink, scale, turn.turns, slope, false, image);
     drop(sheet);
     watch.lap(&mut work.nanos, 2);
     let (mut fits, mut rules, mut tiles) = (Vec::new(), Vec::new(), Tiles::default());
-    if work.plane.h > 0 {
+    if work.image.h > 0 {
         if models.sees_look {
-            rules = find_rules(&work.plane);
-            tiles = Tiles::new(&work.plane);
+            rules = find_rules(&work.image);
+            tiles = Tiles::new(&work.image);
         }
-        let maps = models.finder.run(&work.plane, &mut work.finder);
+        let lines = &mut work.lines;
+        lines.clear();
+        let mut take = |maps: &Tensor, rows: Range<usize>| lines.add(maps, rows);
+        let result = models.finder.run_by_rows(&work.image, &mut work.finder, &mut take);
         watch.lap(&mut work.nanos, 3);
-        if let Some(maps) = maps.ok().filter(|maps| maps.h > 0 && maps.w > 0) {
-            work.lines.find(maps);
+        if result.is_ok() {
+            work.lines.find();
             fits.extend_from_slice(&work.lines.found);
-            reach_dashes(&mut fits, &work.plane);
+            reach_dashes(&mut fits, &work.image);
         }
     }
     let mut places: Vec<Place> = fits.iter().map(|fit| fit.on_page(&frame)).collect();
