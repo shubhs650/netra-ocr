@@ -170,7 +170,10 @@ class FormulaRun(LongRun):
         net = FormulaNet(SIZES[a.arch], vocabulary, a.arch)
         print(f"{net.parameters_count() / 1e6:.2f} M weights", flush=True)
         super().__init__(a, net)
-        torch.backends.cudnn.benchmark = False  # formula batches come in about a hundred sizes, each would be tried out
+        # Formula batches come in about a hundred sizes, and NVIDIA's convolution library plans anew for each, at some
+        # seconds of the CPU a size for this network. On an RTX 3090 that left 150 formulas a second after 100 s of
+        # training, against 650 to 690 a second from the start with PyTorch's own kernels.
+        torch.backends.cudnn.enabled = False
         self.wear = Wear(self.device, a.seed)
         self.tests = load(FORMULAS / "drawn" / "test", a.check_count)
         self.page_tests = load(FORMULAS / "pages" / "test", a.check_count)
