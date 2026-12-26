@@ -160,7 +160,7 @@ class LongRun:
     def run(self):
         a, batches = self.a, iter(self.batches())
         self.parts.train()
-        sums, count, waited, trained, bad, saved = {}, 0, 0.0, 0.0, 0, time.time()
+        sums, count, waited, trained, bad, saved, skipped = {}, 0, 0.0, 0.0, 0, time.time(), 0
         losses = []
         clock = time.time()
         while self.share < 1:
@@ -173,6 +173,12 @@ class LongRun:
             self.optimizer.zero_grad(set_to_none=True)
             loss.backward()
             length = torch.nn.utils.clip_grad_norm_(self.parts.parameters(), 2.0)
+            # A step whose gradient is no number would spoil the weights for good, so its gradient becomes 0. This
+            # waits for nothing, unlike a test in Python.
+            unfit = ~torch.isfinite(length)
+            for p in self.parts.parameters():
+                if p.grad is not None:
+                    p.grad.masked_fill_(unfit, 0.0)
             losses.append((loss.detach(), length.detach(), {k: v.detach() for k, v in named.items()}))
             self.optimizer.step()
             self.step += 1
@@ -191,15 +197,20 @@ class LongRun:
                 losses = []
                 now = time.time()
                 self.used, trained, clock = self.used + now - clock, trained + now - clock, now
-                if not all(math.isfinite(x) and math.isfinite(y) for x, y, _ in values):
-                    bad += 1
-                    print(f"step {self.step}: a loss that is no number", flush=True)
-                    if bad >= 3 or not all(v.isfinite().all() for v in self.net.parameters()):
-                        raise SystemExit("the run has broken down; start it again with a lower --rate")
+                fine = [math.isfinite(x) and math.isfinite(y) for x, y, _ in values]
+                skipped += len(fine) - sum(fine)
+                if not all(fine):
+                    print(f"step {self.step}: {len(fine) - sum(fine)} of {len(fine)} steps without a number, left out", flush=True)
+                # Single bad steps are left out; many in a row mean that the run has broken down.
+                bad = bad + 1 if sum(fine) < len(fine) / 2 else 0
+                if bad >= 3 or not all(v.isfinite().all() for v in self.parts.parameters()):
+                    raise SystemExit("the run has broken down; start it again with a lower --rate")
+                values = [v for v, ok in zip(values, fine) if ok] or values
                 sums = {"loss": float(np.mean([x for x, _, _ in values])),
                         **{k: float(np.mean([n[k] for _, _, n in values])) for k in values[0][2]}}
                 numbers = {k: round(v, 4) for k, v in sums.items()}
-                numbers |= {"per_second": round(count / max(trained, 1e-9)), "waiting_percent": round(100 * waited / max(trained, 1e-9), 1)}
+                numbers |= {"per_second": round(count / max(trained, 1e-9)), "waiting_percent": round(100 * waited / max(trained, 1e-9), 1),
+                            "steps_left_out": skipped}
                 if torch.cuda.is_available():
                     # What the run has held at most, so that the plan's `memory` can be set from it.
                     numbers["gpu_gb_most"] = round(torch.cuda.max_memory_reserved() / 2**30, 2)

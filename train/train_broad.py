@@ -193,7 +193,8 @@ def arguments():
     p.add_argument("--columns", type=int, default=400_000, help="pixels across in one batch")
     p.add_argument("--loaders", type=int, default=3, help="threads that make batches")
     p.add_argument("--guide", type=float, default=0.5, help="how much the helper's loss counts; 0 is without it")
-    p.add_argument("--helper-rate", type=float, default=1.0, help="the helper's rate, as a share of --rate")
+    # At the full rate the helper broke down a trial on an RTX 3090 after 300 steps (2026-12-26).
+    p.add_argument("--helper-rate", type=float, default=0.25, help="the helper's rate, as a share of --rate")
     p.add_argument("--guide-float", action="store_true", help="the helper in 32-bit numbers, also on a GPU")
     p.add_argument("--teacher", help="the run of a larger reader to learn from")
     p.add_argument("--follow", type=float, default=1.0, help="how much the difference to the teacher counts")
