@@ -103,7 +103,7 @@ For one RTX 3090 with 16 cores. Trials of all networks come first, since a wrong
 | Hours | GPU | CPU meanwhile |
 | --- | --- | --- |
 | 0 to 0.5 | speed and memory of each size | unpacks our lines |
-| 0.5 to 4 | reader: 8 trials of 20 minutes, one change each | 4 million made lines, 900 old books, 7,000 papers |
+| 0.5 to 4 | reader: 8 trials of 20 minutes, one change each | 4 million made lines, 900 old books, 7,000 papers, 31,600 pages of letters |
 | 4 to 8 | formulas, pages, tables: trials of 20 to 40 minutes | PubTables-1M, DocLayNet, formulas drawn |
 | 8 to 16 | broad-l, the large reader | |
 | 16 to 28 | formula network | |
@@ -127,8 +127,8 @@ For one RTX 3090 with 16 cores. Trials of all networks come first, since a wrong
 ## X+: 30 to 50 hours more
 
 1. A second round for formulas, with a larger decoder and formulas from old print.
-2. Typed letters, then handwriting: transcriptions by volunteers of the Library of Congress, without the three
-   campaigns that olmOCR-bench took its pages from (Clara Barton, Theodore Roosevelt, Joseph Holt).
+2. Handwriting: more transcriptions by volunteers of the Library of Congress, without the three campaigns that
+   olmOCR-bench took its pages from (Clara Barton, Theodore Roosevelt, Joseph Holt). X already has typed letters.
 3. broad-l goes on with lines that it and PP-OCRv6 (Apache 2.0) read alike in books without a proofread text.
 4. The page network at a finer resolution, for headers, footnotes and tiny print.
 

@@ -39,6 +39,12 @@ command = "[ -n \"$REHEARSAL\" ] || { python train/fetch_pdfs.py --more; }"
 name = "language-pdfs"
 command = "[ -n \"$REHEARSAL\" ] || { python train/fetch_languages.py --only pdfs; }"
 
+# Typed letters, at the 100 pages a minute that the Library of Congress allows. That takes about 5 hours.
+[[job]]
+name = "letters"
+cores = 2
+command = "[ -n \"$REHEARSAL\" ] || { python train/make_letter_lines.py --workers 2; }"
+
 # 48 pages from each of 810 old books, and 144 from each of 67 in other languages.
 [[job]]
 name = "old-books"
@@ -68,9 +74,9 @@ command = "python train/make_pdf_lines.py --languages --workers 6 $SMALL_PAPERS"
 # Whatever of it there is by then.
 [[job]]
 name = "pack-more"
-ended = ["old-books", "made-lines", "papers", "language-papers"]
+ended = ["letters", "old-books", "made-lines", "papers", "language-papers"]
 cores = 6
-command = "python train/pack_lines.py --there real-more real-languages pdf-more latin-pdf broad-more --workers 6"
+command = "python train/pack_lines.py --there real-more real-languages pdf-more latin-pdf broad-more typed --workers 6"
 
 # ---- Reader: trials of 20 minutes, each with one thing changed.
 

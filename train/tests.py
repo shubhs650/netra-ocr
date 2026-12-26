@@ -343,6 +343,30 @@ def test_listener():
         assert (inbox / "a.log").read_text() == f"here {Path(folder).resolve()}\n"
 
 
+def test_letters():
+    """Notes of the volunteers go, a line keeps other brackets, and the benchmarks' collections stay out."""
+    import csv
+    import io
+    import zipfile
+
+    import make_letter_lines as letters
+
+    assert letters.clean('Dear [*Paid*] Sir,\n[[underlined]]"It"[[/underlined]] was [?]') == 'Dear Sir, "It" was [?]'
+    text = "We met on May 3rd, 1913, and spoke of it at length. " * 8
+    rows = [("A", "Records", text), ("B", "Clara Barton Papers", text), ("C", "Records", text.replace("1913", "1947")), ("D", "Records", "1913")]
+    with tempfile.TemporaryDirectory() as folder:
+        for number in letters.COLLECTIONS:
+            table = io.StringIO()
+            out = csv.writer(table)
+            out.writerow(("Campaign", "Item", "ItemId", "Asset", "DownloadUrl", "Transcription"))
+            out.writerows((item, item, name, name, "http://x/full/pct:100/0/default.jpg", body) for name, item, body in rows)
+            with zipfile.ZipFile(Path(folder) / f"{number}.zip", "w") as file:
+                file.writestr("table.csv", table.getvalue())
+        found = letters.pages(Path(folder))
+    assert [page[0] for page in found] == ["A"] * len(letters.COLLECTIONS)
+    assert found[0][2] == f"https://x/full/{letters.WIDTH},/0/default.jpg"
+
+
 def test_widen():
     """Each edge moves to 9/8 of its place, and an even color stays as it is."""
     line = np.zeros((32, 160), np.float32)
