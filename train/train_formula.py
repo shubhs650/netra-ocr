@@ -6,8 +6,9 @@
 `--mix` names the folders of DATA/formulas whose "train" part to learn from, and how often to draw from
 each: "drawn" from make_formulas.py, and "pages", formulas cut from whole papers that LaTeX set
 (make_formula_pages.py). The checks read the "test" part of "drawn", whose papers no training saw, and
-count how many formulas come out exactly right and how many tokens are wrong. Damage comes from wear.py,
-on the device that trains, so a formula is never seen twice the same.
+count how many formulas come out exactly right and how many tokens are wrong: that is the score. Where the
+"test" part of "pages" is there, they count the same for formulas as their papers set them, as pages_exact and
+pages_score. Damage comes from wear.py, on the device that trains, so a formula is never seen twice the same.
 """
 
 import json
@@ -156,6 +157,7 @@ class FormulaRun(LongRun):
         super().__init__(a, net)
         self.wear = Wear(self.device, a.seed)
         self.tests = load(FORMULAS / "drawn" / "test", a.check_count)
+        self.page_tests = load(FORMULAS / "pages" / "test", a.check_count)
 
     def batches(self):
         return Feed(self.sets, self.vocabulary, self.a.pixels, self.a.seed * 1000 + self.step, self.net.size.longest)
@@ -172,11 +174,12 @@ class FormulaRun(LongRun):
         return loss, n, {"tokens": lengths.float().mean()}
 
     @torch.no_grad()
-    def check(self) -> dict:
+    def reads(self, tests: list[tuple]) -> tuple[float, float]:
+        """Of formulas, how many in a hundred come out exactly right, and of their tokens how many are wrong."""
         right = wrong = total = 0
-        order = sorted(range(len(self.tests)), key=lambda i: self.tests[i][0].shape)
+        order = sorted(range(len(tests)), key=lambda i: tests[i][0].shape)
         for start in range(0, len(order), 32):
-            some = [self.tests[i] for i in order[start : start + 32]]
+            some = [tests[i] for i in order[start : start + 32]]
             x, sizes = pad_to([ink for ink, _ in some])
             x = torch.from_numpy(x).to(self.device).float().div_(255)
             with self.precision():
@@ -186,7 +189,14 @@ class FormulaRun(LongRun):
                 right += got == ts
                 wrong += token_distance(ts, got)
                 total += len(ts)
-        return {"exact": round(100 * right / max(len(self.tests), 1), 2), "score": round(100 * wrong / max(total, 1), 3)}
+        return round(100 * right / max(len(tests), 1), 2), round(100 * wrong / max(total, 1), 3)
+
+    def check(self) -> dict:
+        exact, score = self.reads(self.tests)
+        out = {"exact": exact, "score": score}
+        if self.page_tests:
+            out["pages_exact"], out["pages_score"] = self.reads(self.page_tests)
+        return out
 
     def export(self):
         self.net.export({"steps": str(self.step)}).write(self.folder / "formula.ntr")

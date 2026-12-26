@@ -237,7 +237,7 @@ after = ["choose-formula"]
 ended = ["formula-draw"]
 memory = 12
 hours = 12
-command = "python train/train_formula.py --run formula --arch s --hours 11.5 --mix drawn=1 drawn2=1 $(cat $NETRA_DATA/work/formula-options) $SMALL_FORMULA"
+command = "python train/train_formula.py --run formula --arch s --hours 11.5 --mix drawn=1 drawn2=1 pages=1 $(cat $NETRA_DATA/work/formula-options) $SMALL_FORMULA"
 
 [[job]]
 name = "formula-8bit"

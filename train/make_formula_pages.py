@@ -5,7 +5,8 @@
 
 Each paper from fetch_formulas.py is compiled twice by pdflatex. In one, each formula has a color of its own and
 is drawn without smoothing, so that its pixels tell where it is. The other is the same in black, the page as
-anybody sees it. A color makes no space, so both have the same layout, which the script checks for each page.
+anybody sees it. A color makes no space, so both have the same layout, which the script checks for each page:
+drawn without smoothing, too, both have ink in the same pixels.
 
     DATA/regions/arxiv-math(-test)/PAPER-PAGE.npz    for the page network (netra/regions.py): formulas inside a
                                                      line as "inline", one box for each line that one spans, and
@@ -46,7 +47,7 @@ OTHER = (0, 255, 255)
 LINE_GAP = 8  # pixels at 200 dpi between two pieces of one formula that make them two lines
 MARGIN = 12  # pixels of the page around the picture of a formula, as make_formulas.py has
 MOST_WIDTH, MOST_HEIGHT = 2000, 640
-SAME = 0.97  # share of the blocks with ink in either drawing of a page that have ink in both
+SAME = 0.995  # share of the pixels with ink in either drawing of a page that have ink in both
 
 # Put before \begin{document}. COLOR is the command that each formula gets, with its green and blue.
 PREAMBLE = r"""
@@ -180,15 +181,16 @@ def paper(job) -> tuple[str, Counter, list]:
         r.shuffle(pages)
         found_on = Counter()
         for k, rgb, is_formula in sorted(pages[:most_pages], key=lambda p: p[0]):
-            grey = black[k].render(scale=DPI / 72, grayscale=True, draw_annots=False).to_numpy()
-            grey = np.ascontiguousarray(grey[:, :, 0] if grey.ndim == 3 else grey)
+            grey, sharp = (black[k].render(scale=DPI / 72, grayscale=True, draw_annots=False, no_smoothtext=not smooth,
+                                           no_smoothpath=not smooth, no_smoothimage=not smooth).to_numpy()
+                           for smooth in (True, False))
+            grey, sharp = (np.ascontiguousarray(g[:, :, 0] if g.ndim == 3 else g) for g in (grey, sharp))
             if grey.shape != rgb.shape[:2]:
                 counts["other_size"] += 1
                 continue
-            # Both drawings have ink in the same places, but for smoothing at the edges: so in blocks of 4 x 4.
-            ink_black, ink_color = grey < 128, rgb @ np.float32([0.299, 0.587, 0.114]) < 128
-            h, w = (grey.shape[0] // 4) * 4, (grey.shape[1] // 4) * 4
-            a, b = (ink[:h, :w].reshape(h // 4, 4, w // 4, 4).any((1, 3)) for ink in (ink_black, ink_color))
+            # Unsmoothed, both drawings have ink in the same pixels. The colors of math are light, but ink.
+            a = sharp < 128
+            b = (rgb @ np.float32([0.299, 0.587, 0.114]) < 128) | is_formula
             if (a & b).sum() < SAME * (a | b).sum():
                 counts["other_layout"] += 1
                 continue

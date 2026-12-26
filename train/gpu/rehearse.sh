@@ -33,11 +33,19 @@ rm -rf "$small"/lines/{real-more,real-languages,pdf-more,latin-pdf,broad-more} #
 if [ -d "$data/formulas/texts" ]; then
   mkdir -p "$small/formulas"
   ln -s "$data/formulas/texts" "$small/formulas/texts"
-  for part in train test; do
-    first=$(find "$data/formulas/drawn/$part" -name '*.npz' 2>/dev/null | sort | head -n 1)
-    [ -n "$first" ] && mkdir -p "$small/formulas/drawn/$part" && ln -s "$first" "$small/formulas/drawn/$part/"
+  for kind in drawn pages; do
+    for part in train test; do
+      first=$(find "$data/formulas/$kind/$part" -name '*.npz' 2>/dev/null | sort | head -n 1)
+      [ -n "$first" ] && mkdir -p "$small/formulas/$kind/$part" && ln -s "$first" "$small/formulas/$kind/$part/"
+    done
   done
 fi
+# A few pages with the place of each formula.
+for kind in arxiv-math arxiv-math-test; do
+  [ -d "$data/regions/$kind" ] || continue
+  mkdir -p "$small/regions/$kind"
+  find "$data/regions/$kind" -name '*.npz' | sort | head -n 4 | xargs -r ln -s -t "$small/regions/$kind"
+done
 touch "$small/work/uploaded"
 export NETRA_DATA=$small REHEARSAL=1 OMP_NUM_THREADS=1 OPENCV_LOG_LEVEL=ERROR
 export SMALL_TRAIN="--steps 12 --checks 1 --columns 2500 --check-lines 12 --loaders 1"
