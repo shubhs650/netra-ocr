@@ -13,7 +13,7 @@ data=$(realpath "${NETRA_DATA:-../netra-data}")
 small=$(mktemp -d "${TMPDIR:-/tmp}/rehearsal.XXXX")
 trap 'rm -rf "$small"' EXIT
 mkdir -p "$small/lines" "$small/work" "$small/runs"
-for part in fonts text pdfs scans; do [ -e "$data/$part" ] && ln -s "$data/$part" "$small/$part"; done
+for part in fonts text pdfs scans benchmark-keys; do [ -e "$data/$part" ] && ln -s "$data/$part" "$small/$part"; done
 # The jobs remove archives that they have used, so these are links to single files.
 for part in doclaynet pubtables fintabnet; do
   mkdir "$small/$part"

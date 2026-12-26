@@ -57,7 +57,7 @@ python train/make_scan_lines.py --stream 144 --split train --folder real-languag
 name = "made-lines"
 after = ["fonts", "texts"]
 cores = 6
-command = "python train/make_lines.py --broad --name broad-more --shards ${SMALL_SHARDS:-500} --workers 6"
+command = "python train/make_lines.py --broad --name broad-more --shards ${SMALL_SHARDS:-320} --workers 6"
 
 [[job]]
 name = "papers"
@@ -71,12 +71,13 @@ ended = ["language-pdfs", "made-lines"]
 cores = 6
 command = "python train/make_pdf_lines.py --languages --workers 6 $SMALL_PAPERS"
 
-# Whatever of it there is by then.
+# Whatever of it there is by then, without the lines that a benchmark's page has too. The shards go once they are
+# packed, since the disk and the memory were counted without them.
 [[job]]
 name = "pack-more"
 ended = ["letters", "old-books", "made-lines", "papers", "language-papers"]
 cores = 6
-command = "python train/pack_lines.py --there real-more real-languages pdf-more latin-pdf broad-more typed --workers 6"
+command = "python train/pack_lines.py --there real-more real-languages pdf-more latin-pdf broad-more typed --workers 6 --remove"
 
 # ---- Reader: trials of 20 minutes, each with one thing changed.
 

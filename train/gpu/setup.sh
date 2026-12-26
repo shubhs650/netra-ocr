@@ -21,4 +21,12 @@ fi
 import torch
 print("PyTorch", torch.__version__, "on", torch.cuda.get_device_name() if torch.cuda.is_available() else "the CPU only")
 P
-echo "$(nproc) cores, $(free -g | awk 'NR == 2 { print $2 }') GB of memory, $(df -h "$home" | awk 'NR == 2 { print $4 }') free on the volume"
+# A container has less memory than `free` shows, if the machine is shared.
+memory=$(awk 'NR == 2 { print int($2 / 2^30) }' <(free -b))
+limit=$(cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null | head -n 1 || true)
+[[ $limit =~ ^[0-9]{1,15}$ ]] && ((limit >> 30 < memory)) && memory=$((limit >> 30))
+disk=$(df -BG --output=avail "$home" | awk 'NR == 2 { print int($1) }')
+echo "$(nproc) cores, $memory GB of memory, $disk GB free on the volume"
+# docs/GPU_PLAN.md adds up what the jobs need.
+[ -e "$home/data/work/state.json" ] || ((disk >= 230)) || echo "WARNING: the jobs need up to 230 GB of disk"
+((memory >= 110)) || echo "WARNING: the lines take about 90 GB of memory, so with less the training may wait for the disk"

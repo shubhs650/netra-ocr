@@ -255,10 +255,10 @@ def test_corpus():
         folder = Path(folder)
         write(folder / "lines.npz", lines)
         pixels, widths, classes, lengths, bad = lines_of(folder / "lines.npz")
-        assert bad == 0 and list(widths) == [p.shape[1] for p, _ in lines]
+        assert bad == (0, 0) and list(widths) == [p.shape[1] for p, _ in lines]
         (folder / "x.pixels").write_bytes(pixels)
         np.savez(folder / "x.npz", widths=widths, classes=classes, lengths=lengths)
-        corpus = Corpus(folder / "x", 2)
+        corpus = Corpus(folder / "x", 2, warm=False)
     known = {text: pixels for pixels, text in lines}
     batches = Batches({corpus: 1}, 0, 4000, 2)
     for _ in range(20):
@@ -268,6 +268,33 @@ def test_corpus():
             line = known[text]
             start = int(width) - line.shape[1]
             assert 0 <= start < 8 and (image[0, 2:, start:width] == line[:-2]).all() and not image[0, :2].any()
+
+
+def test_known():
+    """A line that says what a benchmark's page says stays out of the packed file, and the others keep their places."""
+    import pack_lines
+    from make_lines import write
+    from netra import known
+
+    page = "The committee met on Tuesday, and heard from the owners of both mills. 0 0 0 0 0 0 0 0 0 0"
+    texts = ["Nothing of this is on any page of ours, or so we hope", "MET on Tuesday and heard from the owners of both,",
+             "heard from the owners of both", "0 0 0 0 0 0 0 0 0 0", "and this one ends the shard, as short as it is"]  # fmt: skip
+    keys = known.keys(known.runs(page))
+    assert list(known.in_benchmarks(texts, keys)) == [False, True, False, False, False]
+    assert not known.in_benchmarks(texts, keys[:0]).any() and not known.in_benchmarks(["", "a"], keys).any()
+    lines = [(np.full((32, 600), i + 1, np.uint8), text) for i, text in enumerate(texts)]
+    before = known.FILE
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        known.FILE = folder / "keys.npy"
+        np.save(known.FILE, keys)
+        try:
+            write(folder / "lines.npz", lines)
+            pixels, widths, _, _, left_out = pack_lines.lines_of(folder / "lines.npz")
+        finally:
+            known.FILE = before
+    assert left_out == (0, 1) and list(widths) == [600] * 4
+    assert list(np.frombuffer(pixels, np.uint8)[:: 32 * 600]) == [1, 3, 4, 5]
 
 
 def test_wear():

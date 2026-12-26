@@ -111,6 +111,33 @@ For one RTX 3090 with 16 cores. Trials of all networks come first, since a wrong
 | 42 to 51 | broad-m, broad-s and tall, which learn from broad-l | |
 | any gap | broad-l goes on | |
 
+## Disk and memory
+
+Estimated from the files that we have here. The shards of the lines that the machine makes go once they are packed.
+
+| What | GB of disk | Of these in memory |
+| --- | --- | --- |
+| Lines that we send, as shards and packed | 8 + 13 | 13 |
+| broad-more: 1.3 million made lines | 19 | 19 |
+| Old books: 470,000 lines in English and 120,000 in other languages | 12 | 12 |
+| Papers: up to 1.6 million lines, and 280,000 in other languages | 36 | 36 |
+| Typed letters, up to 650,000 lines | 10 | 10 |
+| Shards of all these before they are packed | 38 for some hours | |
+| Pages and tables | 93, later 60 | read from the disk |
+| PDFs, fonts, texts, Python, formulas, runs | 20 | |
+| Most at one time | about 230 | about 90 |
+
+So the volume has 300 GB, and a machine with less than 110 GB of memory is too small. The programs share one copy
+of the lines in memory. `setup.sh` warns if either is too little.
+
+## Benchmarks stay out
+
+`benchmark/overlap.py` found only set phrases, such as licence notes and the beginnings of statutes, and rows of
+numbers in common between our lines and all four benchmarks and ParseBench-2 (2026-12-26). But the machine
+fetches 7,700 papers, 880 books and 31,600 letters that nobody has compared. So `overlap.py --keys` writes a number
+for each eight words in a row on the benchmarks' pages, `upload.sh` sends these numbers without any text, and
+`train/pack_lines.py` leaves out each line that has one of them and says how many there were.
+
 ## Rules for the money
 
 - **Hour 8, first gate.** If the best trial of broad-s isn't below a score of 1.45 after 20 minutes, or its curve
