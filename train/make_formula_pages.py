@@ -20,7 +20,6 @@ its part, as for the drawn formulas. It goes on after a stop.
 """
 
 import argparse
-import multiprocessing
 import os
 import random
 import shutil
@@ -29,6 +28,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -247,8 +247,8 @@ def paper(job) -> tuple[str, Counter, list]:
 
 
 def main():
+    from make_formulas import as_they_end, write_shard
     from make_formulas import rows as all_rows
-    from make_formulas import write_shard
 
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--count", type=int, default=0, help="papers, of those whose sources are there")
@@ -268,8 +268,8 @@ def main():
     parts = {r["name"]: part_of(r) for r in rows}
     total, started = Counter(), time.time()
     # In the order that they end, so that a slow paper doesn't keep the others' pictures waiting.
-    with multiprocessing.Pool(a.workers, maxtasksperchild=50) as pool:
-        for i, (name, counts, crops) in enumerate(pool.imap_unordered(paper, [(r, a.pages) for r in todo])):
+    with ProcessPoolExecutor(a.workers) as pool:
+        for i, (name, counts, crops) in enumerate(as_they_end(pool, paper, [(r, a.pages) for r in todo], 2 * a.workers)):
             total += counts
             total["papers"] += 1
             write_shard(PAGES / parts[name] / f"{name}.npz", [(*c, "page") for c in crops])
