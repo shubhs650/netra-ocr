@@ -43,10 +43,11 @@ command = "[ -n \"$REHEARSAL\" ] || { python train/fetch_languages.py --only pdf
 
 # Typed letters, at 60 pages a minute, as the Library of Congress refuses more at busy times. All would take 9 hours,
 # and the long run of the reader waits for them, so it stops after 6, with about 20,000 of 31,626 pages. Reading a
-# page to find its lines takes about 3.5 s of one core, so 60 a minute need 4.
+# page to find its lines takes about 3.5 s of one core, so 60 a minute need 4. It gets 1 here, since it often waits
+# for the Library, and the machine has 3 cores more than start.sh hands out.
 [[job]]
 name = "letters"
-cores = 4
+cores = 1
 command = """
 train/gpu/await.sh $NETRA_DATA/benchmark-keys/keys.npy
 [ -n "$REHEARSAL" ] || { python train/make_letter_lines.py --workers 4 --hours 6; }"""
