@@ -29,10 +29,21 @@ for kind in "$data"/lines/*/; do
   [ -n "$first" ] && mkdir -p "$small/lines/$(basename "$kind")" && ln -s "$first" "$small/lines/$(basename "$kind")/"
 done
 rm -rf "$small"/lines/{real-more,real-languages,pdf-more,latin-pdf,broad-more} # the jobs make these
+# Formulas: the plain LaTeX of all papers, and one shard of each part that our sessions drew.
+if [ -d "$data/formulas/texts" ]; then
+  mkdir -p "$small/formulas"
+  ln -s "$data/formulas/texts" "$small/formulas/texts"
+  for part in train test; do
+    first=$(find "$data/formulas/drawn/$part" -name '*.npz' 2>/dev/null | sort | head -n 1)
+    [ -n "$first" ] && mkdir -p "$small/formulas/drawn/$part" && ln -s "$first" "$small/formulas/drawn/$part/"
+  done
+fi
 touch "$small/work/uploaded"
 export NETRA_DATA=$small REHEARSAL=1 OMP_NUM_THREADS=1 OPENCV_LOG_LEVEL=ERROR
 export SMALL_TRAIN="--steps 12 --checks 1 --columns 2500 --check-lines 12 --loaders 1"
 export SMALL_SPEED="--columns 2048 --seconds 1" SMALL_BOOKS="--books 2" SMALL_PAPERS="--documents 2" SMALL_SHARDS=1
+export SMALL_FORMULA="--steps 12 --checks 1 --check-count 12 --limit 300 --pixels 100000"
+export SMALL_DRAW="--limit 200 --cores 2" SMALL_QUANTIZE="--count 16 --check 16 --threads 1"
 export SMALL_PAGES="--count 24" SMALL_TABLES="--count 40" SMALL_PAPER_PAGES="--count 2"
 export SMALL_SIGHT="--steps 3 --checks 1 --pixels 600000 --check-count 4 --loaders 1"
 python train/gpu/supervise.py "$plan" --work "$small/work" --cores "${CORES:-12}" --every 0.5 --wait 1 --patience 0.02
