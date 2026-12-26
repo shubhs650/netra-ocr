@@ -225,6 +225,7 @@ def download(rows: list[dict]) -> dict[str, str]:
                 time.sleep(WAIT[one["source"]])
         return out
 
+    rows = list({r["name"]: r for r in rows}.values())  # the list has some twice, and two threads can't write one file
     results = {}
     fast = sorted((r for r in rows if r["source"] not in WAIT), key=lambda r: order(r["name"]))
     with ThreadPoolExecutor(6) as pool, ThreadPoolExecutor(len(WAIT)) as slow:

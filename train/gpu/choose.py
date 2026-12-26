@@ -32,7 +32,13 @@ def main():
     trials = dict(t.split("=", 1) for t in trials)
     own = score(base)
     if own == math.inf:
-        raise SystemExit(f"{base} has no result")
+        # The long runs must not wait for ever because one trial broke down: the best other one counts alone.
+        found = sorted((score(run), options) for run, options in trials.items() if score(run) < math.inf)
+        if not found:
+            raise SystemExit(f"neither {base} nor any other trial has a result")
+        Path(file).write_text(found[0][1] + "\n")
+        print(f"{base} has no result, so the long runs get the best other trial's options: {found[0][1]}")
+        return
     better = []
     print(f"{base:<20} {own:.4f}")
     for run, options in trials.items():

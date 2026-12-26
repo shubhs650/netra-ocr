@@ -315,6 +315,60 @@ def test_wear():
     assert (worn[::2] - lines[::2]).abs().max() < 1e-2 and (worn[1::2] - lines[1::2]).abs().mean() > 0.01
 
 
+def test_bad_steps():
+    """A training whose loss is no number at a few steps leaves them out and goes on with finite weights. One whose
+    trials all broke down still gives the long runs the best of the others."""
+    import io
+    import os
+    from contextlib import redirect_stdout
+
+    import torch
+
+    with tempfile.TemporaryDirectory() as folder:
+        os.environ["NETRA_DATA"] = folder
+        import importlib
+
+        from netra import longrun, paths
+
+        importlib.reload(paths)
+        importlib.reload(longrun)
+
+        class Toy(longrun.LongRun):
+            def batches(self):
+                while True:
+                    yield torch.randn(16, 4)
+
+            def loss(self, x):
+                y = self.net(x).pow(2).mean()
+                return (y * float("nan") if self.step in (7, 8, 30) else y), len(x), {}
+
+            def check(self):
+                return {"score": 1.0}
+
+            def export(self):
+                pass
+
+        a = longrun.LongRun.arguments(1, 1e-2).parse_args(["--run", "toy", "--steps", "120", "--checks", "1"])
+        toy = Toy(a, torch.nn.Linear(4, 1))
+        with redirect_stdout(io.StringIO()) as said:
+            toy.run()
+        assert toy.step == 120 and all(p.isfinite().all() for p in toy.net.parameters()), said.getvalue()
+        assert '"steps_left_out": 3' in said.getvalue()
+        import subprocess
+
+        runs = Path(folder) / "runs"
+        for run, score in (("other", 1.5), ("best", 1.4)):
+            (runs / run).mkdir(parents=True)
+            (runs / run / "log.jsonl").write_text(f'{{"score": {score}}}\n')
+        out = Path(folder) / "options"
+        subprocess.run([sys.executable, str(Path(__file__).parent / "gpu" / "choose.py"), str(out), "broken",
+                        "other=--a 1", "best=--b 2"], check=True, capture_output=True, env={**os.environ})
+        assert out.read_text() == "--b 2\n"
+        del os.environ["NETRA_DATA"]
+        importlib.reload(paths)
+        importlib.reload(longrun)
+
+
 def test_supervisor():
     """A plan's jobs run in order, again after a failure, and fillers give way. A job that needs one that failed is
     held, and those that wait for it to end go on."""

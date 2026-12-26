@@ -16,6 +16,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -67,16 +68,23 @@ def split_of(family: str) -> str:
 
 
 def get(url: str, tries: int = 4) -> bytes:
-    for i in range(tries):
+    """A server that says it gets too many requests (429) is given the time that it asks for, or a minute."""
+    failed = refused = 0
+    while True:
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "curl/8"})
             with urllib.request.urlopen(request, timeout=60) as r:
                 return r.read()
-        except Exception:
-            if i + 1 == tries:
+        except Exception as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code == 429 and refused < 10:
+                refused += 1
+                asked = error.headers.get("Retry-After") or ""
+                time.sleep(min(int(asked) if asked.isdigit() else 60, 600))
+                continue
+            failed += 1
+            if failed == tries:
                 raise
-            time.sleep(2**i)
-    raise AssertionError
+            time.sleep(2 ** (failed - 1))
 
 
 def licence_of(font: TTFont) -> str | None:

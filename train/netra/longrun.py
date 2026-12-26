@@ -49,18 +49,22 @@ class LongRun:
         self.a = a
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if self.device.type == "cuda":
-            torch.backends.cudnn.benchmark = True
+            # Trying out the ways to convolve makes a step 6% faster, but takes 12 seconds for each new size of a
+            # batch (RTX 3090). Lines come in some 50 sizes, so that pays only in a long run.
+            torch.backends.cudnn.benchmark = a.hours >= 6
             torch.set_float32_matmul_precision("high")
         self.folder: Path = RUNS / a.run
         self.folder.mkdir(parents=True, exist_ok=True)
         self.net = net.to(self.device, memory_format=torch.channels_last)
         self.helper = helper.to(self.device) if helper else None
         self.parts = torch.nn.ModuleList([p for p in (self.net, self.helper) if p is not None])
-        decay = [p for p in self.parts.parameters() if p.ndim > 1]
-        rest = [p for p in self.parts.parameters() if p.ndim <= 1]
-        self.optimizer = torch.optim.AdamW(
-            [{"params": decay, "weight_decay": a.decay}, {"params": rest, "weight_decay": 0.0}],
-            lr=a.rate, betas=(0.9, 0.98), fused=True)
+        # A helper may learn at its own share of the rate, as a decoder with attention takes less than a CNN.
+        groups = []
+        for part, scale in ((self.net, 1.0), (self.helper, getattr(a, "helper_rate", 1.0))):
+            if part is not None:
+                groups += [{"params": [p for p in part.parameters() if p.ndim > 1], "weight_decay": a.decay, "scale": scale},
+                           {"params": [p for p in part.parameters() if p.ndim <= 1], "weight_decay": 0.0, "scale": scale}]
+        self.optimizer = torch.optim.AdamW(groups, lr=a.rate, betas=(0.9, 0.98), fused=True)
         self.step, self.used, self.checks_done, self.best = 0, 0.0, 0, math.inf
         path = self.folder / "last.pt"
         if path.exists():
@@ -113,12 +117,14 @@ class LongRun:
     @contextlib.contextmanager
     def averaged(self):
         """The mean of the weights over the last steps does better than the last ones."""
-        now = self.weights()
+        now, tries_out = self.weights(), torch.backends.cudnn.benchmark
+        torch.backends.cudnn.benchmark = False  # a check has other sizes, each only once or twice
         self.net.load_state_dict(self.mean)
         self.net.eval()
         yield
         self.net.load_state_dict(now)
         self.net.train()
+        torch.backends.cudnn.benchmark = tries_out
 
     def save(self, name: str = "last"):
         state = {"mean": self.mean, "arch": getattr(self.a, "arch", ""), "step": self.step, "used": self.used}
@@ -154,12 +160,12 @@ class LongRun:
     def run(self):
         a, batches = self.a, iter(self.batches())
         self.parts.train()
-        sums, count, waited, trained, bad, saved = {}, 0, 0.0, 0.0, 0, time.time()
+        sums, count, waited, trained, bad, saved, skipped = {}, 0, 0.0, 0.0, 0, time.time(), 0
         losses = []
         clock = time.time()
         while self.share < 1:
             for group in self.optimizer.param_groups:
-                group["lr"] = self.rate()
+                group["lr"] = self.rate() * group.get("scale", 1.0)
             before = time.time()
             batch = next(batches)
             waited += time.time() - before
@@ -167,6 +173,12 @@ class LongRun:
             self.optimizer.zero_grad(set_to_none=True)
             loss.backward()
             length = torch.nn.utils.clip_grad_norm_(self.parts.parameters(), 2.0)
+            # A step whose gradient is no number would spoil the weights for good, so its gradient becomes 0. This
+            # waits for nothing, unlike a test in Python.
+            unfit = ~torch.isfinite(length)
+            for p in self.parts.parameters():
+                if p.grad is not None:
+                    p.grad.masked_fill_(unfit, 0.0)
             losses.append((loss.detach(), length.detach(), {k: v.detach() for k, v in named.items()}))
             self.optimizer.step()
             self.step += 1
@@ -185,15 +197,20 @@ class LongRun:
                 losses = []
                 now = time.time()
                 self.used, trained, clock = self.used + now - clock, trained + now - clock, now
-                if not all(math.isfinite(x) and math.isfinite(y) for x, y, _ in values):
-                    bad += 1
-                    print(f"step {self.step}: a loss that is no number", flush=True)
-                    if bad >= 3 or not all(v.isfinite().all() for v in self.net.parameters()):
-                        raise SystemExit("the run has broken down; start it again with a lower --rate")
+                fine = [math.isfinite(x) and math.isfinite(y) for x, y, _ in values]
+                skipped += len(fine) - sum(fine)
+                if not all(fine):
+                    print(f"step {self.step}: {len(fine) - sum(fine)} of {len(fine)} steps without a number, left out", flush=True)
+                # Single bad steps are left out; many in a row mean that the run has broken down.
+                bad = bad + 1 if sum(fine) < len(fine) / 2 else 0
+                if bad >= 3 or not all(v.isfinite().all() for v in self.parts.parameters()):
+                    raise SystemExit("the run has broken down; start it again with a lower --rate")
+                values = [v for v, ok in zip(values, fine) if ok] or values
                 sums = {"loss": float(np.mean([x for x, _, _ in values])),
                         **{k: float(np.mean([n[k] for _, _, n in values])) for k in values[0][2]}}
                 numbers = {k: round(v, 4) for k, v in sums.items()}
-                numbers |= {"per_second": round(count / max(trained, 1e-9)), "waiting_percent": round(100 * waited / max(trained, 1e-9), 1)}
+                numbers |= {"per_second": round(count / max(trained, 1e-9)), "waiting_percent": round(100 * waited / max(trained, 1e-9), 1),
+                            "steps_left_out": skipped}
                 if torch.cuda.is_available():
                     # What the run has held at most, so that the plan's `memory` can be set from it.
                     numbers["gpu_gb_most"] = round(torch.cuda.max_memory_reserved() / 2**30, 2)
