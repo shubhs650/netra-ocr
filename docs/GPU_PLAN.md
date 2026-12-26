@@ -103,7 +103,7 @@ For one RTX 3090 with 16 cores. Trials of all networks come first, since a wrong
 | Hours | GPU | CPU meanwhile |
 | --- | --- | --- |
 | 0 to 0.5 | speed and memory of each size | unpacks our lines |
-| 0.5 to 4 | reader: 8 trials of 20 minutes, one change each | 4 million made lines, 900 old books, 7,000 papers, 31,600 pages of letters |
+| 0.5 to 4 | reader: 8 trials of 20 minutes, one change each | 4 million made lines, 900 old books, 7,000 papers, about 20,000 pages of letters in 6 hours |
 | 4 to 8 | formulas, pages, tables: trials of 20 to 40 minutes | PubTables-1M, DocLayNet, formulas drawn |
 | 8 to 16 | broad-l, the large reader | |
 | 16 to 28 | formula network | |
@@ -121,7 +121,7 @@ Estimated from the files that we have here. The shards of the lines that the mac
 | broad-more: 1.3 million made lines | 19 | 19 |
 | Old books: 470,000 lines in English and 120,000 in other languages | 12 | 12 |
 | Papers: up to 1.6 million lines, and 280,000 in other languages | 36 | 36 |
-| Typed letters, up to 650,000 lines | 10 | 10 |
+| Typed letters, about 400,000 lines from 20,000 pages | 7 | 7 |
 | Shards of all these before they are packed | 38 for some hours | |
 | Pages and tables | 75, later 45 | read from the disk |
 | Formulas: two drawn sets of 1.6 million and crops from pages, and pages with their places | 14 | 13 |

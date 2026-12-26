@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Makes lines for the reader from typed letters of 1890 to 1930, with text that volunteers have transcribed.
 
-    python train/make_letter_lines.py --pages 30000 --workers 3
+    python train/make_letter_lines.py [--pages 30000] [--hours 6] [--workers 3]
 
 The Library of Congress asks everyone to stay below 150 images a minute, and blocks an address for an hour that
-doesn't. So this takes 100 a minute, about 5 hours for all, and waits long when it is refused. It can stop at any
-time: the next start goes on with the pages that are missing. The result is DATA/lines/typed and typed-test.
+doesn't. It may refuse below that when it is busy, and it did so for 8 requests at once at 100 a minute. So this
+takes 60 a minute, with at most 4 under way, as each picture takes about 4 seconds to come. All 31,626 pages would
+take 9 hours, so `--hours` ends it earlier, and pages come in a random order so that what there is by then has some
+of all folders. It waits long when it is refused. It can stop at any time: the next start goes on with the pages that
+are missing. The result is DATA/lines/typed and typed-test.
 
 The volunteers kept the lines of the pages, but nobody wrote down where a line is, nor whether a page is typed. So
 the engine reads each page, and only lines that it reads much like the text there are kept. Handwriting drops out
@@ -15,16 +18,18 @@ Roosevelt and Joseph Holt. Never add those.
 
 import argparse
 import csv
+import http.client
 import io
 import random
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 import zipfile
-from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from collections import Counter, deque
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -45,8 +50,9 @@ COLLECTIONS = {
 NEVER = ("barton", "roosevelt", "rough rider", "holt")  # in benchmarks
 LAST_YEAR = 1930
 WIDTH = 1700  # pixels, about 200 dpi for a sheet of letter paper
-A_MINUTE = 100
+A_MINUTE = 60
 PAUSE = 65 * 60  # seconds after a refusal, as asking earlier starts their hour again
+AT_ONCE = 4  # requests under way; each picture takes about 4 seconds to come, so one at a time gives only 15 a minute
 
 
 def fetch(url: str) -> bytes:
@@ -117,32 +123,52 @@ def lines_of(raw: bytes, text: str, models: str) -> tuple[list, int, int, int]:
 
 
 class Library:
-    """Gets pictures at the speed that the Library allows."""
+    """Gets pictures at the speed that the Library allows, several at a time. Requests start at most `a_minute`
+    times a minute, however many are under way. A transfer that breaks off is tried once more. After three
+    refusals in a row all requests wait `pause` seconds, and if the Library still refuses after that, it ends."""
 
     def __init__(self, a_minute: float, pause: float):
         self.gap, self.pause, self.next, self.refused = 60 / a_minute, pause, 0.0, 0
+        self.paused, self.lock = False, threading.Lock()
+
+    def start(self):
+        """Waits for this request's turn."""
+        with self.lock:
+            now = time.time()
+            self.next = max(self.next, now)
+            wait, self.next = self.next - now, self.next + self.gap
+        time.sleep(wait)
 
     def get(self, url: str) -> bytes | None:
-        time.sleep(max(0, self.next - time.time()))
-        self.next = time.time() + self.gap
-        try:
-            raw = fetch(url)
-            self.refused = 0
-            if raw[:2] == b"\xff\xd8":
+        """The picture, nothing (b"") if there is none, or None if it wasn't to be had now."""
+        for attempt in range(2):
+            self.start()
+            try:
+                raw = fetch(url)
+                problem = None if raw[:2] == b"\xff\xd8" else "no picture"
+            except urllib.error.HTTPError as error:
+                if error.code in (400, 404):
+                    return b""
+                problem = str(error)
+            except (OSError, http.client.HTTPException) as error:
+                problem = f"{type(error).__name__}: {error}"
+                if attempt == 0:
+                    continue
+            break
+        with self.lock:
+            if problem is None:
+                self.refused, self.paused = 0, False
                 return raw
-            problem = "no picture"
-        except urllib.error.HTTPError as error:
-            if error.code in (400, 404):
+            self.refused += 1
+            if self.refused < 3:
                 return None
-            problem = str(error)
-        except OSError as error:
-            problem = str(error)
-        self.refused += 1
-        if self.refused >= 3:
-            if self.refused > 5:
+            if self.paused and self.refused >= 3 + AT_ONCE:
                 raise SystemExit(f"the Library doesn't answer: {problem}")
-            print(f"refused ({problem}), so this waits {self.pause / 60:.0f} minutes", flush=True)
-            time.sleep(self.pause)
+            if not self.paused:
+                # Requests that were under way when it began to refuse don't count.
+                self.paused, self.refused = True, 3 - AT_ONCE
+                self.next = max(self.next, time.time() + self.pause)
+                print(f"refused ({problem}), so this waits {self.pause / 60:.0f} minutes", flush=True)
         return None
 
 
@@ -153,6 +179,7 @@ def main():
     p.add_argument("--workers", type=int, default=3)
     p.add_argument("--a-minute", type=float, default=A_MINUTE)
     p.add_argument("--pause", type=float, default=PAUSE)
+    p.add_argument("--hours", type=float, default=0, help="after which no more pages are fetched; 0 for no end")
     a = p.parse_args()
     if a.a_minute > 140:
         p.error("the Library of Congress allows no more than 150 a minute")
@@ -164,6 +191,7 @@ def main():
     done_file = work / "done.txt"
     done = set(done_file.read_text().split()) if done_file.exists() else set()
     todo = [page for page in todo if page[0] not in done]
+    random.Random(0).shuffle(todo)
     print(f"{len(todo)} pages to get, {len(done)} done before", flush=True)
     waiting, names, count, start = {"train": [], "test": []}, {"train": [], "test": []}, Counter(), time.time()
     library = Library(a.a_minute, a.pause)
@@ -188,12 +216,20 @@ def main():
             print(f"{count['pages']} of {len(todo)} pages, {count['typed']} with lines, {count['kept']} of {count['lines']} lines, "
                   f"{count['wrong'] / max(count['length'], 1):.1%} read wrong, {time.time() - start:.0f} s", flush=True)
 
-    with ProcessPoolExecutor(a.workers) as pool:
-        jobs = []
-        for name, split, address, text in todo:
-            raw = library.get(address)
+    with ProcessPoolExecutor(a.workers) as pool, ThreadPoolExecutor(AT_ONCE) as fetchers:
+        jobs, coming, rest = [], deque(), iter(todo)
+        while True:
+            late = a.hours and time.time() - start > a.hours * 3600
+            while not late and len(coming) < 2 * AT_ONCE and (page := next(rest, None)):
+                coming.append((page, fetchers.submit(library.get, page[2])))
+            if not coming:
+                break
+            (name, split, _, text), raw = coming.popleft()
+            raw = raw.result()
             if raw:
                 jobs.append((name, split, pool.submit(lines_of, raw, text, a.models)))
+            elif raw is not None:
+                names[split].append(name)  # it has no picture, so it doesn't come again
             while jobs and (jobs[0][2].done() or len(jobs) > 8 * a.workers):
                 take(*jobs.pop(0))
         for job in jobs:
