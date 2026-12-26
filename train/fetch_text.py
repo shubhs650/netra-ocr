@@ -165,8 +165,11 @@ def article(name: str) -> tuple[str, list[str]]:
 def articles() -> list[list[str]]:
     """The parts of each article that is listed. An article without an open licence leaves the list."""
     names = [line.split("\t")[0] for line in ARTICLES.read_text().splitlines()[1:]]
-    with ThreadPoolExecutor(4) as pool:
-        found = list(pool.map(article, names))
+    found = []
+    for i, name in enumerate(names):  # one at a time, as PLOS refuses more
+        found.append(article(name))
+        if i % 50 == 49:
+            print(f"  {i + 1} of {len(names)} articles", flush=True)
     listed = "\n".join(["doi\tlicence", *(f"{n}\t{url}" for n, (url, parts) in zip(names, found) if parts)])
     ARTICLES.write_text(listed + "\n")
     return [parts for _, parts in found if parts]
