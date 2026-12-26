@@ -194,6 +194,9 @@ class LongRun:
                         **{k: float(np.mean([n[k] for _, _, n in values])) for k in values[0][2]}}
                 numbers = {k: round(v, 4) for k, v in sums.items()}
                 numbers |= {"per_second": round(count / max(trained, 1e-9)), "waiting_percent": round(100 * waited / max(trained, 1e-9), 1)}
+                if torch.cuda.is_available():
+                    # What the run has held at most, so that the plan's `memory` can be set from it.
+                    numbers["gpu_gb_most"] = round(torch.cuda.max_memory_reserved() / 2**30, 2)
                 self.report("training", **numbers)
                 if self.step % 1000 < 50:
                     print(f"step {self.step} at {self.share:.1%} rate {self.rate():.1e} {numbers}", flush=True)
