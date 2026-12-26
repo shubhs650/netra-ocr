@@ -312,7 +312,7 @@ rm -rf $NETRA_DATA/pubtables $NETRA_DATA/fintabnet"""
 # The engine reads the papers, and their XML says what each line is.
 [[job]]
 name = "engine"
-command = "[ -n \"$REHEARSAL\" ] || { tools/setup.sh && tools/rattle-build.sh build/netra programs/netra.rs -O3; }"
+command = "[ -n \"$REHEARSAL\" ] || { tools/setup.sh && mkdir -p build && tools/rattle-build.sh build/netra programs/netra.rs -O3; }"
 
 [[job]]
 name = "paper-pages"

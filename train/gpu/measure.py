@@ -28,7 +28,9 @@ def main():
     own = p.parse_args()
     for arch in own.readers:
         sys.argv = ["", "--run", f"speed-{arch}", "--arch", arch, "--mix", "none=1", "--columns", str(own.columns)]
-        reader = train_broad.BroadReader(train_broad.arguments().parse_args())
+        options = train_broad.arguments().parse_args()
+        options.check, options.watch = [], []  # this runs before the lines to check with are there
+        reader = train_broad.BroadReader(options)
         reader.worn = torch.tensor([0.8], device=reader.device)
         reader.parts.train()
         is_gpu = reader.device.type == "cuda"
