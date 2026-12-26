@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Trains the formula reader, on a GPU or for a rehearsal on a CPU.
+
+    python train/train_formula.py --run NAME --arch s --hours 6 [--mix drawn=3 pages=1]
+
+`--mix` names the folders of DATA/formulas whose "train" part to learn from, and how often to draw from
+each: "drawn" from make_formulas.py, and "pages", formulas cut from whole papers that LaTeX set
+(make_formula_pages.py). The checks read the "test" part of "drawn", whose papers no training saw, and
+count how many formulas come out exactly right and how many tokens are wrong. Damage comes from wear.py,
+on the device that trains, so a formula is never seen twice the same.
+"""
+
+import json
+import queue
+import random
+import sys
+import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+
+sys.path.insert(0, str(Path(__file__).parent))
+from make_formulas import read_shard  # noqa: E402
+from netra.formulas import END, SIZES, FormulaNet, pad_to, vocabulary_of  # noqa: E402
+from netra.latex import tokens  # noqa: E402
+from netra.longrun import LongRun  # noqa: E402
+from netra.paths import DATA  # noqa: E402
+from netra.score import distance  # noqa: E402
+from netra.wear import Wear  # noqa: E402
+
+FORMULAS = DATA / "formulas"
+MARGIN = 12  # of paper around each drawn formula, of which a batch keeps a random part
+
+
+def token_distance(a: list[str], b: list[str]) -> int:
+    """Tokens to insert, delete or replace to get from one list to the other."""
+    codes: dict[str, str] = {}
+    code = lambda ts: "".join(codes.setdefault(t, chr(0x100 + len(codes))) for t in ts)
+    return distance(code(a), code(b))
+
+
+class Packed:
+    """A picture of ink kept as a PNG file, about a tenth of its pixels, so that millions fit in memory."""
+
+    __slots__ = ("png", "shape")
+
+    def __init__(self, ink: np.ndarray):
+        self.shape = ink.shape
+        self.png = cv2.imencode(".png", ink, [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
+
+    def image(self) -> np.ndarray:
+        return cv2.imdecode(np.frombuffer(self.png, np.uint8), cv2.IMREAD_GRAYSCALE)
+
+
+def load(folder: Path, limit: int = 0, packed: bool = False) -> list[tuple]:
+    """The formulas of a folder of shards with their tokens, as pictures or packed ones."""
+
+    def one(shard):
+        return [(Packed(ink) if packed else ink, [sys.intern(t) for t in tokens(s)]) for ink, s, _ in read_shard(shard)]
+
+    out = []
+    with ThreadPoolExecutor(8) as pool:
+        for some in pool.map(one, sorted(folder.glob("*.npz"))):
+            out += some
+            if limit and len(out) >= limit:
+                return out[:limit]
+    return out
+
+
+class Feed:
+    """Endless batches of formulas of about one size, at most `pixels` in all, made by a thread."""
+
+    def __init__(self, sets: dict[str, tuple[list, float]], vocabulary: list[str], pixels: int, seed: int, longest: int):
+        index = {t: i for i, t in enumerate(vocabulary)}
+        self.sets = []
+        for name, (items, share) in sets.items():
+            kept = []
+            for ink, ts in items:
+                ids = [index.get(t, -1) for t in ts]
+                if -1 not in ids and len(ids) < longest:
+                    kept.append((ink, np.array(ids + [END], np.int16)))
+            print(f"  {name}: {len(kept):,} of {len(items):,} formulas, with known tokens only", flush=True)
+            if kept:
+                self.sets.append((kept, share))
+        if not self.sets:
+            raise SystemExit("no formulas to learn from")
+        self.pixels, self.random = pixels, random.Random(seed)
+        self.queue = queue.Queue(16)
+        threading.Thread(target=self.fill, daemon=True).start()
+
+    def fill(self):
+        shares = np.array([share for _, share in self.sets], float)
+        orders = [[] for _ in self.sets]
+        while True:
+            k = self.random.choices(range(len(self.sets)), weights=shares)[0]
+            items = self.sets[k][0]
+            if len(orders[k]) < 512:
+                # A pool sorted by size gives batches of one size, in a new order each time.
+                more = list(range(len(items)))
+                self.random.shuffle(more)
+                orders[k] += more
+            pool = sorted(orders[k][:512], key=lambda i: (items[i][0].shape[0] // 24, items[i][0].shape[1]))
+            orders[k] = orders[k][512:]
+            start = 0
+            while start < len(pool):
+                h, w = items[pool[start]][0].shape
+                count = max(1, min(256, self.pixels // max(h * w, 1)))
+                some = [items[i] for i in pool[start : start + count]]
+                start += count
+                self.queue.put(self.batch(some))
+
+    def batch(self, some):
+        images = []
+        for ink, _ in some:
+            ink = ink.image() if isinstance(ink, Packed) else ink
+            h, w = ink.shape
+            top, bottom, left, right = (self.random.randint(1, MARGIN) for _ in range(4))
+            images.append(ink[MARGIN - top : h - MARGIN + bottom, MARGIN - left : w - MARGIN + right])
+        x, sizes = pad_to(images)
+        longest = max(len(ids) for _, ids in some)
+        labels = np.zeros((len(some), longest), np.int64)
+        for row, (_, ids) in zip(labels, some):
+            row[: len(ids)] = ids
+        lengths = np.array([len(ids) - 1 for _, ids in some], np.int64)
+        return torch.from_numpy(x), torch.from_numpy(sizes), torch.from_numpy(labels), torch.from_numpy(lengths)
+
+    def __iter__(self):
+        while True:
+            yield self.queue.get()
+
+
+class FormulaRun(LongRun):
+    def __init__(self, a):
+        torch.manual_seed(a.seed)
+        folder = DATA / "runs" / a.run
+        saved = folder / "vocabulary.json"
+        self.sets = {}
+        for part in a.mix:
+            name, share = part.split("=")
+            self.sets[name] = (load(FORMULAS / name / "train", a.limit, packed=True), float(share))
+        if saved.exists():
+            vocabulary = json.loads(saved.read_text())
+        else:
+            counts = Counter(t for items, _ in self.sets.values() for _, ts in items for t in ts)
+            vocabulary = vocabulary_of(counts, a.least)
+            folder.mkdir(parents=True, exist_ok=True)
+            saved.write_text(json.dumps(vocabulary))
+        print(f"{len(vocabulary)} tokens", flush=True)
+        self.vocabulary = vocabulary
+        net = FormulaNet(SIZES[a.arch], vocabulary, a.arch)
+        print(f"{net.parameters_count() / 1e6:.2f} M weights", flush=True)
+        super().__init__(a, net)
+        self.wear = Wear(self.device, a.seed)
+        self.tests = load(FORMULAS / "drawn" / "test", a.check_count)
+
+    def batches(self):
+        return Feed(self.sets, self.vocabulary, self.a.pixels, self.a.seed * 1000 + self.step, self.net.size.longest)
+
+    def loss(self, batch):
+        images, sizes, labels, lengths = (x.to(self.device, non_blocking=True) for x in batch)
+        n = len(images)
+        x = images.float().div_(255)
+        level = torch.rand(n, device=self.device) ** 1.5 * self.a.wear
+        level = level * (torch.rand(n, device=self.device) > 0.25)
+        x = self.wear(x, level, sizes[:, 1])
+        with self.precision():
+            loss = self.net(x.contiguous(memory_format=torch.channels_last), sizes, labels, lengths)
+        return loss, n, {"tokens": lengths.float().mean()}
+
+    @torch.no_grad()
+    def check(self) -> dict:
+        right = wrong = total = 0
+        order = sorted(range(len(self.tests)), key=lambda i: self.tests[i][0].shape)
+        for start in range(0, len(order), 32):
+            some = [self.tests[i] for i in order[start : start + 32]]
+            x, sizes = pad_to([ink for ink, _ in some])
+            x = torch.from_numpy(x).to(self.device).float().div_(255)
+            with self.precision():
+                found = self.net.read(x, torch.from_numpy(sizes).to(self.device), most=max(len(ts) for _, ts in some) + 20)
+            for (_, ts), ids in zip(some, found):
+                got = [self.vocabulary[i] for i in ids]
+                right += got == ts
+                wrong += token_distance(ts, got)
+                total += len(ts)
+        return {"exact": round(100 * right / max(len(self.tests), 1), 2), "score": round(100 * wrong / max(total, 1), 3)}
+
+    def export(self):
+        self.net.export({"steps": str(self.step)}).write(self.folder / "formula.ntr")
+
+
+def main():
+    p = LongRun.arguments(hours=6, rate=1e-3)
+    p.add_argument("--arch", default="s", choices=list(SIZES))
+    p.add_argument("--mix", nargs="+", default=["drawn=1"], metavar="NAME=SHARE")
+    p.add_argument("--pixels", type=int, default=2_000_000, help="of the pictures of one batch")
+    p.add_argument("--wear", type=float, default=0.8, help="the most damage, from 0 to 1")
+    p.add_argument("--least", type=int, default=20, help="how often a token has to be seen to be in the vocabulary")
+    p.add_argument("--limit", type=int, default=0, help="formulas of each set, for a rehearsal")
+    p.add_argument("--check-count", type=int, default=1000)
+    FormulaRun(p.parse_args()).run()
+
+
+if __name__ == "__main__":
+    main()

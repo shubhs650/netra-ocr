@@ -16,4 +16,9 @@ for kind in val-clean val-mixed real-test pdf-test short-test pdf-short-test rea
   broad real pdf short pdf-short; do
   if [ -d "$from/$kind" ]; then $pod put "$from/$kind" "$home/data/lines"; else echo "$kind is missing"; fi
 done
+# Formulas: the plain LaTeX of each paper, and the drawn ones with the test part.
+formulas=${NETRA_FORMULAS:-/mnt/project-files/data/formulas}
+for kind in texts drawn; do
+  if [ -d "$formulas/$kind" ]; then $pod put "$formulas/$kind" "$home/data/formulas"; else echo "formulas/$kind is missing"; fi
+done
 $pod run "touch $home/data/work/uploaded"
