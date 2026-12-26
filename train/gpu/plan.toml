@@ -39,11 +39,13 @@ command = "[ -n \"$REHEARSAL\" ] || { python train/fetch_pdfs.py --more; }"
 name = "language-pdfs"
 command = "[ -n \"$REHEARSAL\" ] || { python train/fetch_languages.py --only pdfs; }"
 
-# Typed letters, at the 100 pages a minute that the Library of Congress allows. That takes about 5 hours.
+# Typed letters, at 60 pages a minute, as the Library of Congress refuses more at busy times. All would take 9 hours,
+# and the long run of the reader waits for them, so it stops after 6, with about 20,000 of 31,626 pages. Reading a
+# page to find its lines takes about 3.5 s of one core, so 60 a minute need 4.
 [[job]]
 name = "letters"
-cores = 2
-command = "[ -n \"$REHEARSAL\" ] || { python train/make_letter_lines.py --workers 2; }"
+cores = 4
+command = "[ -n \"$REHEARSAL\" ] || { python train/make_letter_lines.py --workers 4 --hours 6; }"
 
 # 48 pages from each of 810 old books, and 144 from each of 67 in other languages.
 [[job]]

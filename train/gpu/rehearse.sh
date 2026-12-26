@@ -35,7 +35,8 @@ if [ -d "$data/formulas/texts" ]; then
   ln -s "$data/formulas/texts" "$small/formulas/texts"
   for kind in drawn pages; do
     for part in train test; do
-      first=$(find "$data/formulas/$kind/$part" -name '*.npz' 2>/dev/null | sort | head -n 1)
+      [ -d "$data/formulas/$kind/$part" ] || continue # with pipefail, a find that fails would end the rehearsal
+      first=$(find "$data/formulas/$kind/$part" -name '*.npz' | sort | head -n 1)
       [ -n "$first" ] && mkdir -p "$small/formulas/$kind/$part" && ln -s "$first" "$small/formulas/$kind/$part/"
     done
   done
@@ -55,7 +56,7 @@ export SMALL_DRAW="--limit 200 --cores 2" SMALL_QUANTIZE="--count 16 --check 16 
 export SMALL_PAGES="--count 24" SMALL_TABLES="--count 40" SMALL_PAPER_PAGES="--count 2"
 export SMALL_SIGHT="--steps 3 --checks 1 --pixels 600000 --check-count 4 --loaders 1"
 [ -e "$small/benchmark-keys" ] || SMALL_PAPER_PAGES+=" --unchecked" # nothing of it is kept
-python train/gpu/supervise.py "$plan" --work "$small/work" --cores "${CORES:-12}" --every 0.5 --wait 1 --patience 0.02
+python train/gpu/supervise.py "$plan" --work "$small/work" --cores "${CORES:-12}" --every 0.5 --wait 1 --patience 0.02 --quiet 0.05
 python - "$small/work" <<'P'
 import json, sys
 from pathlib import Path
