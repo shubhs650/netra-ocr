@@ -233,6 +233,72 @@ python train/gpu/choose.py $NETRA_DATA/work/formula-options formula-base \
   "formula-rate-up=--rate 2e-3" \
   "formula-wide=--pixels 4000000""""
 
+# ---- Pages and tables: trials of 20 minutes, each with one thing changed. They come before all long runs, as
+# docs/GPU_PLAN.md has it; they only wait for their data, which the machine makes while the reader trials run.
+
+[[job]]
+name = "page-trial"
+after = ["pages"]
+memory = 20
+hours = 0.4
+command = "python train/train_layout.py --run page-trial --hours 0.33 --checks 2 --pixels 24000000 --mix doclaynet-train=1 $SMALL_SIGHT"
+
+[[job]]
+name = "page-trial-rate"
+after = ["pages"]
+memory = 20
+hours = 0.4
+command = "python train/train_layout.py --run page-trial-rate --hours 0.33 --checks 2 --pixels 24000000 --mix doclaynet-train=1 --rate 4e-3 $SMALL_SIGHT"
+
+[[job]]
+name = "page-trial-steps"
+after = ["pages"]
+memory = 20
+hours = 0.4
+command = "python train/train_layout.py --run page-trial-steps --hours 0.33 --checks 2 --mix doclaynet-train=1 --pixels 10000000 $SMALL_SIGHT"
+
+[[job]]
+name = "page-trial-boxes"
+after = ["pages"]
+memory = 20
+hours = 0.4
+command = "python train/train_layout.py --run page-trial-boxes --hours 0.33 --checks 2 --pixels 24000000 --mix doclaynet-train=1 --boxes 2.5 $SMALL_SIGHT"
+
+[[job]]
+name = "table-trial"
+after = ["tables"]
+memory = 20
+hours = 0.4
+command = "python train/train_grid.py --run table-trial --hours 0.33 --checks 2 --pixels 18000000 --mix pubtables-train=3 fintabnet-train=1 --check pubtables-val fintabnet-val $SMALL_SIGHT"
+
+[[job]]
+name = "table-trial-rate"
+after = ["tables"]
+memory = 20
+hours = 0.4
+command = "python train/train_grid.py --run table-trial-rate --hours 0.33 --checks 2 --pixels 18000000 --mix pubtables-train=3 fintabnet-train=1 --check pubtables-val fintabnet-val --rate 4e-3 $SMALL_SIGHT"
+
+[[job]]
+name = "table-trial-steps"
+after = ["tables"]
+memory = 20
+hours = 0.4
+command = "python train/train_grid.py --run table-trial-steps --hours 0.33 --checks 2 --mix pubtables-train=3 fintabnet-train=1 --check pubtables-val fintabnet-val --pixels 8000000 $SMALL_SIGHT"
+
+[[job]]
+name = "choose-page"
+after = ["page-trial", "page-trial-rate", "page-trial-steps", "page-trial-boxes"]
+command = """
+python train/gpu/choose.py $NETRA_DATA/work/page-options page-trial \
+  "page-trial-rate=--rate 4e-3" "page-trial-steps=--pixels 10000000" "page-trial-boxes=--boxes 2.5""""
+
+[[job]]
+name = "choose-table"
+after = ["table-trial", "table-trial-rate", "table-trial-steps"]
+command = """
+python train/gpu/choose.py $NETRA_DATA/work/table-options table-trial \
+  "table-trial-rate=--rate 4e-3" "table-trial-steps=--pixels 8000000""""
+
 # ---- Reader: long runs. The large one comes first, as the small ones learn from it.
 
 [[job]]
@@ -323,71 +389,6 @@ cores = 6
 command = """
 python train/make_paper_regions.py --list pdfs_2026.tsv --workers 6 $SMALL_PAPER_PAGES
 python train/make_paper_regions.py --list pdfs_more.tsv --count 4000 --workers 6 $SMALL_PAPER_PAGES"""
-
-# ---- Pages and tables: trials of 20 minutes, each with one thing changed.
-
-[[job]]
-name = "page-trial"
-after = ["pages"]
-memory = 20
-hours = 0.4
-command = "python train/train_layout.py --run page-trial --hours 0.33 --checks 2 --pixels 24000000 --mix doclaynet-train=1 $SMALL_SIGHT"
-
-[[job]]
-name = "page-trial-rate"
-after = ["pages"]
-memory = 20
-hours = 0.4
-command = "python train/train_layout.py --run page-trial-rate --hours 0.33 --checks 2 --pixels 24000000 --mix doclaynet-train=1 --rate 4e-3 $SMALL_SIGHT"
-
-[[job]]
-name = "page-trial-steps"
-after = ["pages"]
-memory = 20
-hours = 0.4
-command = "python train/train_layout.py --run page-trial-steps --hours 0.33 --checks 2 --mix doclaynet-train=1 --pixels 10000000 $SMALL_SIGHT"
-
-[[job]]
-name = "page-trial-boxes"
-after = ["pages"]
-memory = 20
-hours = 0.4
-command = "python train/train_layout.py --run page-trial-boxes --hours 0.33 --checks 2 --pixels 24000000 --mix doclaynet-train=1 --boxes 2.5 $SMALL_SIGHT"
-
-[[job]]
-name = "table-trial"
-after = ["tables"]
-memory = 20
-hours = 0.4
-command = "python train/train_grid.py --run table-trial --hours 0.33 --checks 2 --pixels 18000000 --mix pubtables-train=3 fintabnet-train=1 --check pubtables-val fintabnet-val $SMALL_SIGHT"
-
-[[job]]
-name = "table-trial-rate"
-after = ["tables"]
-memory = 20
-hours = 0.4
-command = "python train/train_grid.py --run table-trial-rate --hours 0.33 --checks 2 --pixels 18000000 --mix pubtables-train=3 fintabnet-train=1 --check pubtables-val fintabnet-val --rate 4e-3 $SMALL_SIGHT"
-
-[[job]]
-name = "table-trial-steps"
-after = ["tables"]
-memory = 20
-hours = 0.4
-command = "python train/train_grid.py --run table-trial-steps --hours 0.33 --checks 2 --mix pubtables-train=3 fintabnet-train=1 --check pubtables-val fintabnet-val --pixels 8000000 $SMALL_SIGHT"
-
-[[job]]
-name = "choose-page"
-after = ["page-trial", "page-trial-rate", "page-trial-steps", "page-trial-boxes"]
-command = """
-python train/gpu/choose.py $NETRA_DATA/work/page-options page-trial \
-  "page-trial-rate=--rate 4e-3" "page-trial-steps=--pixels 10000000" "page-trial-boxes=--boxes 2.5""""
-
-[[job]]
-name = "choose-table"
-after = ["table-trial", "table-trial-rate", "table-trial-steps"]
-command = """
-python train/gpu/choose.py $NETRA_DATA/work/table-options table-trial \
-  "table-trial-rate=--rate 4e-3" "table-trial-steps=--pixels 8000000""""
 
 # ---- Pages and tables: long runs. Papers join in as far as they are there.
 
