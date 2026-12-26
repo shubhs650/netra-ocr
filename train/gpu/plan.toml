@@ -377,7 +377,7 @@ after = ["choose-page"]
 ended = ["paper-pages"]
 memory = 20
 hours = 6.3
-command = "python train/train_layout.py --run page-m --arch page-m --hours 6 --pixels 24000000 --mix doclaynet-train=4 papers-train=4 arxiv-math=1 --check doclaynet-val papers-test $(cat $NETRA_DATA/work/page-options) $SMALL_SIGHT"
+command = "python train/train_layout.py --run page-m --arch page-m --hours 6 --pixels 24000000 --mix doclaynet-train=4 papers-train=4 arxiv-math=1 --check doclaynet-val papers-test arxiv-math-test $(cat $NETRA_DATA/work/page-options) $SMALL_SIGHT"
 
 [[job]]
 name = "grid-m"

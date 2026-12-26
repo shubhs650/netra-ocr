@@ -99,7 +99,7 @@ Most pages are smaller: on two pages of papers, page-m with all that belongs to 
 **Documents that a benchmark has, too, stay out as a whole**, and `train/data_sources/excluded_*.tsv` lists them. That
 matters: the two versions of ParseBench have 49 pages straight from DocLayNet and 19 from FinTabNet, and other
 documents share text with olmOCR-bench and OmniDocBench. `benchmark/overlap.py --documents` finds them by runs of eight
-words. For a check: of the 19 pages of FinTabNet that ParseBench's file names give away, the text alone found 18, and
+words, and papers of 2026 are compared as they are downloaded (`train/netra/known.py`). For a check: of the 19 pages of FinTabNet that ParseBench's file names give away, the text alone found 18, and
 all 37 documents of DocLayNet. The names count now, too. DocLayNet lost almost half of its pages by this.
 
 A source tells some kinds only. DocLayNet has no formulas inside lines, and our papers don't say where pictures

@@ -205,7 +205,7 @@ def shard_of(job):
     return len(made), lost
 
 
-def pieces(source: str, split: str, count: int):
+def pieces(source: str, split: str, count: int, share: float):
     """The picture, the labels and the words of each table that may be used, as they come in the archives.
     Labels and words are read first and stay in memory, packed."""
     folder, out = DATA / source, excluded(source)
@@ -217,7 +217,7 @@ def pieces(source: str, split: str, count: int):
             for one in files:
                 name = Path(one.name).stem
                 if one.name.endswith(".xml") and (not is_fintabnet or f"/{split}/" in one.name):
-                    if document_of(name) not in out:
+                    if document_of(name) not in out and random.Random(name).random() < share:
                         labels[name] = zlib.compress(files.extractfile(one).read(), 1)
                 elif one.name.endswith("_words.json"):
                     # In PubTables-1M the labels come first, so words of other splits are left out here.
@@ -244,9 +244,7 @@ def make(source: str, split: str, count: int, workers: int, share: float):
 
     def jobs():
         items, number = [], 0
-        for item in pieces(source, split, count):
-            if share < 1 and random.Random(item[0]).random() > share:
-                continue
+        for item in pieces(source, split, count, share):
             items.append(item)
             if len(items) == SHARD:
                 yield out / f"{number:05}.npz", items
