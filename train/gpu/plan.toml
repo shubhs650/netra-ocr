@@ -12,7 +12,7 @@
 name = "speed"
 memory = 20
 hours = 0.05
-command = "nvidia-smi; python train/gpu/measure.py $SMALL_SPEED"
+command = "nvidia-smi || true; python train/gpu/measure.py $SMALL_SPEED"
 
 [[job]]
 name = "pack"
@@ -57,7 +57,7 @@ python train/make_scan_lines.py --stream 144 --split train --folder real-languag
 name = "made-lines"
 after = ["fonts", "texts"]
 cores = 6
-command = "python train/make_lines.py --broad --name broad-more --shards ${SMALL_SHARDS:-500} --workers 6"
+command = "python train/make_lines.py --broad --name broad-more --shards ${SMALL_SHARDS:-320} --workers 6"
 
 [[job]]
 name = "papers"
@@ -71,12 +71,13 @@ ended = ["language-pdfs", "made-lines"]
 cores = 6
 command = "python train/make_pdf_lines.py --languages --workers 6 $SMALL_PAPERS"
 
-# Whatever of it there is by then.
+# Whatever of it there is by then, without the lines that a benchmark's page has too. The shards go once they are
+# packed, since the disk and the memory were counted without them.
 [[job]]
 name = "pack-more"
 ended = ["letters", "old-books", "made-lines", "papers", "language-papers"]
 cores = 6
-command = "python train/pack_lines.py --there real-more real-languages pdf-more latin-pdf broad-more typed --workers 6"
+command = "python train/pack_lines.py --there real-more real-languages pdf-more latin-pdf broad-more typed --workers 6 --remove"
 
 # ---- Formulas. Our sessions drew one set (drawn, with the test part) and upload.sh sends it, with the plain LaTeX
 # of each paper. The machine draws a second set in other fonts and sizes for the long run.

@@ -24,9 +24,12 @@ MOST_LINES = 1024
 
 
 class Corpus:
-    """`rise` moves the lines down by so many rows, as if they had been cut further up."""
+    """`rise` moves the lines down by so many rows, as if they had been cut further up.
 
-    def __init__(self, path: Path, rise: int = 0, in_memory: bool = True):
+    The system keeps the pixels in memory, once for all programs that read them, and drops some if it needs the
+    room. `warm` reads the file once in the background, since a network disk is slow at single lines."""
+
+    def __init__(self, path: Path, rise: int = 0, warm: bool = True):
         with np.load(path.with_suffix(".npz")) as f:
             self.widths, self.classes, self.lengths = f["widths"], f["classes"], f["lengths"]
         self.name, self.rise = path.name, rise
@@ -35,10 +38,19 @@ class Corpus:
         pixels = path.with_suffix(".pixels")
         if pixels.stat().st_size != self.starts[-1] or len(self.classes) != self.places[-1]:
             raise ValueError(f"{pixels} isn't whole")
-        self.pixels = np.fromfile(pixels, np.uint8) if in_memory else np.memmap(pixels, np.uint8, "r")
+        self.pixels = np.asarray(np.memmap(pixels, np.uint8, "r"))
+        if warm:
+            threading.Thread(target=_read_once, args=(pixels,), daemon=True).start()
 
     def __len__(self):
         return len(self.widths)
+
+
+def _read_once(path: Path):
+    room = bytearray(1 << 24)
+    with open(path, "rb", buffering=0) as f:
+        while f.readinto(room):
+            pass
 
 
 @numba.njit(nogil=True, cache=True)
