@@ -106,7 +106,8 @@ class BroadReader(LongRun):
             shares[Corpus(DATA / "packed" / name, int(rise or 0))] = float(share)
         for corpus, share in shares.items():
             print(f"  {corpus.name}: {len(corpus):,} lines, {share / sum(shares.values()):.0%} of the batches", flush=True)
-        self.worn = torch.tensor([self.a.wear_real if "real" in c.name else self.a.wear for c in shares], device=self.device)
+        scans = [c.name == "typed" or "real" in c.name for c in shares]
+        self.worn = torch.tensor([self.a.wear_real if s else self.a.wear for s in scans], device=self.device)
         return Batches(shares, self.a.seed * 1000 + self.step, self.a.columns, self.a.loaders)
 
     def loss(self, batch):
