@@ -54,7 +54,7 @@ def lines_apart(lines, own) -> list[list[int]]:
         def is_near(j):
             left, right, other, _ = lines[j]["place"]
             apart, gap = abs(other - y), max(left - x1, x0 - right)
-            return apart < FAR * h and gap < 0 or apart < 0.5 * h and gap < 3 * h
+            return apart < FAR * h and gap < 0 or apart < 0.5 * h and gap < h
 
         near = [piece for piece in out if any(map(is_near, piece))]
         out = [piece for piece in out if piece not in near] + [sum(near, []) + [i]]

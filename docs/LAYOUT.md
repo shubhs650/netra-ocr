@@ -73,7 +73,16 @@ stands in the way.
 With 8-bit weights, on one AVX2 core of the machine in [PERF_LOG.md](PERF_LOG.md), with random weights. The page has
 1088 x 800 pixels, and the table 512 x 1088, which is one over half a page.
 
-TABLE_HERE
+| Network | Weights | Multiply-adds | AVX2 | AVX-512 VNNI | Memory for images |
+| --- | --- | --- | --- | --- | --- |
+| page-s | 0.66 M | 1.9 G | 34 ms | 23 ms | 38 MB |
+| **page-m** | 1.69 M | 4.8 G | **80 ms** | 47 ms | 53 MB |
+| page-l | 4.85 M | 14.5 G | 208 ms | 116 ms | 70 MB |
+| grid-s | 0.42 M | 1.6 G | 33 ms | 23 ms | 45 MB |
+| **grid-m** | 1.25 M | 4.4 G | **77 ms** | 47 ms | 65 MB |
+| grid-l | 3.50 M | 11.4 G | 177 ms | 100 ms | 103 MB |
+
+Most pages are smaller: on two pages of papers, page-m with all that belongs to it took 53 and 62 ms.
 
 ## What they learn from
 

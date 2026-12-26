@@ -1347,3 +1347,24 @@ saw. The columns to the right send fewer lines to it, with another `UNSURE` in `
 - **Fewer lines save little and cost accuracy** at every step, so the threshold stays at 0.9.
 - **Nothing changes elsewhere.** 146 of 146 English pages give the same text, and the scores stay at 0.0398 on
   OmniDocBench and at 3.26% on BHL.
+
+## 2026-12-26: networks for regions and tables, with random weights (machine A)
+
+Nothing changes in the engine that ships, since these networks aren't trained. What they will cost, with 8-bit
+weights on one core (`build/network-proved MODEL 1088 800` for pages, `512 1088` for tables):
+
+| Network | Weights | Multiply-adds | AVX2 | AVX-512 VNNI | Memory for images |
+| --- | --- | --- | --- | --- | --- |
+| page-s | 0.66 M | 1.9 G | 34 ms | 23 ms | 38 MB |
+| **page-m** | 1.69 M | 4.8 G | **80 ms** | 47 ms | 53 MB |
+| page-l | 4.85 M | 14.5 G | 208 ms | 116 ms | 70 MB |
+| grid-s | 0.42 M | 1.6 G | 33 ms | 23 ms | 45 MB |
+| **grid-m** | 1.25 M | 4.4 G | **77 ms** | 47 ms | 65 MB |
+| grid-l | 3.50 M | 11.4 G | 177 ms | 100 ms | 103 MB |
+
+- **A whole page of a paper takes 53 to 62 ms more** with page-m (`build/page-proved`, the stage "look", two pages),
+  where 0.6 needs 55 and 99 ms for the rest. These pages have few lines.
+- **A first page-m took 88 ms.** With 80 channels in place of 96 on the way back up, and one block in place of two at
+  the end, it is 80. One layer at the coarsest stage that sees whole rows and columns costs next to nothing.
+- **Votes cost time if the network is sure of nothing.** With random weights, taking the boxes from the maps took 350 ms,
+  as all cells voted for all kinds. With scores as at the start of the training, it isn't measurable.

@@ -47,7 +47,7 @@ def omnidoc_texts():
 
 
 def parsebench_texts():
-    """The text of ParseBench's pages, in both versions, and all that its tests say."""
+    """The text of ParseBench's pages, in both versions, and what its answers say, as some pages are only images."""
     for folder in sorted(DATA.glob("parsebench*")):
         files = sorted(folder.rglob("*.pdf"))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
@@ -56,9 +56,11 @@ def parsebench_texts():
         for path in sorted(folder.glob("*.jsonl")):
             for line in path.read_text().splitlines():
                 test = json.loads(line)
-                for key in ("expected_markdown", "rule", "test_rules"):
-                    text = re.sub(r"<[^>]*>|\\[nt]", " ", str(test.get(key) or ""))
-                    yield f"{folder.name}/{Path(str(test.get('pdf') or test.get('document'))).name}", text
+                page = f"{folder.name}/{Path(str(test.get('pdf') or test.get('document'))).name}"
+                yield page, re.sub(r"<[^>]*>", " ", test.get("expected_markdown") or "")
+                # The rest is mostly places of words. This is what single regions say.
+                for text in re.findall(r'"text": "((?:[^"\\]|\\.)*)"', str(test.get("rule") or test.get("test_rules") or "")):
+                    yield page, re.sub(r"\\.", " ", text)
 
 
 def text_of(path: Path) -> str:
