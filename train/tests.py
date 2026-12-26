@@ -335,6 +335,9 @@ def test_supervisor():
         name = "broken-early"
         command = "false | true; false; true"
         [[job]]
+        name = "hangs"
+        command = "echo once; sleep 60"
+        [[job]]
         name = "last"
         ended = ["broken"]
         command = "true"
@@ -346,11 +349,11 @@ def test_supervisor():
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "plan.toml").write_text(plan.format(folder))
         program = Path(__file__).parent / "gpu" / "supervise.py"
-        options = ["--every", "0.05", "--wait", "0.1", "--patience", "0.005", "--at-end", f"touch {folder}/end"]
+        options = ["--every", "0.05", "--wait", "0.1", "--patience", "0.005", "--quiet", "0.001", "--at-end", f"touch {folder}/end"]
         subprocess.run([sys.executable, program, f"{folder}/plan.toml", "--work", folder, *options], check=True, capture_output=True, timeout=50)
         jobs = __import__("json").loads((Path(folder) / "state.json").read_text())["jobs"]
         assert {n: j["state"] for n, j in jobs.items()} == {"first": "done", "second": "done", "filler": "done", "broken": "failed",
-                                                              "broken-early": "failed", "last": "done", "never": "waiting"}
+                                                              "broken-early": "failed", "hangs": "failed", "last": "done", "never": "waiting"}
         assert "2" in (Path(folder) / "order").read_text() and (Path(folder) / "end").exists()
 
 

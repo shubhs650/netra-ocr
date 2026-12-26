@@ -16,7 +16,8 @@ A plan is a file with one [[job]] for each:
               other work can start, and goes on afterwards, so its command has to go on from where it was.
 
 The plan is read again when it changes, so jobs can be added while others run. A job that fails starts again,
-three times at most, and holds up only those that need it. A job that is done isn't run again, also not
+three times at most, and holds up only those that need it. So does a job that writes nothing for --quiet hours, as
+it hangs. A job that is done isn't run again, also not
 after a restart of the machine. WORK/state.json always tells how things stand. Files in WORK/orders do the
 rest: `stop` ends everything, `skip-NAME` drops a job, `again-NAME` runs one again.
 """
@@ -114,6 +115,7 @@ class Supervisor:
         print(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {job['command']}", file=log, flush=True)
         # A session of its own, so that stopping it reaches all that it started.
         self.running[name] = subprocess.Popen([*SHELL, job["command"]], cwd=ROOT, stdout=log, stderr=log,
+                                              env={**os.environ, "PYTHONUNBUFFERED": "1"},
                                               stdin=subprocess.DEVNULL, start_new_session=True)
         own |= {"state": "running", "since": time.time()}
         self.say(f"started {name}")
@@ -152,6 +154,22 @@ class Supervisor:
             self.end(name, "failed" if own["tries"] >= TRIES else "waiting")
             own["not_before"] = time.time() + self.a.wait * own["tries"]
             self.say(f"{name} ended with {p.returncode}, {own['tries']} of {TRIES} tries: {own['state']}")
+
+    def watch(self):
+        """A job whose log hasn't grown for so long hangs, for example in a pool whose workers have died. Stopping it
+        counts as a try, so that what waits for it goes on."""
+        now = time.time()
+        for name in list(self.running):
+            own = self.of(name)
+            log = self.logs / f"{name}.log"
+            quiet = now - max(log.stat().st_mtime if log.exists() else 0, own.get("since", now))
+            if quiet <= self.a.quiet * 3600:
+                continue
+            self.stop(name, "waiting")
+            own["tries"] += 1
+            own["state"] = "failed" if own["tries"] >= TRIES else "waiting"
+            own["not_before"] = now + self.a.wait * own["tries"]
+            self.say(f"{name} wrote nothing for {quiet / 3600:.1f} hours, {own['tries']} of {TRIES} tries: {own['state']}")
 
     def follow_orders(self) -> bool:
         """False if everything has to stop."""
@@ -219,6 +237,7 @@ class Supervisor:
         while True:
             self.look_at_plan()
             self.collect()
+            self.watch()
             if not self.follow_orders():
                 why = "a stop was ordered"
                 break
@@ -253,6 +272,7 @@ def main():
     p.add_argument("--hours", type=float, default=0, help="after which everything stops, over all restarts; 0 for no end")
     p.add_argument("--patience", type=float, default=30, help="minutes to wait for new jobs once none is left")
     p.add_argument("--wait", type=float, default=30, help="seconds before a failed job starts again, times its tries")
+    p.add_argument("--quiet", type=float, default=3, help="hours without a word in its log after which a job counts as hung")
     p.add_argument("--every", type=float, default=15, help="seconds between two looks")
     p.add_argument("--at-end", default="", help="a command that saves money, such as one that stops the machine")
     Supervisor(p.parse_args()).run()
