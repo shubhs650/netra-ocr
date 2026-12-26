@@ -123,9 +123,9 @@ Estimated from the files that we have here. The shards of the lines that the mac
 | Papers: up to 1.6 million lines, and 280,000 in other languages | 36 | 36 |
 | Typed letters, up to 650,000 lines | 10 | 10 |
 | Shards of all these before they are packed | 38 for some hours | |
-| Pages and tables | 93, later 60 | read from the disk |
+| Pages and tables | 75, later 45 | read from the disk |
 | PDFs, fonts, texts, Python, formulas, runs | 20 | |
-| Most at one time | about 230 | about 90 |
+| Most at one time | less than 230 | about 90 |
 
 So the volume has 300 GB, and a machine with less than 110 GB of memory is too small. The programs share one copy
 of the lines in memory. `setup.sh` warns if either is too little.
