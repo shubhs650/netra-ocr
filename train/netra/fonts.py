@@ -11,7 +11,7 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
 from PIL import ImageFont
 
-from .charset import CHARSET, VARIANTS
+from .charset import BROAD, VARIANTS
 from .devanagari import BOTTOM, TOP
 from .devanagari import RAW as DEVANAGARI
 from .paths import DATA, SOURCES
@@ -40,7 +40,7 @@ class Font:
     category: str
     split: str
     style: str
-    chars: frozenset  # those of CHARSET and VARIANTS that it can draw
+    chars: frozenset  # those of BROAD and VARIANTS that it can draw
     top: float  # of a "d" above the baseline, for a size of 1
     bottom: float  # of a "p" below the baseline
 
@@ -58,7 +58,7 @@ def _facts(file):
     font = TTFont(DATA / "fonts" / file, lazy=True)
     glyphs, cmap, em = font.getGlyphSet(), font.getBestCmap(), font["head"].unitsPerEm
     chars, bounds = [], {}
-    for c in CHARSET + VARIANTS + DEVANAGARI:
+    for c in BROAD + VARIANTS + DEVANAGARI:
         if ord(c) not in cmap:
             continue
         pen = BoundsPen(glyphs)
@@ -79,7 +79,7 @@ class Fonts:
     def __init__(self, split: str | None = None, names: str = "fonts.tsv", beside: "Fonts | None" = None):
         self.beside = beside  # has the characters that all of these lack
         rows = [line.split("\t") for line in (SOURCES / names).read_text().splitlines()[1:]]
-        cache = DATA / names.replace(".tsv", ".json")
+        cache = DATA / names.replace(".tsv", f"-{len(BROAD)}.json")
         facts = json.loads(cache.read_text()) if cache.exists() else {}
         missing = [r[0] for r in rows if r[0] not in facts and (DATA / "fonts" / r[0]).exists()]
         if missing:

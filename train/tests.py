@@ -4,6 +4,8 @@
 import random
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -302,6 +304,14 @@ def test_supervisor():
         [[job]]
         name = "broken"
         command = "exit 1"
+        [[job]]
+        name = "last"
+        ended = ["broken"]
+        command = "true"
+        [[job]]
+        name = "never"
+        after = ["broken"]
+        command = "true"
         """
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "plan.toml").write_text(plan.format(folder))
@@ -309,8 +319,28 @@ def test_supervisor():
         options = ["--every", "0.05", "--wait", "0.1", "--patience", "0.005", "--at-end", f"touch {folder}/end"]
         subprocess.run([sys.executable, program, f"{folder}/plan.toml", "--work", folder, *options], check=True, capture_output=True, timeout=50)
         jobs = __import__("json").loads((Path(folder) / "state.json").read_text())["jobs"]
-        assert {n: j["state"] for n, j in jobs.items()} == {"first": "done", "second": "done", "filler": "done", "broken": "failed"}
+        assert {n: j["state"] for n, j in jobs.items()} == {"first": "done", "second": "done", "filler": "done", "broken": "failed",
+                                                              "last": "done", "never": "waiting"}
         assert "2" in (Path(folder) / "order").read_text() and (Path(folder) / "end").exists()
+
+
+def test_listener():
+    """It carries out a command that arrives as a file, and leaves the output before the exit code."""
+    sys.path.insert(0, str(Path(__file__).parent / "gpu"))
+    from listen import listen
+
+    with tempfile.TemporaryDirectory() as folder:
+        inbox = Path(folder) / "inbox"
+        inbox.mkdir()
+        threading.Thread(target=listen, args=(inbox,), daemon=True).start()
+        (inbox / "a.part").write_text("echo here $PWD; exit 3\n")
+        (inbox / "a.part").rename(inbox / "a.sh")
+        for _ in range(100):
+            if (inbox / "a.code").exists():
+                break
+            time.sleep(0.05)
+        assert (inbox / "a.code").read_text() == "3\n"
+        assert (inbox / "a.log").read_text() == f"here {Path(folder).resolve()}\n"
 
 
 def test_widen():

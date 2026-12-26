@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# usage: train/gpu/upload.sh [FOLDER]
+#
+# Sends the lines that our own sessions made, and then lets the jobs begin that wait for them. FOLDER has a
+# folder for each kind, as make_lines.py describes them. It can run again after a stop.
+set -euo pipefail
+from=${1:-/mnt/project-files/data/lines}
+home=${NETRA_POD_HOME:-/workspace/netra}
+pod="python $(dirname "$0")/pod.py"
+for kind in val-clean val-mixed real-test pdf-test short-test pdf-short-test real-test-languages \
+  broad real real-more pdf pdf-more latin-pdf short pdf-short; do
+  if [ -d "$from/$kind" ]; then $pod put "$from/$kind" "$home/data/lines"; else echo "$kind is missing"; fi
+done
+$pod run "touch $home/data/work/uploaded"

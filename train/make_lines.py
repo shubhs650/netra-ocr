@@ -23,12 +23,13 @@ SHARD = 4096
 _maker = {}
 
 
-def write(path: Path, lines):
-    """Lines side by side in one image, with their widths, and the texts under each other."""
+def write(path: Path, lines, small: bool = False):
+    """Lines side by side in one image, with their widths, and the texts under each other. A `small` file
+    takes a quarter of the space and longer to write."""
     images, texts = zip(*lines)
     part = path.with_suffix(".part")
     with open(part, "wb") as f:
-        np.savez(f, pixels=np.hstack(images), widths=np.array([i.shape[1] for i in images], np.int32),
+        (np.savez_compressed if small else np.savez)(f, pixels=np.hstack(images), widths=np.array([i.shape[1] for i in images], np.int32),
                  texts=np.frombuffer("\n".join(texts).encode(), np.uint8))
     part.rename(path)
 
@@ -50,7 +51,12 @@ def shard(job):
 
     path, split, seed, level, short, languages = job
     if split not in _maker:
-        if isinstance(languages, str):
+        if languages == "broad":
+            from netra.broadtext import BroadText
+
+            _maker[split] = LineMaker(split, 0, text=BroadText)
+            _maker[split].rise = RISE
+        elif isinstance(languages, str):
             from netra.hinditext import HindiLines
 
             _maker[split] = HindiLines(split, 0, languages)
@@ -64,7 +70,7 @@ def shard(job):
     maker = _maker[split]
     maker.rng.seed(seed)
     maker.short = short
-    write(path, [maker.make(level) for _ in range(SHARD)])
+    write(path, [maker.make(level) for _ in range(SHARD)], small=languages == "broad")  # these travel to another machine
     return path
 
 
@@ -78,12 +84,14 @@ def main():
     p.add_argument("--level", type=float, default=None)
     p.add_argument("--short", type=float, default=0.0, help="the share of lines with only a number or the like")
     p.add_argument("--languages", nargs="*", help="lines for the reader of all languages, in these or in all")
+    p.add_argument("--broad", action="store_true", help="lines for the larger readers, in all languages and with formulas")
     p.add_argument("--hindi", action="store_true", help="lines for the reader of Hindi")
     p.add_argument("--marathi", action="store_true", help="lines in Marathi for the same reader")
     a = p.parse_args()
     out = DATA / "lines" / a.name
     out.mkdir(parents=True, exist_ok=True)
-    jobs = [(out / f"{i:05d}.npz", a.split, f"{a.name} {i}", a.level, a.short, "hi" if a.hindi else "mr" if a.marathi else a.languages) for i in range(a.first, a.first + a.shards)]
+    kind = "broad" if a.broad else "hi" if a.hindi else "mr" if a.marathi else a.languages
+    jobs = [(out / f"{i:05d}.npz", a.split, f"{a.name} {i}", a.level, a.short, kind) for i in range(a.first, a.first + a.shards)]
     jobs = [j for j in jobs if not j[0].exists()]
     start = time.time()
     with ProcessPoolExecutor(a.workers) as pool:
