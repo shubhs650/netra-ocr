@@ -376,6 +376,46 @@ def test_listener():
         assert (inbox / "a.log").read_text() == f"here {Path(folder).resolve()}\n"
 
 
+def test_library():
+    """Pictures come at the speed asked for; a broken transfer is tried again, a missing page gives nothing, and
+    three refusals make all wait, but a lasting one ends it."""
+    import http.client
+    import urllib.error
+
+    import make_letter_lines as letters
+
+    jpeg, asked = b"\xff\xd8 picture", []
+
+    def fake(url):
+        asked.append((url, time.time()))
+        if url == "broken" and sum(u == url for u, _ in asked) == 1:
+            raise http.client.IncompleteRead(b"half", 100)
+        if url == "missing":
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        if url.startswith("busy"):
+            raise urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
+        return jpeg
+
+    before = letters.fetch
+    letters.fetch = fake
+    try:
+        library = letters.Library(600, 0.5)
+        assert [library.get(u) for u in ("a", "broken", "missing")] == [jpeg, jpeg, b""]
+        gaps = [t - s for (_, s), (_, t) in zip(asked, asked[1:])]
+        assert min(gaps) > 0.09, gaps
+        start = time.time()
+        assert [library.get(f"busy{i}") for i in range(3)] == [None] * 3 and library.get("a") == jpeg
+        assert time.time() - start > 0.5  # the fourth waited
+        try:
+            for i in range(30):
+                library.get(f"busy{i}")
+            assert False, "it should have ended"
+        except SystemExit:
+            pass
+    finally:
+        letters.fetch = before
+
+
 def test_typed_letters():
     """Notes of the volunteers go, a line keeps other brackets, and the benchmarks' collections stay out."""
     import csv
