@@ -2,7 +2,9 @@
 # usage: train/gpu/rehearse.sh [PLAN]
 #
 # Runs every job of the plan in miniature on this computer, in 5 to 10 minutes: a dozen steps of each training, and a
-# few books, papers and shards. It needs what `upload.sh` would send in ../netra-data/lines, and the fonts and texts.
+# few books, papers and shards. It needs what `upload.sh` would send in ../netra-data/lines, and the fonts and texts,
+# the archives of DocLayNet, FinTabNet.c and PubTables-1M (its "val" part is enough), and build/netra. Without these,
+# only the jobs for pages and tables fail.
 # The results are worthless. It shows that each command works and finds what the ones before it left.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -12,9 +14,17 @@ small=$(mktemp -d "${TMPDIR:-/tmp}/rehearsal.XXXX")
 trap 'rm -rf "$small"' EXIT
 mkdir -p "$small/lines" "$small/work" "$small/runs"
 for part in fonts text pdfs scans; do [ -e "$data/$part" ] && ln -s "$data/$part" "$small/$part"; done
+# The jobs remove archives that they have used, so these are links to single files.
+for part in doclaynet pubtables fintabnet; do
+  mkdir "$small/$part"
+  for file in "$data/$part"/*.{zip,json,gz}; do [ -e "$file" ] && ln -s "$file" "$small/$part"; done
+done
+# The small part of PubTables-1M stands in for its 22 GB of images to train with.
+for kind in Images Annotations; do ln -sf "$data/pubtables/${kind}_Val.tar.gz" "$small/pubtables/${kind}_Train.tar.gz"; done
 for facts in "$data"/fonts*.json; do [ -e "$facts" ] && cp "$facts" "$small"; done
 # One shard of each kind is enough.
 for kind in "$data"/lines/*/; do
+  [ -d "$kind" ] || continue
   first=$(find "$kind" -name '*.npz' | sort | head -n 1)
   [ -n "$first" ] && mkdir -p "$small/lines/$(basename "$kind")" && ln -s "$first" "$small/lines/$(basename "$kind")/"
 done
@@ -23,6 +33,8 @@ touch "$small/work/uploaded"
 export NETRA_DATA=$small REHEARSAL=1 OMP_NUM_THREADS=1 OPENCV_LOG_LEVEL=ERROR
 export SMALL_TRAIN="--steps 12 --checks 1 --columns 2500 --check-lines 12 --loaders 1"
 export SMALL_SPEED="--columns 2048 --seconds 1" SMALL_BOOKS="--books 2" SMALL_PAPERS="--documents 2" SMALL_SHARDS=1
+export SMALL_PAGES="--count 24" SMALL_TABLES="--count 40" SMALL_PAPER_PAGES="--count 2"
+export SMALL_SIGHT="--steps 3 --checks 1 --pixels 600000 --check-count 4 --loaders 1"
 python train/gpu/supervise.py "$plan" --work "$small/work" --cores "${CORES:-12}" --every 0.5 --wait 1 --patience 0.02
 python - "$small/work" <<'P'
 import json, sys

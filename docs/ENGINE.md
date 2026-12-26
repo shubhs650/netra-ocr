@@ -29,6 +29,7 @@ has the design and its reasons.
 | `queue.rs`, `crew.rs`, `serve.rs` | A bounded queue, what the workers do next, and the workers |
 | `look.rs` | How bold and slanted words are, ruled lines, and how dark each spot of a page is |
 | `structure.rs`, `tables.rs`, `forest.rs` | What each line is, a table's rows and cells, and the decision trees that say so |
+| `sight.rs`, `regions.rs`, `grid.rs` | The same with [two networks](LAYOUT.md) in place of trees, once these are trained |
 | `spans.rs` | Table cells over several rows and columns, by the table's lines |
 | `pictures.rs`, `jpeg_writer.rs` | Finds photos, charts and drawings on a page, cuts them out, and writes them as JPEG files |
 | `document.rs` | Headings, paragraphs, lists and tables with their text, joined over the ends of pages |

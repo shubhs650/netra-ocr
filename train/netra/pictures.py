@@ -177,24 +177,28 @@ def find_pictures(look, parts) -> list[list[float]]:
 
 
 def with_pictures(look, parts) -> list[tuple[str, list[int], list[float] | None]]:
-    """The parts of a page with its pictures among them: kind, lines, and the box of a picture. Labels
-    in a picture are its lines, and no longer parts of their own."""
-    lines = look["lines"]
+    """The parts of a page with its pictures among them: kind, lines, and the box of a picture."""
     out = [(kind, list(own), None) for kind, own in parts]
-    for x0, y0, x1, y1 in find_pictures(look, parts):
-
-        def is_label(part):
-            kind, own, _ = part
-            is_free = kind in ("loose", "formula") or kind == "caption" and not is_caption(lines[own[0]]["text"].split(" ")[0])
-            return is_free and all(x0 < (lines[i]["place"][0] + lines[i]["place"][1]) / 2 < x1 and y0 < lines[i]["place"][2] < y1 for i in own)
-
-        def is_beside(own):
-            return any(min(lines[i]["place"][1], x1) > max(lines[i]["place"][0], x0) for i in own)
-
-        labels = [k for k, part in enumerate(out) if is_label(part)]
-        # It stands where its labels do, or before what comes next below it.
-        below = [(lines[own[0]]["place"][2], k) for k, (_, own, _) in enumerate(out) if own and lines[own[0]]["place"][2] >= y1 and is_beside(own)]
-        at = min(labels) if labels else min(below)[1] if below else len(out)
-        picture = ("picture", [i for k in labels for i in out[k][1]], [x0, y0, x1, y1])
-        out = [part for k, part in enumerate(out) if k < at and k not in labels] + [picture] + [part for k, part in enumerate(out) if k >= at and k not in labels]
+    for area in find_pictures(look, parts):
+        out = insert_picture(look, out, area)
     return out
+
+
+def insert_picture(look, parts, box) -> list[tuple[str, list[int], list[float] | None]]:
+    """Puts a picture among the parts. Labels in it are its lines, and no longer parts of their own."""
+    lines, (x0, y0, x1, y1) = look["lines"], box
+
+    def is_label(part):
+        kind, own, _ = part
+        is_free = kind in ("loose", "formula") or kind == "caption" and not is_caption(lines[own[0]]["text"].split(" ")[0])
+        return is_free and all(x0 < (lines[i]["place"][0] + lines[i]["place"][1]) / 2 < x1 and y0 < lines[i]["place"][2] < y1 for i in own)
+
+    def is_beside(own):
+        return any(min(lines[i]["place"][1], x1) > max(lines[i]["place"][0], x0) for i in own)
+
+    labels = [k for k, part in enumerate(parts) if is_label(part)]
+    # It stands where its labels do, or before what comes next below it.
+    below = [(lines[own[0]]["place"][2], k) for k, (_, own, _) in enumerate(parts) if own and lines[own[0]]["place"][2] >= y1 and is_beside(own)]
+    at = min(labels) if labels else min(below)[1] if below else len(parts)
+    picture = ("picture", [i for k in labels for i in parts[k][1]], box)
+    return [part for k, part in enumerate(parts) if k < at] + [picture] + [part for k, part in enumerate(parts) if k >= at and k not in labels]

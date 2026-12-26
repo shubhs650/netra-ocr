@@ -79,6 +79,21 @@ impl Shades {
     pub fn at(&self, y: usize, x: usize) -> f32 {
         scaled(self.data[y * self.w + x], 0, 0, self.most)
     }
+
+    /// Adds empty rows and columns at the end, until both sides are multiples of `multiple`.
+    pub fn pad(&mut self, multiple: usize) {
+        let (h, w) = (self.h.next_multiple_of(multiple), self.w.next_multiple_of(multiple));
+        if self.data.len() < h * w {
+            self.data.resize(h * w, 0);
+        }
+        // From the last row on, so that none is overwritten before it has moved.
+        for y in (0..self.h).rev() {
+            self.data.copy_within(y * self.w..(y + 1) * self.w, y * w);
+            self.data[y * w + self.w..(y + 1) * w].fill(0);
+        }
+        self.data[self.h * w..h * w].fill(0);
+        (self.h, self.w) = (h, w);
+    }
 }
 
 impl Picture for Shades {

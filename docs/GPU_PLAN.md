@@ -78,6 +78,24 @@ The score is the geometric mean of the four English sets, and what `choose.py` c
 `real-test-languages`, all 1,381 lines of old books in other languages. It isn't in the score. The training
 shows it, so that a gain in English that costs the other languages doesn't go unseen.
 
+## Pages and tables
+
+[LAYOUT.md](LAYOUT.md) describes the two networks, their data and their speed. Both have a middle size as the
+main plan, since the larger ones take more than twice the time. DocLayNet and PubTables-1M are far larger than what
+the trees of 0.6 learned from: 69,000 pages that people have labeled and half a million tables, where the trees had
+515 papers, some tagged PDFs and 2,800 documents that we printed.
+
+| Network | 0.6 has | Trials, 20 minutes each | Long run |
+| --- | --- | --- | --- |
+| page-m | Decision trees on lines of text | as is; twice the rate; batches of 10 instead of 24 million pixels | 6 hours |
+| grid-m | Decision trees on gaps between words | as is; twice the rate; batches of 8 instead of 18 million pixels | 8 hours |
+
+Then, without the GPU: `train/quantize_sight.py` makes them 8-bit ones, `train_structure.py test` compares the engine
+with and without them on papers that neither has seen, and only what is better goes into `models/`. If one of them
+is behind the trees on papers, more hours won't mend it, and its labels are the first suspect.
+
+For X+, `page-l` and `grid-l` are ready to train with the same data and commands (`--arch`).
+
 ## Hours
 
 For one RTX 3090 with 16 cores. Trials of all networks come first, since a wrong setting is cheapest there.

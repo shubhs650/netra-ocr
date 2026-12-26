@@ -376,6 +376,54 @@ def test_widen():
     assert (wide[:, :44] == 0).all() and np.allclose(wide[:, 46:134], 1) and (wide[:, 136:] == 0).all()
 
 
+def test_regions():
+    """Maps that say the truth give the true regions back, and the right measure for them."""
+    from netra import regions
+
+    true = np.float32([[10, 8, 300, 30], [10, 40, 150, 200], [170, 40, 300, 120], [170, 130, 300, 200], [40, 60, 90, 72]])
+    kinds = regions.numbers(["header", "text", "text", "table", "inline"])
+    kind, box, _, inline = regions.targets(true, kinds, 224, 320)
+    maps = np.full((19, 28, 40), -6.0, np.float32)
+    y, x = np.mgrid[0:28, 0:40] + 0.5
+    for i in range(4):
+        maps[kinds[i], kind == kinds[i]] = 6
+    sides = np.stack([x - box[0] / 8, y - box[1] / 8, box[2] / 8 - x, box[3] / 8 - y])
+    maps[12:16] = np.sqrt(np.maximum(sides, 0))
+    maps[16] = 6
+    found = regions.detect(maps, 0.5)
+    assert sorted(k for k, _, _ in found) == sorted(kinds[:4].tolist())
+    for k, _, area in found:
+        assert min(np.abs(area - b).max() for b, own in zip(true, kinds) if own == k) < 0.01
+    assert set(regions.average_precision([(found, true, kinds)]).values()) == {100.0}
+    assert inline.sum() > 0 and not inline[:, :, 12:].any()
+
+
+def test_grids():
+    """The same for tables: rows, columns, merged cells and heads, after a trip through a file."""
+    from netra import grids
+
+    rows, columns = np.float32([[20, 25], [40, 42], [57, 64], [80, 90]]), np.float32([[50, 60], [120, 140], [190, 193]])
+    spans = [(0, 1, 0, 3), (2, 0, 4, 0)]
+    table = grids.Table(np.zeros((130, 270), np.uint8), 12.0, (6.0, 5.0, 260.0, 118.0), rows, columns, spans, 2, "one")
+    with tempfile.TemporaryDirectory() as folder:
+        grids.write(Path(folder) / "0.npz", [table, table])
+        table, _ = grids.read(Path(folder) / "0.npz")
+    maps, counts = grids.targets(table, 160, 288)
+    assert counts.all() and maps.shape == (10, 40, 72)
+    assert grids.compare(table, grids.decode(maps * 12 - 6, table.box)).tolist() == [1] * 5
+    maps[0:2, 9:12] = 0  # the second band between rows is missed
+    assert grids.compare(table, grids.decode(maps * 12 - 6, table.box))[:2].tolist() == [0, 1]
+
+
+def test_lines_apart():
+    """A paragraph that goes on in the next column is two regions."""
+    from make_paper_regions import lines_apart
+
+    places = [(0, 100, 10, 10), (0, 100, 22, 10), (0, 60, 34, 10), (120, 220, 10, 10), (120, 220, 22, 10)]
+    lines = [{"place": place} for place in places]
+    assert sorted(map(sorted, lines_apart(lines, [0, 1, 2, 3, 4]))) == [[0, 1, 2], [3, 4]]
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):
