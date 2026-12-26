@@ -76,6 +76,9 @@ class BroadReader(LongRun):
     def __init__(self, a):
         self.classes = len(BROAD) + 1
         torch.manual_seed(a.seed)
+        for name in a.check + a.watch:
+            if not any((DATA / "lines" / name.partition(":")[0]).glob("*.npz")):
+                raise SystemExit(f"no lines of {name} to check with")
         graph = READERS[a.arch](self.classes, steps=a.letters)
         net = Net(graph)
         with torch.no_grad():  # most columns are blank, so start from there
@@ -146,7 +149,7 @@ class BroadReader(LongRun):
     @torch.no_grad()
     def check(self) -> dict:
         result = {}
-        for name in self.a.check:
+        for name in self.a.check + self.a.watch:
             name, _, rise = name.partition(":")
             shards = sorted((DATA / "lines" / name).glob("*.npz"))
             lines = [line for shard in shards[:3] for line in read(shard)][: self.a.check_lines]
@@ -155,7 +158,8 @@ class BroadReader(LongRun):
                 wrong, total = wrong + distance(plain(text), plain(found)), total + len(plain(text))
             result[name] = round(100 * wrong / max(total, 1), 3)
         # All sets count the same, though they differ in how hard they are.
-        result["score"] = float(np.exp(np.mean([np.log(max(v, 1e-3)) for v in result.values()])))
+        counted = [result[name.partition(":")[0]] for name in self.a.check]
+        result["score"] = float(np.exp(np.mean([np.log(max(v, 1e-3)) for v in counted])))
         return result
 
     def read(self, lines):
@@ -193,6 +197,7 @@ def arguments():
     p.add_argument("--wear", type=float, default=0.8, help="the most damage that lines get, from 0 to 1")
     p.add_argument("--wear-real", type=float, default=0.45, help="the same for lines from scans, which have their own")
     p.add_argument("--check", nargs="+", default=[f"val-clean:{RISE}", f"val-mixed:{RISE}", f"real-test:{RISE}", f"pdf-test:{RISE}"])
+    p.add_argument("--watch", nargs="*", default=[f"real-test-languages:{RISE}"], help="measured too, but not in the score")
     p.add_argument("--check-lines", type=int, default=4000)
     return p
 

@@ -60,8 +60,10 @@ tested them.
 | Documents for the structure | 3,549 | 749 of the same PDFs, where the paper's text in XML or the PDF's own tags say what is a heading, a paragraph, a list or a table, and 2,800 that `train/make_documents.py` prints with the papers' text in other layouts, such as reports, laws, pages with three columns and tables with dots between labels and numbers |
 
 Every source is in [DATA_LICENSES.md](../DATA_LICENSES.md). A tenth of the books, PDFs and fonts is only for
-tests. No page of a public benchmark was used for training, nor for choosing between models or
-settings, and nothing was learned from another OCR engine's output.
+tests. No page of a public benchmark was used for training, and nothing was learned from another OCR
+engine's output. Benchmark scores did steer some work between versions: running heads are left out and
+split words joined because of the kinds of mistakes they showed, and a line finder that did worse on
+scans was replaced. What came of that was trained and tested on other documents.
 
 ## Results
 

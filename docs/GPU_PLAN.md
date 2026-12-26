@@ -12,9 +12,11 @@ places it among the vision-language models on public leaderboards.
 | --- | --- | --- | --- | --- |
 | olmOCR-bench, all 1,403 pages | 55.1 | 65 | 75 | Indra 60.8, OCRia-nano-1 60.9, GLM-OCR 75.2, DeepSeek-OCR-2 76.3 |
 | OmniDocBench English blocks, edit distance | 0.040 | 0.028 | 0.025 | PP-OCRv6 small 0.026 |
-| BHL old print, all 2,165 pages, character error | 2.72% | 2.4% | 2.1% | OCRia-nano-1 4.62%, olmOCR-2 2.78%, LightOnOCR-3 2.46%, dots.mocr 2.10% |
+| BHL old print, all 2,165 pages, character error | 2.72% | 2.4% | 2.1% | OCRia-nano-1 4.62%, PaddleOCR-VL-1.8 2.36%, chandra-ocr-2 2.13% |
 | A page on one AVX2 core | 173 ms | 450 ms | 700 ms | Indra Tiny 710 ms |
 | Memory of one worker | 62 MB | 200 MB | 200 MB | PP-OCRv6 small over 500 MB |
+
+On old print, 0.6 would be third of 33 on the board of 2026-12-25, by its own scoring program run here.
 
 olmOCR-bench is the mean of eight parts. 0.6 has these, and the last columns show what X and X+ need:
 
@@ -51,14 +53,16 @@ alone would take over a second. So all sizes get trained, and the engine's own m
 All of them read English, 26 more languages and signs of mathematics with one set of 420 characters.
 The four readers of 0.6 have these errors on the sets that the training checks, with a fifth of the lines:
 
-| Reader of 0.6 | val-clean | val-mixed | real-test | pdf-test | score |
-| --- | --- | --- | --- | --- | --- |
-| English, fast | 1.85 | 4.24 | 0.40 | 1.51 | 1.47 |
-| English, careful | 1.59 | 4.01 | 0.39 | 1.29 | 1.34 |
-| All languages, fast | 2.18 | 4.94 | 0.44 | 1.81 | 1.71 |
-| All languages, careful | 1.87 | 4.45 | 0.40 | 1.50 | 1.49 |
+| Reader of 0.6 | val-clean | val-mixed | real-test | pdf-test | score | other languages |
+| --- | --- | --- | --- | --- | --- | --- |
+| English, fast | 1.85 | 4.24 | 0.40 | 1.51 | 1.47 | 1.26 |
+| English, careful | 1.59 | 4.01 | 0.39 | 1.29 | 1.34 | 1.02 |
+| All languages, fast | 2.18 | 4.94 | 0.44 | 1.81 | 1.71 | 1.14 |
+| All languages, careful | 1.87 | 4.45 | 0.40 | 1.50 | 1.49 | 1.03 |
 
-The score is the geometric mean, and what `choose.py` compares.
+The score is the geometric mean of the four English sets, and what `choose.py` compares. The last column is
+`real-test-languages`, all 1,381 lines of old books in other languages. It isn't in the score. The training
+shows it, so that a gain in English that costs the other languages doesn't go unseen.
 
 ## Hours
 
@@ -107,5 +111,14 @@ python train/gpu/pod.py status
 python train/gpu/pod.py get /workspace/netra/data/runs/reader-l/reader.ntr runs/reader-l
 ```
 
-`pod.py` needs the package `websockets`. To change the plan while it runs, send a new file to
-`/workspace/netra/data/work/plan.toml`. All of this was tried out with a Jupyter server on our own machine.
+Before that, somebody has to paste one line into a terminal of the machine, and again after each restart:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/shubhs650/netra-ocr/main/train/gpu/listen.py | python3 -
+```
+
+Our sessions reach the machine by plain HTTPS only, without SSH or WebSockets. That is enough for Jupyter to take
+files but not commands. So `pod.py` leaves commands as files, and `listen.py` carries them out.
+
+To change the plan while it runs, send a new file to `/workspace/netra/data/work/plan.toml`. All of this was tried
+out with a Jupyter server on our own machine, not yet on a rented one.
