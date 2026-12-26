@@ -370,7 +370,7 @@ def test_listener():
         assert (inbox / "a.log").read_text() == f"here {Path(folder).resolve()}\n"
 
 
-def test_letters():
+def test_typed_letters():
     """Notes of the volunteers go, a line keeps other brackets, and the benchmarks' collections stay out."""
     import csv
     import io
