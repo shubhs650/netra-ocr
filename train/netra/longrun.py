@@ -49,7 +49,9 @@ class LongRun:
         self.a = a
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if self.device.type == "cuda":
-            torch.backends.cudnn.benchmark = True
+            # Trying out the ways to convolve makes a step 6% faster, but takes 12 seconds for each new size of a
+            # batch (RTX 3090). Lines come in some 50 sizes, so that pays only in a long run.
+            torch.backends.cudnn.benchmark = a.hours >= 6
             torch.set_float32_matmul_precision("high")
         self.folder: Path = RUNS / a.run
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -113,12 +115,14 @@ class LongRun:
     @contextlib.contextmanager
     def averaged(self):
         """The mean of the weights over the last steps does better than the last ones."""
-        now = self.weights()
+        now, tries_out = self.weights(), torch.backends.cudnn.benchmark
+        torch.backends.cudnn.benchmark = False  # a check has other sizes, each only once or twice
         self.net.load_state_dict(self.mean)
         self.net.eval()
         yield
         self.net.load_state_dict(now)
         self.net.train()
+        torch.backends.cudnn.benchmark = tries_out
 
     def save(self, name: str = "last"):
         state = {"mean": self.mean, "arch": getattr(self.a, "arch", ""), "step": self.step, "used": self.used}

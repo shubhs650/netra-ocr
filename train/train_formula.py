@@ -156,6 +156,7 @@ class FormulaRun(LongRun):
         net = FormulaNet(SIZES[a.arch], vocabulary, a.arch)
         print(f"{net.parameters_count() / 1e6:.2f} M weights", flush=True)
         super().__init__(a, net)
+        torch.backends.cudnn.benchmark = False  # formulas come in hundreds of sizes, and each would be tried out
         self.wear = Wear(self.device, a.seed)
         self.tests = load(FORMULAS / "drawn" / "test", a.check_count)
         self.page_tests = load(FORMULAS / "pages" / "test", a.check_count)
