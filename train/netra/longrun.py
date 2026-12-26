@@ -58,11 +58,13 @@ class LongRun:
         self.net = net.to(self.device, memory_format=torch.channels_last)
         self.helper = helper.to(self.device) if helper else None
         self.parts = torch.nn.ModuleList([p for p in (self.net, self.helper) if p is not None])
-        decay = [p for p in self.parts.parameters() if p.ndim > 1]
-        rest = [p for p in self.parts.parameters() if p.ndim <= 1]
-        self.optimizer = torch.optim.AdamW(
-            [{"params": decay, "weight_decay": a.decay}, {"params": rest, "weight_decay": 0.0}],
-            lr=a.rate, betas=(0.9, 0.98), fused=True)
+        # A helper may learn at its own share of the rate, as a decoder with attention takes less than a CNN.
+        groups = []
+        for part, scale in ((self.net, 1.0), (self.helper, getattr(a, "helper_rate", 1.0))):
+            if part is not None:
+                groups += [{"params": [p for p in part.parameters() if p.ndim > 1], "weight_decay": a.decay, "scale": scale},
+                           {"params": [p for p in part.parameters() if p.ndim <= 1], "weight_decay": 0.0, "scale": scale}]
+        self.optimizer = torch.optim.AdamW(groups, lr=a.rate, betas=(0.9, 0.98), fused=True)
         self.step, self.used, self.checks_done, self.best = 0, 0.0, 0, math.inf
         path = self.folder / "last.pt"
         if path.exists():
@@ -163,7 +165,7 @@ class LongRun:
         clock = time.time()
         while self.share < 1:
             for group in self.optimizer.param_groups:
-                group["lr"] = self.rate()
+                group["lr"] = self.rate() * group.get("scale", 1.0)
             before = time.time()
             batch = next(batches)
             waited += time.time() - before
