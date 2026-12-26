@@ -76,7 +76,8 @@ def load(folder: Path, limit: int = 0, packed: bool = False) -> list[tuple]:
 class Feed:
     """Endless batches of formulas of about one size, at most `pixels` in all, made by a thread."""
 
-    def __init__(self, sets: dict[str, tuple[list, float]], vocabulary: list[str], pixels: int, seed: int, longest: int):
+    def __init__(self, sets: dict[str, tuple[list, float]], vocabulary: list[str], pixels: int, seed: int, longest: int,
+                 tokens: int = 1 << 62):
         index = {t: i for i, t in enumerate(vocabulary)}
         self.sets = []
         for name, (items, share) in sets.items():
@@ -90,7 +91,7 @@ class Feed:
                 self.sets.append((kept, share))
         if not self.sets:
             raise SystemExit("no formulas to learn from")
-        self.pixels, self.random = pixels, random.Random(seed)
+        self.pixels, self.tokens, self.random = pixels, tokens, random.Random(seed)
         self.queue = queue.Queue(16)
         threading.Thread(target=self.fill, daemon=True).start()
 
@@ -109,10 +110,15 @@ class Feed:
             orders[k] = orders[k][512:]
             start = 0
             while start < len(pool):
-                h, w = items[pool[start]][0].shape
-                count = max(1, min(256, self.pixels // max(h * w, 1)))
-                some = [items[i] for i in pool[start : start + count]]
-                start += count
+                # A batch is padded to its highest and widest picture and its longest formula, so these count.
+                some, h, w, t = [], 0, 0, 0
+                for i in pool[start : start + 256]:
+                    ink, ids = items[i]
+                    h, w, t = max(h, ink.shape[0]), max(w, ink.shape[1]), max(t, len(ids))
+                    if some and ((len(some) + 1) * h * w > self.pixels or (len(some) + 1) * t > self.tokens):
+                        break
+                    some.append(items[i])
+                start += len(some)
                 self.queue.put(self.batch(some))
 
     def batch(self, some):
@@ -162,7 +168,7 @@ class FormulaRun(LongRun):
         self.page_tests = load(FORMULAS / "pages" / "test", a.check_count)
 
     def batches(self):
-        return Feed(self.sets, self.vocabulary, self.a.pixels, self.a.seed * 1000 + self.step, self.net.size.longest)
+        return Feed(self.sets, self.vocabulary, self.a.pixels, self.a.seed * 1000 + self.step, self.net.size.longest, self.a.tokens)
 
     def loss(self, batch):
         images, sizes, labels, lengths = (x.to(self.device, non_blocking=True) for x in batch)
@@ -208,7 +214,8 @@ def main():
     p = LongRun.arguments(hours=6, rate=1e-3)
     p.add_argument("--arch", default="s", choices=list(SIZES))
     p.add_argument("--mix", nargs="+", default=["drawn=1"], metavar="NAME=SHARE")
-    p.add_argument("--pixels", type=int, default=2_000_000, help="of the pictures of one batch")
+    p.add_argument("--pixels", type=int, default=2_000_000, help="of the pictures of one batch, padded")
+    p.add_argument("--tokens", type=int, default=48_000, help="of the formulas of one batch, padded")
     p.add_argument("--wear", type=float, default=0.8, help="the most damage, from 0 to 1")
     p.add_argument("--least", type=int, default=20, help="how often a token has to be seen to be in the vocabulary")
     p.add_argument("--limit", type=int, default=0, help="formulas of each set, for a rehearsal")
