@@ -10,6 +10,7 @@ use crate::jpeg_writer::Picture;
 use crate::look::{TILE, Tiles};
 use crate::order::Box as Place;
 use crate::page::{Bounds, GreyPage, PageText};
+use crate::sight;
 use crate::structure::is_caption;
 
 /// In tiles, which are 2 mm wide. How far apart two of a picture's tiles may be, and two of its
@@ -305,51 +306,58 @@ pub fn find_pictures(page: &PageText, parts: &[Part]) -> Vec<[f64; 4]> {
     found.into_iter().map(box_of).collect()
 }
 
-/// Puts a page's pictures among its parts. Labels in a picture are its lines, and no longer parts of
-/// their own.
+/// Puts a page's pictures among its parts.
 pub fn add_pictures(page: &PageText, parts: &mut Vec<Part>) {
+    if let Some(sight) = &page.sight {
+        return sight::add_pictures(page, sight, parts);
+    }
     for area in find_pictures(page, parts) {
-        let [x0, y0, x1, y1] = area;
-        let place = |i: usize| &page.lines[i].place;
-        let is_inside = |&i: &usize| {
-            let middle = (place(i).x0 + place(i).x1) / 2.0;
-            x0 < middle && middle < x1 && y0 < place(i).y && place(i).y < y1
+        insert_picture(page, parts, area);
+    }
+}
+
+/// Puts a picture among a page's parts. Labels in it are its lines, and no longer parts of their own.
+pub fn insert_picture(page: &PageText, parts: &mut Vec<Part>, area: [f64; 4]) {
+    let [x0, y0, x1, y1] = area;
+    let place = |i: usize| &page.lines[i].place;
+    let is_inside = |&i: &usize| {
+        let middle = (place(i).x0 + place(i).x1) / 2.0;
+        x0 < middle && middle < x1 && y0 < place(i).y && place(i).y < y1
+    };
+    let is_label = |part: &Part| {
+        let is_free = match part.role {
+            Role::Loose | Role::Formula => true,
+            Role::Caption => {
+                part.lines.first().is_some_and(|&i| !is_caption(first_word(page, i)))
+            }
+            _ => false,
         };
-        let is_label = |part: &Part| {
-            let is_free = match part.role {
-                Role::Loose | Role::Formula => true,
-                Role::Caption => {
-                    part.lines.first().is_some_and(|&i| !is_caption(first_word(page, i)))
-                }
-                _ => false,
-            };
-            is_free && part.lines.iter().all(is_inside)
-        };
-        // It stands where its labels do, or before what comes next below it.
-        let mut next = (f64::INFINITY, parts.len());
-        for (k, part) in parts.iter().enumerate() {
-            let is_beside = |&i: &usize| place(i).x1.min(x1) > place(i).x0.max(x0);
-            if let Some(&first) = part.lines.first() {
-                let y = place(first).y;
-                if y >= y1 && y < next.0 && part.lines.iter().any(is_beside) {
-                    next = (y, k);
-                }
+        is_free && part.lines.iter().all(is_inside)
+    };
+    // It stands where its labels do, or before what comes next below it.
+    let mut next = (f64::INFINITY, parts.len());
+    for (k, part) in parts.iter().enumerate() {
+        let is_beside = |&i: &usize| place(i).x1.min(x1) > place(i).x0.max(x0);
+        if let Some(&first) = part.lines.first() {
+            let y = place(first).y;
+            if y >= y1 && y < next.0 && part.lines.iter().any(is_beside) {
+                next = (y, k);
             }
         }
-        let mut at = parts.iter().position(is_label).unwrap_or(next.1);
-        let mut lines = Vec::new();
-        let mut k = 0;
-        parts.retain(|part| {
-            let is_label = is_label(part);
-            if is_label {
-                lines.extend(&part.lines);
-            }
-            at -= (is_label && k < at) as usize;
-            k += 1;
-            !is_label
-        });
-        parts.insert(at, Part { role: Role::Picture, lines, area: Some(area), ..Part::default() });
     }
+    let mut at = parts.iter().position(is_label).unwrap_or(next.1);
+    let mut lines = Vec::new();
+    let mut k = 0;
+    parts.retain(|part| {
+        let is_label = is_label(part);
+        if is_label {
+            lines.extend(&part.lines);
+        }
+        at -= (is_label && k < at) as usize;
+        k += 1;
+        !is_label
+    });
+    parts.insert(at, Part { role: Role::Picture, lines, area: Some(area), ..Part::default() });
 }
 
 fn first_word(page: &PageText, line: usize) -> &str {

@@ -20,7 +20,7 @@ pub const END_ROOM: usize = 8;
 /// The reader's columns are a multiple of this.
 const LINE_MULTIPLE: usize = 8;
 const LONGEST_LINE: f64 = 8192.0;
-const FINDER_DPI: f64 = 100.0;
+pub const FINDER_DPI: f64 = 100.0;
 /// The best height of a line in the finder's image, and which ones are fine at 100 dpi.
 const BEST_HEIGHT: f64 = 14.0;
 const GOOD_HEIGHTS: [f64; 2] = [13.0, 20.0];
@@ -193,6 +193,14 @@ impl Cutter {
         }
         let (ox, oy) = frame.to_page(x0 as f64, y0 as f64);
         Frame { ox, oy, ..frame }
+    }
+
+    /// A part of the page as an image of this size.
+    pub fn part(&mut self, ink: &Ink, frame: Frame, h: usize, w: usize, out: &mut Shades) {
+        std::mem::swap(&mut self.crop.data, &mut out.data);
+        self.sample(ink, frame, h, w, None);
+        std::mem::swap(&mut self.crop.data, &mut out.data);
+        (out.h, out.w, out.most) = (h, w, ink.contrast());
     }
 
     /// The line as the reader's input: 32 rows of dark text on light ground, at full contrast.

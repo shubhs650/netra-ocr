@@ -15,6 +15,7 @@ use crate::forest::{Forest, relative};
 use crate::look::{Rule, TILE, Tiles};
 use crate::order::Box;
 use crate::page::{Kind, Line, PageText};
+use crate::sight;
 use crate::tables::Tables;
 use crate::weights::{Error, File};
 
@@ -221,6 +222,9 @@ impl Structure {
     pub fn parts(&self, page: &PageText) -> Vec<Part> {
         let plain = plain_page(page);
         let page = plain.as_ref().unwrap_or(page);
+        if let Some(sight) = &page.sight {
+            return sight::parts(page, sight, &|lines| self.tables.grid(page, lines));
+        }
         let mut parts = Vec::new();
         for mut part in self.units(page) {
             if part.role == Role::Table {

@@ -10,6 +10,7 @@ same for columns. Where rows touch, a band is a thin line in their middle.
 """
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -158,6 +159,7 @@ class Found:
 
 
 LIMIT = 8.0  # one cell of the maps can't say more than this
+NEARLY = 0.01  # of a cell doesn't count
 MULTIPLE = 32
 
 
@@ -229,8 +231,8 @@ def decode(maps: np.ndarray, box) -> Found:
     """`box` is where the table is, in pixels of the image."""
     _, h, w = maps.shape
     maps = np.clip(maps, -LIMIT, LIMIT)
-    left, right = max(int(box[0] // CELL), 0), min(int(-(-box[2] // CELL)), w)
-    top, bottom = max(int(box[1] // CELL), 0), min(int(-(-box[3] // CELL)), h)
+    left, right = max(math.floor(box[0] / CELL + NEARLY), 0), min(math.ceil(box[2] / CELL - NEARLY), w)
+    top, bottom = max(math.floor(box[1] / CELL + NEARLY), 0), min(math.ceil(box[3] / CELL - NEARLY), h)
     # In half cells along the way that the bands divide.
     upright = lambda k: maps[k : k + 2].transpose(1, 0, 2).reshape(2 * h, w)
     lying = lambda k: maps[k : k + 2].transpose(2, 0, 1).reshape(2 * w, h)

@@ -20,6 +20,7 @@ use crate::net::{Net, Workspace};
 use crate::order::{Box, Extent, LONGEST_LABEL, Piece, order, split_lines};
 use crate::page::{Bounds, GreyPage, Line, PageText, Word, join};
 use crate::sideways::{find_sideways, is_suspect};
+use crate::sight::{Eyes, Pose};
 use crate::skew::{SLOPE_UNITS, Skew, Turn, find_turn};
 use crate::tensor::{Plane, Shades, Tensor};
 use crate::weights::{Error, File};
@@ -80,8 +81,10 @@ pub struct Models {
     languages: Option<Languages>,
     /// The language of all pages, or nothing if each page has to tell.
     wanted: String,
-    /// Whether pages come with their ruled lines, and words with their style. That takes a little
-    /// longer.
+    /// The networks that find regions and tables, if they are there.
+    eyes: Option<Eyes>,
+    /// Whether pages come with their ruled lines, regions and tables, and words with their style. That
+    /// takes longer.
     pub sees_look: bool,
 }
 
@@ -243,6 +246,7 @@ impl Models {
             devanagari: None,
             languages: None,
             wanted: String::from(language),
+            eyes: Eyes::load(folder)?,
             sees_look: false,
         };
         let is_ours = devanagari::LANGUAGES.contains(&language);
@@ -390,8 +394,18 @@ fn evidence(languages: &Languages, readings: &[Reading]) -> Evidence {
 }
 
 /// The steps that `PageWork` counts the time of.
-pub const STAGES: [&str; 9] =
-    ["clean", "turn", "scale", "find lines", "fit boxes", "cut", "read lines", "decode", "order"];
+pub const STAGES: [&str; 10] = [
+    "clean",
+    "turn",
+    "scale",
+    "find lines",
+    "fit boxes",
+    "cut",
+    "read lines",
+    "decode",
+    "order",
+    "look",
+];
 
 /// One worker's memory. It grows to what the largest page needs, and is then reused.
 #[derive(Default)]
@@ -898,6 +912,21 @@ fn read_whole(
     let boxes: Vec<Box> = text.lines.iter().map(|line| line.place).collect();
     let language = models.language_model(&text.language);
     mark_joints(&mut text.lines, &boxes, language, &text.language);
+    watch.lap(&mut work.nanos, 8);
+    if let Some(eyes) = models.eyes.as_ref().filter(|_| models.sees_look) {
+        let frame = attempt.frame;
+        let pose = Pose {
+            view: Frame { ux: frame.ux * turn, uy: frame.uy * turn, ..frame },
+            turns: attempt.turns + 2 * is_flipped as usize,
+            slope: attempt.slope,
+            dpi: attempt.dpi,
+        };
+        let sheet = share.0.sheet.read().unwrap_or_else(PoisonError::into_inner);
+        let (image, finder) = (&mut work.image, &mut work.finder);
+        let sight = eyes.look(&sheet.ink, pose, &text.lines, &mut work.cutter, image, finder);
+        text.sight = Some(Arc::new(sight));
+        watch.lap(&mut work.nanos, 9);
+    }
     if models.sees_look {
         text.without_numbers = without_line_numbers(text, language).map(Arc::new);
     }
@@ -1023,8 +1052,11 @@ struct Attempt {
     set: Set,
     /// The left, top, right and bottom of the upright page, in the units of `fits`.
     ends: [f64; 4],
-    /// Where the finder's image is on the page.
+    /// Where the finder's image is on the page, and how the page was turned for it.
     frame: Frame,
+    dpi: f64,
+    turns: usize,
+    slope: f64,
     rules: Vec<Rule>,
     tiles: Tiles,
 }
@@ -1160,6 +1192,9 @@ fn try_turn(
         set,
         ends,
         frame,
+        dpi,
+        turns: turn.turns,
+        slope,
         rules,
         tiles,
     }

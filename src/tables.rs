@@ -278,6 +278,19 @@ fn bands<'a>(page: &'a PageText, inside: &[usize]) -> Vec<Band<'a>> {
     bands
 }
 
+/// The words of some lines from the top down and from left to right: the line, the word's number in it, and
+/// where its middle is.
+pub fn words_by_band(page: &PageText, inside: &[usize]) -> Vec<(usize, usize, f64, f64)> {
+    let mut words = Vec::new();
+    for band in bands(page, inside) {
+        for word in &band.words {
+            let y = page.lines[word.line].place.y;
+            words.push((word.line, word.at, (word.x0 + word.x1) / 2.0, y));
+        }
+    }
+    words
+}
+
 fn gaps(bands: &[Band]) -> Vec<Gap> {
     let mut gaps = Vec::new();
     for (band, own) in bands.iter().enumerate() {
