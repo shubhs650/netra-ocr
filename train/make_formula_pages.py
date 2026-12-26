@@ -44,7 +44,9 @@ DPI = 200
 KNOWN = ("formula", "inline")
 LEVELS = 254  # of green and of blue for the colors of formulas; 0 is black, and 255 is for other math
 OTHER = (0, 255, 255)
-LINE_GAP = 8  # pixels at 200 dpi between two pieces of one formula that make them two lines
+# Pixels at 200 dpi. Lines of text are about 33 apart, and raised and lowered signs move by up to 10.
+LOWER = 15  # the middles of two lines of a formula are further apart
+SIDE = 40  # the part of a formula in the next line starts and ends further left than the part above
 MARGIN = 12  # pixels of the page around the picture of a formula, as make_formulas.py has
 MOST_WIDTH, MOST_HEIGHT = 2000, 640
 SAME = 0.995  # share of the pixels with ink in either drawing of a page that have ink in both
@@ -105,16 +107,42 @@ def compile_pdf(folder: Path, name: str, text: str) -> Path | None:
 
 
 def pieces(ys: np.ndarray, xs: np.ndarray, split: bool) -> list[tuple[int, int, int, int]]:
-    """Boxes of pixels: one, or one for each run of rows apart from the others by LINE_GAP."""
+    """Boxes of pixels: one, or for a formula inside lines one for each line that it is in."""
+    import cv2
+
+    x0, y0 = int(xs.min()), int(ys.min())
     if not split:
-        return [(int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)]
-    rows = np.unique(ys)
-    cuts = np.flatnonzero(np.diff(rows) > LINE_GAP)
+        return [(x0, y0, int(xs.max()) + 1, int(ys.max()) + 1)]
+    mask = np.zeros((int(ys.max()) - y0 + 1, int(xs.max()) - x0 + 1), np.uint8)
+    mask[ys - y0, xs - x0] = 1
+    count, _, stats, centers = cv2.connectedComponentsWithStats(mask, connectivity=8)
     out = []
-    for low, high in zip(np.r_[rows[0], rows[cuts + 1]], np.r_[rows[cuts], rows[-1]]):
-        keep = (ys >= low) & (ys <= high)
-        out.append((int(xs[keep].min()), int(low), int(xs[keep].max()) + 1, int(high) + 1))
+    for line in lines_of(list(range(1, count)), centers[:, 1], stats):
+        left, top = min(stats[k, 0] for k in line), min(stats[k, 1] for k in line)
+        right, bottom = max(stats[k, 0] + stats[k, 2] for k in line), max(stats[k, 1] + stats[k, 3] for k in line)
+        out.append((x0 + int(left), y0 + int(top), x0 + int(right), y0 + int(bottom)))
     return out
+
+
+def lines_of(parts: list[int], middles: np.ndarray, stats: np.ndarray) -> list[list[int]]:
+    """The pieces of a formula on each line, top first. A formula that goes on in the next line has a lower
+    part, which starts and ends further left, and the widest gap between the middles of its pieces parts them."""
+    if len(parts) < 2:
+        return [parts]
+    order = sorted(parts, key=lambda k: middles[k])
+    j = int(np.argmax(np.diff([middles[k] for k in order])))
+    upper, lower = order[: j + 1], order[j + 1 :]
+
+    def middle(ks):
+        return np.average([middles[k] for k in ks], weights=[stats[k, 4] for k in ks])
+
+    def ends(ks):
+        return min(stats[k, 0] for k in ks), max(stats[k, 0] + stats[k, 2] for k in ks)
+
+    (upper_left, upper_right), (lower_left, lower_right) = ends(upper), ends(lower)
+    if middle(lower) - middle(upper) > LOWER and upper_left - lower_left > SIDE and upper_right - lower_right > SIDE:
+        return lines_of(upper, middles, stats) + lines_of(lower, middles, stats)
+    return [parts]
 
 
 def others(mask: np.ndarray) -> list[tuple[int, int, int, int]]:
@@ -131,7 +159,6 @@ def paper(job) -> tuple[str, Counter, list]:
     import cv2
     import pypdfium2
 
-    from netra.damage import damage
     from netra.fastpage import FastPage
     from netra.katex import KaTeX
     from netra.regions import page_input, save
@@ -181,16 +208,22 @@ def paper(job) -> tuple[str, Counter, list]:
         r.shuffle(pages)
         found_on = Counter()
         for k, rgb, is_formula in sorted(pages[:most_pages], key=lambda p: p[0]):
-            grey, sharp = (black[k].render(scale=DPI / 72, grayscale=True, draw_annots=False, no_smoothtext=not smooth,
-                                           no_smoothpath=not smooth, no_smoothimage=not smooth).to_numpy()
-                           for smooth in (True, False))
-            grey, sharp = (np.ascontiguousarray(g[:, :, 0] if g.ndim == 3 else g) for g in (grey, sharp))
-            if grey.shape != rgb.shape[:2]:
+            grey = black[k].render(scale=DPI / 72, grayscale=True, draw_annots=False).to_numpy()
+            grey = np.ascontiguousarray(grey[:, :, 0] if grey.ndim == 3 else grey)
+            sharp = black[k].render(scale=DPI / 72, no_smoothtext=True, no_smoothpath=True, no_smoothimage=True,
+                                    draw_annots=False, rev_byteorder=True).to_numpy()[:, :, :3]
+            if grey.shape != rgb.shape[:2] or sharp.shape != rgb.shape:
                 counts["other_size"] += 1
                 continue
+            # Pictures have the same colors in both drawings, and math is black in the other one.
+            is_formula &= (sharp == 0).all(axis=2)
+            if not is_formula.any():
+                counts["pictures_only"] += 1
+                continue
             # Unsmoothed, both drawings have ink in the same pixels. The colors of math are light, but ink.
-            a = sharp < 128
-            b = (rgb @ np.float32([0.299, 0.587, 0.114]) < 128) | is_formula
+            luminance = np.float32([0.299, 0.587, 0.114])
+            a = sharp @ luminance < 128
+            b = (rgb @ luminance < 128) | is_formula
             if (a & b).sum() < SAME * (a | b).sum():
                 counts["other_layout"] += 1
                 continue
@@ -228,10 +261,8 @@ def paper(job) -> tuple[str, Counter, list]:
                             mine[ys[start:end] - (y0 - MARGIN), xs[start:end] - (x0 - MARGIN)] = 1
                             mine = cv2.dilate(mine, np.ones((5, 5), np.uint8))
                             crops.append((picture * mine, plain[i], found[i].kind))
-            page = FastPage(grey, DPI)
-            if not is_test and r.random() < 0.5:
-                page = FastPage(damage(255 - grey, r, r.random() * 0.8), DPI)
-            image, frame = page_input(page)
+            # Clean: the page network's training adds damage of its own.
+            image, frame = page_input(FastPage(grey, DPI))
             if image.size == 0:
                 continue
             boxes = (np.array(boxes, np.float32).reshape(-1, 4) - [frame.ox, frame.oy] * 2) / frame.ux
