@@ -111,10 +111,12 @@ def unpack(path: Path) -> dict[str, bytes]:
 
 
 def decode(data: bytes) -> str:
+    """The text of a file, with lines that end in \n alone."""
     try:
-        return data.decode()
+        text = data.decode()
     except UnicodeDecodeError:
-        return data.decode("latin-1")
+        text = data.decode("latin-1")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def strip_comments(text: str) -> str:
