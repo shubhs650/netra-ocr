@@ -15,6 +15,7 @@ pdfs_2026.tsv has too keeps its split there, since both use the same rule.
 
 import argparse
 import csv
+import http.client
 import json
 import re
 import sys
@@ -165,7 +166,7 @@ def download(one: dict) -> str:
     url = one["url"].replace("https://arxiv.org/e-print/", "https://export.arxiv.org/src/")
     try:
         data = get(url, tries=2)
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:  # a cut answer is IncompleteRead
         return f"failed {getattr(e, 'code', '')}"
     finally:
         if one["source"] == "arxiv":
