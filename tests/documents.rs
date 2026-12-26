@@ -5,7 +5,7 @@
 //!     documents FOLDER     also puts the files there, for other programs to open
 
 use netra::cut::Frame;
-use netra::document::{Block, Cell, Document, Grid, Part, Role, blocks};
+use netra::document::{Block, Cell, Document, Grid, Part, Role, Run, blocks};
 use netra::hyphens::mark_joints;
 use netra::jpeg::Decoder;
 use netra::look::Style;
@@ -46,7 +46,13 @@ fn page(number: usize, parts: Vec<(Role, Vec<Line>, Option<Grid>)>) -> Vec<Block
         let first = page.lines.len();
         page.lines.extend(lines);
         let area = (role == Role::Picture).then_some([100.0, 720.0, 300.0, 820.0]);
-        found.push(Part { role, lines: (first..page.lines.len()).collect(), grid, area });
+        found.push(Part {
+            role,
+            lines: (first..page.lines.len()).collect(),
+            grid,
+            area,
+            ..Part::default()
+        });
     }
     let boxes: Vec<Box> = page.lines.iter().map(|line| line.place).collect();
     mark_joints(&mut page.lines, &boxes, None, "");
@@ -163,7 +169,7 @@ const MARKDOWN: &str = r"# A Report on Steam
 
 ## 1. Purpose & Scope
 
-The *boiler feed* pump runs at 5 \* 10 bar \<max> and \[no\] more representatives say. It **never stops** snake_case or \_this\_
+The *boiler feed* pump runs at 5 \* 10 bar \<max> and [no] more representatives say. It **never stops** snake_case or \_this\_
 
 - First of all
     - Deeper down
@@ -328,7 +334,30 @@ fn check_line_numbers() {
     assert!(without_line_numbers(&numbered(&bill[..8]), None).is_none(), "a few numbers");
 }
 
+/// Formulas as LaTeX: inside a line, and alone. Dollars of the text are no formula.
+fn check_formulas() {
+    let run = |text: &str, is_math| Run { text: String::from(text), is_math, ..Run::default() };
+    let block = |role, runs, latex: Option<&str>| {
+        let mut block = Block::default();
+        (block.role, block.runs, block.latex) = (role, runs, latex.map(String::from));
+        block
+    };
+    let mut document = Document::default();
+    let runs = vec![run("Energy ", false), run("E = mc^{2}", true), run(" costs $5 [1].", false)];
+    document.blocks.push(block(Role::Text, runs, None));
+    let runs = vec![run("a2 + b2 < c", false)];
+    document.blocks.push(block(Role::Formula, runs, Some("a^{2} + b^{2} < c")));
+    let text = markdown::write(&document);
+    let expected = "Energy $E = mc^{2}$ costs \\$5 [1].\n\n$$\na^{2} + b^{2} < c\n$$\n";
+    assert!(text == expected, "formulas in Markdown:\n{}", text);
+    let page = html::write(&document);
+    assert!(page.contains("Energy \\(E = mc^{2}\\) costs $5 [1]."), "a formula in a line in HTML");
+    let alone = "<p class=\"formula\" data-page=\"1\">\\[a^{2} + b^{2} &lt; c\\]</p>";
+    assert!(page.contains(alone), "a formula alone in HTML:\n{}", page);
+}
+
 fn main() {
+    check_formulas();
     check_line_numbers();
     check_dotted_columns();
     check_running_titles();

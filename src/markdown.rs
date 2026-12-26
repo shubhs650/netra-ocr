@@ -29,6 +29,11 @@ pub fn write(document: &Document) -> String {
                 out.push_str("- ");
                 out.push_str(&text(&block.runs, false));
             }
+            (None, Role::Formula) if block.latex.is_some() => {
+                out.push_str("$$\n");
+                out.push_str(block.latex.as_deref().unwrap_or(""));
+                out.push_str("\n$$");
+            }
             _ => out.push_str(&guard_start(text(&block.runs, false))),
         }
         if !out.ends_with('\n') {
@@ -91,6 +96,12 @@ fn pipes(out: &mut String, table: &Table) {
 fn text(runs: &[Run], is_cell: bool) -> String {
     let mut out = String::new();
     for run in runs {
+        if run.is_math {
+            out.push('$');
+            out.push_str(run.text.trim());
+            out.push('$');
+            continue;
+        }
         let sign = match (run.is_bold, run.is_italic) {
             (true, true) => "***",
             (true, false) => "**",
@@ -119,7 +130,10 @@ fn escape(out: &mut String, text: &str, is_cell: bool) {
     while let Some(c) = chars.next() {
         let next = chars.peek().copied().unwrap_or(' ');
         let is_special = match c {
-            '\\' | '*' | '`' | '[' | ']' | '~' => true,
+            '\\' | '*' | '`' | '~' | '$' => true,
+            // `[` alone is no link, and `\[` would start a formula for some readers. A `]` before
+            // these would end the text of one.
+            ']' => matches!(next, '(' | '[' | ':'),
             '<' => next.is_ascii_alphabetic() || matches!(next, '/' | '!' | '?'),
             '&' => next.is_ascii_alphabetic() || next == '#',
             // An underscore inside a word has no meaning.

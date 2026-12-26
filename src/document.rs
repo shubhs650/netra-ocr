@@ -68,6 +68,8 @@ pub struct Part {
     pub grid: Option<Grid>,
     /// The left, top, right and bottom of a picture, in the units of `Line::place`.
     pub area: Option<[f64; 4]>,
+    /// The LaTeX of a formula, once the formula reader has read it.
+    pub latex: Option<String>,
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -96,6 +98,8 @@ pub struct Run {
     pub text: String,
     pub is_bold: bool,
     pub is_italic: bool,
+    /// Whether the text is the LaTeX of a formula inside a line.
+    pub is_math: bool,
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -131,6 +135,8 @@ pub struct Block {
     pub runs: Vec<Run>,
     pub table: Option<Table>,
     pub picture: Option<Image>,
+    /// Of a formula that stands alone, if it was read. Its runs have the text that was read as lines.
+    pub latex: Option<String>,
     /// Whether it stands like a running head, but is as large as a title.
     is_head: bool,
     look: Look,
@@ -293,7 +299,10 @@ fn append(runs: &mut Vec<Run>, next: Vec<Run>) {
 /// Adds a run, or lengthens the last one if it has the same style.
 fn push(runs: &mut Vec<Run>, run: Run) {
     match runs.last_mut() {
-        Some(last) if (last.is_bold, last.is_italic) == (run.is_bold, run.is_italic) => {
+        Some(last)
+            if (last.is_bold, last.is_italic, last.is_math)
+                == (run.is_bold, run.is_italic, run.is_math) =>
+        {
             last.text.push_str(&run.text)
         }
         _ => runs.push(run),
@@ -344,6 +353,9 @@ pub fn blocks(
         }
         let pieces = part.lines.iter().map(|&i| (i, 0, page.lines[i].words.len()));
         block.runs = runs(page, pieces, words, usual);
+        if part.role == Role::Formula {
+            block.latex = part.latex.clone();
+        }
         let bold = block.runs.iter().filter(|run| run.is_bold).map(|run| run.text.len());
         let letters = block.runs.iter().map(|run| run.text.len()).sum::<usize>();
         let [dx, dy] = line.direction;
@@ -551,7 +563,10 @@ fn runs(
             {
                 last.text.push(' ');
             }
-            push(&mut runs, Run { text, is_bold: is_bold[at], is_italic: is_italic[at] });
+            push(
+                &mut runs,
+                Run { text, is_bold: is_bold[at], is_italic: is_italic[at], is_math: false },
+            );
         }
         // A word whose other half stands elsewhere keeps its hyphen.
     }

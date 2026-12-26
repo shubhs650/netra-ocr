@@ -57,7 +57,12 @@ fn bench(path: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn best(reader: &Formula, pictures: &[&dyn Picture], most: usize, work: &mut FormulaWork) -> Result<f64, &'static str> {
+fn best(
+    reader: &Formula,
+    pictures: &[&dyn Picture],
+    most: usize,
+    work: &mut FormulaWork,
+) -> Result<f64, &'static str> {
     let mut least = f64::INFINITY;
     for _ in 0..RUNS {
         let start = Instant::now();
@@ -76,7 +81,9 @@ fn picture(h: usize, w: usize, seed: usize) -> Plane {
     let mut data = vec![0.0f32; h * w];
     for y in 0..h {
         for x in 0..w {
-            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             let is_ink = (x / 6 + y / 9 + (state >> 60) as usize) % 5 == 0;
             data[y * w + x] = if is_ink { 1.0 } else { 0.0 };
         }

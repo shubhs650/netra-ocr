@@ -34,7 +34,8 @@ impl Rows {
             let old_nb = blocks(self.c).min(nb);
             let mut data = vec![zero(); nb * room];
             for b in 0..old_nb {
-                data[b * room..b * room + kept].copy_from_slice(&self.data[b * old_stride..b * old_stride + kept]);
+                data[b * room..b * room + kept]
+                    .copy_from_slice(&self.data[b * old_stride..b * old_stride + kept]);
             }
             self.data = data;
         }
@@ -111,7 +112,9 @@ impl Rows {
     pub fn add(&mut self, other: &Rows) {
         for b in 0..self.blocks() {
             let (to, from) = (b * self.stride, b * other.stride);
-            for (x, y) in self.data[to..to + self.n].iter_mut().zip(&other.data[from..from + self.n]) {
+            for (x, y) in
+                self.data[to..to + self.n].iter_mut().zip(&other.data[from..from + self.n])
+            {
                 *x += *y;
             }
         }
@@ -156,14 +159,22 @@ impl Linear {
     /// The same with 8-bit weights, as WEIGHTS_FORMAT.md has them, and inputs that are first moved
     /// up by `zero / step`, so that those below 0 have numbers too. Then the bias takes back what that
     /// adds: `scale * zero` times the sum of the output's weights.
-    pub fn small(k: usize, cout: usize, weight: &[i8], scales: &[f32], bias: &[f32], zero: f32) -> Option<Linear> {
+    pub fn small(
+        k: usize,
+        cout: usize,
+        weight: &[i8],
+        scales: &[f32],
+        bias: &[f32],
+        zero: f32,
+    ) -> Option<Linear> {
         let steps = &scales[..k];
         let mut moved = bias.to_vec();
         for (o, b) in moved.iter_mut().enumerate() {
             let sum: i32 = weight[o * k..][..k].iter().map(|&w| w as i32).sum();
             *b -= scales[k + o] * zero * sum as f32;
         }
-        let kernel = Quantized::new(k, cout, |o, i| weight[o * k + i], |i| steps[i], &scales[k..], &moved)?;
+        let kernel =
+            Quantized::new(k, cout, |o, i| weight[o * k + i], |i| steps[i], &scales[k..], &moved)?;
         let mut shift = vec![V::splat(0.0); blocks(k)];
         for (i, step) in steps.iter().enumerate() {
             let value = if *step > 0.0 { zero / step } else { 0.0 };
@@ -181,7 +192,12 @@ impl Linear {
         };
         let dims = &file.tensors[w].dims;
         let bias = file.values(b);
-        if dims.len() != 2 || dims[0] == 0 || dims[1] == 0 || bias.len() != dims[0] || dims[1] > 1 << 15 {
+        if dims.len() != 2
+            || dims[0] == 0
+            || dims[1] == 0
+            || bias.len() != dims[0]
+            || dims[1] > 1 << 15
+        {
             return Err(Error("formula: a linear layer has the wrong shape"));
         }
         let (cout, k) = (dims[0], dims[1]);
@@ -190,7 +206,8 @@ impl Linear {
             Format::Byte => {
                 let scales = find("s").map(|s| file.values(s)).unwrap_or(&[]);
                 let zero = find("z").map(|z| file.values(z)).unwrap_or(&[0.0]);
-                if scales.len() != k + cout || zero.len() != 1 || !(0.0..=255.0).contains(&zero[0]) {
+                if scales.len() != k + cout || zero.len() != 1 || !(0.0..=255.0).contains(&zero[0])
+                {
                     return Err(Error("formula: an 8-bit layer has wrong scales"));
                 }
                 Linear::small(k, cout, file.bytes(w), scales, bias, zero[0])
@@ -270,7 +287,8 @@ impl Norm {
                 let d = x.at(r, b) - mean;
                 squares = d.mul_add(d, squares);
             }
-            let scale = V::splat(1.0) / (V::splat(squares.reduce_sum()) / count + V::splat(EPSILON)).sqrt();
+            let scale =
+                V::splat(1.0) / (V::splat(squares.reduce_sum()) / count + V::splat(EPSILON)).sqrt();
             for b in 0..nb {
                 let y = (x.at(r, b) - mean) * scale;
                 out.put(r, b, y.mul_add(self.weight[b], self.bias[b]));
@@ -357,10 +375,22 @@ impl Attend {
     /// Row `r` of `out` becomes, for each of `heads` heads, the mean of the rows of `values`, weighted
     /// by the softmax of their keys' products with row `q` of `queries`. Keys are in the layout of
     /// `Keys`.
-    pub fn many(&mut self, queries: &Rows, q: usize, keys: &Keys, values: &Rows, heads: usize, out: &mut Rows, r: usize) {
+    pub fn many(
+        &mut self,
+        queries: &Rows,
+        q: usize,
+        keys: &Keys,
+        values: &Rows,
+        heads: usize,
+        out: &mut Rows,
+        r: usize,
+    ) {
         let (c, n) = (queries.c, keys.n);
         let per = c / heads;
-        assert!(keys.c == c && values.c == c && values.n == n && per % LANES == 0 && n > 0, "attend: shapes");
+        assert!(
+            keys.c == c && values.c == c && values.n == n && per % LANES == 0 && n > 0,
+            "attend: shapes"
+        );
         queries.row(q, &mut self.query);
         let scale = 1.0 / (per as f32).sqrt();
         self.scores.resize(keys.kb, zero());
@@ -378,10 +408,22 @@ impl Attend {
     }
 
     /// The same with keys in the layout of `Rows`, which suits the few keys of the tokens so far.
-    pub fn few(&mut self, queries: &Rows, q: usize, keys: &Rows, values: &Rows, heads: usize, out: &mut Rows, r: usize) {
+    pub fn few(
+        &mut self,
+        queries: &Rows,
+        q: usize,
+        keys: &Rows,
+        values: &Rows,
+        heads: usize,
+        out: &mut Rows,
+        r: usize,
+    ) {
         let (c, n) = (queries.c, keys.n);
         let per = c / heads;
-        assert!(keys.c == c && values.c == c && values.n == n && per % LANES == 0 && n > 0, "attend: shapes");
+        assert!(
+            keys.c == c && values.c == c && values.n == n && per % LANES == 0 && n > 0,
+            "attend: shapes"
+        );
         let scale = 1.0 / (per as f32).sqrt();
         self.scores.resize(blocks(n), zero());
         for h in 0..heads {
