@@ -332,6 +332,9 @@ def test_supervisor():
         name = "broken"
         command = "exit 1"
         [[job]]
+        name = "broken-early"
+        command = "false | true; false; true"
+        [[job]]
         name = "last"
         ended = ["broken"]
         command = "true"
@@ -347,7 +350,7 @@ def test_supervisor():
         subprocess.run([sys.executable, program, f"{folder}/plan.toml", "--work", folder, *options], check=True, capture_output=True, timeout=50)
         jobs = __import__("json").loads((Path(folder) / "state.json").read_text())["jobs"]
         assert {n: j["state"] for n, j in jobs.items()} == {"first": "done", "second": "done", "filler": "done", "broken": "failed",
-                                                              "last": "done", "never": "waiting"}
+                                                              "broken-early": "failed", "last": "done", "never": "waiting"}
         assert "2" in (Path(folder) / "order").read_text() and (Path(folder) / "end").exists()
 
 

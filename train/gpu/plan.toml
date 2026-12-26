@@ -12,7 +12,7 @@
 name = "speed"
 memory = 20
 hours = 0.05
-command = "nvidia-smi; python train/gpu/measure.py $SMALL_SPEED"
+command = "nvidia-smi || true; python train/gpu/measure.py $SMALL_SPEED"
 
 [[job]]
 name = "pack"
