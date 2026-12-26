@@ -199,7 +199,7 @@ class Supervisor:
                 needs = [m for m in job["after"] if self.of(m)["state"] in ("failed", "held")]
                 if own["state"] == "waiting" and needs:
                     own["state"], changed = "held", True
-                    self.say(f"{name} is held, as {', '.join(needs)} failed")
+                    self.say(f"{name} is held, as {', '.join(needs)} failed or is held")
                 elif own["state"] == "held" and not needs:
                     own["state"], changed = "waiting", True
 
