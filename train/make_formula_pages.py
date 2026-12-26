@@ -20,6 +20,7 @@ its part, as for the drawn formulas. It goes on after a stop.
 """
 
 import argparse
+import multiprocessing
 import os
 import random
 import shutil
@@ -28,7 +29,6 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -223,7 +223,11 @@ def paper(job) -> tuple[str, Counter, list]:
                     if h <= MOST_HEIGHT and w <= MOST_WIDTH and y0 >= MARGIN and x0 >= MARGIN:
                         picture = 255 - grey[y0 - MARGIN : y1 + MARGIN, x0 - MARGIN : x1 + MARGIN]
                         if picture.shape == (h, w):
-                            crops.append((picture.copy(), plain[i], found[i].kind))
+                            # Only the formula's own ink, and its smooth edges, as the engine cuts it.
+                            mine = np.zeros((h, w), np.uint8)
+                            mine[ys[start:end] - (y0 - MARGIN), xs[start:end] - (x0 - MARGIN)] = 1
+                            mine = cv2.dilate(mine, np.ones((5, 5), np.uint8))
+                            crops.append((picture * mine, plain[i], found[i].kind))
             page = FastPage(grey, DPI)
             if not is_test and r.random() < 0.5:
                 page = FastPage(damage(255 - grey, r, r.random() * 0.8), DPI)
@@ -263,8 +267,9 @@ def main():
     todo = [r for r in rows if not (PAGES / part_of(r) / f"{r['name']}.npz").exists()]
     parts = {r["name"]: part_of(r) for r in rows}
     total, started = Counter(), time.time()
-    with ProcessPoolExecutor(a.workers) as pool:
-        for i, (name, counts, crops) in enumerate(pool.map(paper, [(r, a.pages) for r in todo], chunksize=1)):
+    # In the order that they end, so that a slow paper doesn't keep the others' pictures waiting.
+    with multiprocessing.Pool(a.workers, maxtasksperchild=50) as pool:
+        for i, (name, counts, crops) in enumerate(pool.imap_unordered(paper, [(r, a.pages) for r in todo])):
             total += counts
             total["papers"] += 1
             write_shard(PAGES / parts[name] / f"{name}.npz", [(*c, "page") for c in crops])
