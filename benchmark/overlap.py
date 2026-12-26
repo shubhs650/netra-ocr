@@ -3,6 +3,7 @@
 
 usage: overlap.py FOLDER ...
        overlap.py --documents LIST.tsv
+       overlap.py --keys KEYS.npy
 
 Each FOLDER holds lines that training reads, as shards of train/make_lines.py. This prints each run of
 eight words that such a line shares with a page, so that a person can tell set phrases, such as licence
@@ -16,6 +17,9 @@ share too much with one page of a benchmark to LIST.tsv, or that have a page whi
 after. Training then leaves these out. Too much are two runs, or ten with a page of ParseBench, as its
 business reports are full of set phrases. But 30% of all runs of a page are always too much. A run that more
 than 20 documents have, such as a licence note, doesn't count.
+
+The third form writes a number for each run on a page. With these, `train/pack_lines.py` leaves out the lines
+that a page has too, on a machine that has none of the pages. Run it again when a benchmark is added.
 """
 
 import json
@@ -29,14 +33,11 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).parents[1] / "train"))
+from netra.known import WORDS, keys, runs  # noqa: E402
+
 DATA = Path(os.environ.get("NETRA_BENCH_HOME", Path.home() / "netra-bench")) / "data"
-WORDS = 8
 COMMON = 20  # documents that have a run which is a set phrase
-
-
-def runs(text: str) -> set[str]:
-    words = re.findall(r"[a-z0-9]+", text.lower())
-    return {" ".join(words[i : i + WORDS]) for i in range(len(words) - WORDS + 1)}
 
 
 def omnidoc_texts():
@@ -141,6 +142,10 @@ def main():
         return check_documents(Path(sys.argv[2]))
     pages = benchmark()
     print(f"{len(pages)} runs of {WORDS} words in the benchmark")
+    if sys.argv[1] == "--keys":
+        found = keys(pages)
+        np.save(sys.argv[2], found)
+        return print(f"{len(found)} of them in {sys.argv[2]}")
     for folder in map(Path, sys.argv[1:]):
         count, shared = 0, {}
         for shard in sorted(folder.glob("*.npz")):

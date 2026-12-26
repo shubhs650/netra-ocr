@@ -6,7 +6,7 @@
 A plan is a file with one [[job]] for each:
 
     name      also of its log, WORK/logs/NAME.log
-    command   for the shell, started in the repository
+    command   for bash, started in the repository. Any of its commands that fails ends it, as with `set -e`
     after     names of jobs that have to be done before
     ended     names of jobs that have to be over before, done or not
     memory    of the GPU, in GB. Jobs run side by side as long as the memory, the cores and the slots last.
@@ -33,6 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TRIES = 3
+SHELL = ["bash", "-e", "-o", "pipefail", "-c"]
 KNOWN = {"name", "command", "after", "ended", "memory", "cores", "hours", "filler"}
 
 
@@ -112,7 +113,7 @@ class Supervisor:
         log = open(self.logs / f"{name}.log", "a")
         print(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {job['command']}", file=log, flush=True)
         # A session of its own, so that stopping it reaches all that it started.
-        self.running[name] = subprocess.Popen(["bash", "-c", job["command"]], cwd=ROOT, stdout=log, stderr=log,
+        self.running[name] = subprocess.Popen([*SHELL, job["command"]], cwd=ROOT, stdout=log, stderr=log,
                                               stdin=subprocess.DEVNULL, start_new_session=True)
         own |= {"state": "running", "since": time.time()}
         self.say(f"started {name}")
@@ -239,7 +240,7 @@ class Supervisor:
         self.say(f"ends: {why}")
         self.report(0)
         if self.a.at_end:
-            subprocess.run(["bash", "-c", self.a.at_end], cwd=ROOT)
+            subprocess.run([*SHELL, self.a.at_end], cwd=ROOT)
 
 
 def main():
