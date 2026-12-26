@@ -82,8 +82,8 @@ shows it, so that a gain in English that costs the other languages doesn't go un
 
 [LAYOUT.md](LAYOUT.md) describes the two networks, their data and their speed. Both have a middle size as the
 main plan, since the larger ones take more than twice the time. DocLayNet and PubTables-1M are far larger than what
-the trees of 0.6 learned from: 69,000 pages that people have labeled and half a million tables, where the trees had
-515 papers, some tagged PDFs and 2,800 documents that we printed.
+the trees of 0.6 learned from, even without all documents that benchmarks have, too: 39,000 pages that people have
+labeled and 445,000 tables, where the trees had 515 papers, some tagged PDFs and 2,800 documents that we printed.
 
 | Network | 0.6 has | Trials, 20 minutes each | Long run |
 | --- | --- | --- | --- |

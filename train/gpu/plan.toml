@@ -179,7 +179,8 @@ memory = 20
 hours = 2.2
 command = "python train/train_broad.py --run reader-tall --arch tall --hours 2 --teacher reader-l --mix $(cat train/gpu/mix-long) $(cat $NETRA_DATA/work/reader-options) $SMALL_TRAIN"
 
-# ---- Pages and tables: what they learn from. 45 GB to download, and about 25 hours of one core.
+# ---- Pages and tables: what they learn from. 41 GB to download, and about 20 hours of one core. It takes up to
+# 75 GB on the volume, and 45 GB in the end.
 
 [[job]]
 name = "page-files"
@@ -206,8 +207,8 @@ command = """
 python train/make_grids.py make fintabnet --split val --workers 6 $SMALL_TABLES
 python train/make_grids.py make fintabnet --split train --workers 6 $SMALL_TABLES
 python train/make_grids.py make pubtables --split val --workers 6 --count 4000 $SMALL_TABLES
-python train/make_grids.py make pubtables --split train --workers 6 $SMALL_TABLES
-rm $NETRA_DATA/pubtables/Images_Train.tar.gz"""
+python train/make_grids.py make pubtables --split train --share 0.5 --workers 6 $SMALL_TABLES
+rm -r $NETRA_DATA/pubtables $NETRA_DATA/fintabnet"""
 
 # The engine reads the papers, and their XML says what each line is.
 [[job]]

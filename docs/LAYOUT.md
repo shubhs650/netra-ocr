@@ -88,14 +88,19 @@ Most pages are smaller: on two pages of papers, page-m with all that belongs to 
 
 | Source | Pages or tables | Labels |
 | --- | --- | --- |
-| DocLayNet | 69,000 pages of reports, manuals, patents, laws, papers and tenders | Drawn by people |
-| PubTables-1M | about 500,000 tables of papers | From the papers' XML, by its authors |
-| FinTabNet.c | about 78,000 tables of annual reports | From the reports' HTML, by its authors |
+| DocLayNet | 39,000 of 69,000 pages of reports, manuals, patents, laws, papers and tenders | Drawn by people |
+| PubTables-1M | about 375,000 tables of papers, half of those that we may use | From the papers' XML, by its authors |
+| FinTabNet.c | about 70,000 of 78,500 tables of annual reports | From the reports' HTML, by its authors |
 | PubMed Central, 2026 | about 50,000 pages and 7,000 tables of 4,000 papers | From the papers' XML, by us |
 | arXiv, 2026 | pages with formulas | From the papers' TeX, by `train/make_formulas.py` |
 
-[DATA_LICENSES.md](../DATA_LICENSES.md) has the licences. Documents that share two runs of eight words with a page of
-a benchmark stay out; `benchmark/overlap.py --documents` finds them, and `train/data_sources/excluded_*.tsv` lists them.
+[DATA_LICENSES.md](../DATA_LICENSES.md) has the licences.
+
+**Documents that a benchmark has, too, stay out as a whole**, and `train/data_sources/excluded_*.tsv` lists them. That
+matters: the two versions of ParseBench have 49 pages straight from DocLayNet and 19 from FinTabNet, and other
+documents share text with olmOCR-bench and OmniDocBench. `benchmark/overlap.py --documents` finds them by runs of eight
+words. For a check: of the 19 pages of FinTabNet that ParseBench's file names give away, the text alone found 18, and
+all 37 documents of DocLayNet. The names count now, too. DocLayNet lost almost half of its pages by this.
 
 A source tells some kinds only. DocLayNet has no formulas inside lines, and our papers don't say where pictures
 are. So each page lists the kinds that it tells of (`known`), and the others don't count there.
