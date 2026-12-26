@@ -385,6 +385,12 @@ fn sum_of_exps(scores: &[f32], best: f32) -> f32 {
     (sum + last).reduce_sum()
 }
 
+/// The probability that a score stands for.
+pub fn chance(score: f32) -> f32 {
+    let small = exp(f32x8::splat(-score.abs())).to_array()[0];
+    if score > 0.0 { 1.0 / (1.0 + small) } else { small / (1.0 + small) }
+}
+
 /// exp(x) for x up to 0, within 1e-6. Written out, so that every build gives the same bits.
 /// Below -40 it is no more than exp(-40).
 fn exp(x: f32x8) -> f32x8 {

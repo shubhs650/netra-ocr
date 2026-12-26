@@ -6,6 +6,7 @@
 use crate::cut::Frame;
 use crate::look::{Rule, Style, Tiles};
 use crate::order::Box;
+use crate::sight::Sight;
 use std::sync::Arc;
 
 /// A page as 8-bit grey pixels, where 0 is black. Rows are `stride` bytes apart.
@@ -125,6 +126,8 @@ pub struct PageText {
     pub view: Frame,
     /// The left, top, right and bottom of the upright page.
     pub ends: [f64; 4],
+    /// What the networks for regions and tables see, if they are there and somebody wants to know.
+    pub sight: Option<Arc<Sight>>,
     /// The page without the numbers of its lines, if it has any and somebody wants to know.
     pub without_numbers: Option<Arc<PageText>>,
 }

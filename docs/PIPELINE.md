@@ -265,6 +265,8 @@ A title at the top of a page often looks like a running head to the rule above, 
 it is 1.4 times as large as most text and has three words, it takes part in the steps below. Should it
 stand on three pages or more, all but the first one are left out of the document.
 
+Two networks shall take over what follows, and [LAYOUT.md](LAYOUT.md) describes them. They aren't trained yet.
+
 `src/structure.rs` says what each line is, and which lines belong together. It uses decision trees,
 which add up integers, so any build gives the same result. They take about 3 ms a page.
 

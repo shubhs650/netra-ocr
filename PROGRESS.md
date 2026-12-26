@@ -124,6 +124,9 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 - **M3:** with new weights, run `train/read_pages.py --name test` to compare the engine with
   PyTorch and `train/read_scans.py` and `train/read_pdfs.py` for real pages, and check `SURE`, `LEAST_CERTAIN`, `DOUBTFUL` and the language model's weight again.
   `bench/run.sh page MODELS IMAGE.pgm` shows a page's text or the time of each step.
+- **Pages and tables:** two networks shall take over from the decision trees. Their data, their training and
+  the engine's part are ready, and the long training waits for a GPU ([docs/LAYOUT.md](docs/LAYOUT.md),
+  [docs/GPU_PLAN.md](docs/GPU_PLAN.md)). They go into `models/` only if papers that they never saw come out better.
 - **M4:** measure scaling on a machine with more cores, and speed on scans from a scanner.
 - **M5:** with new weights or a faster engine, run `tools/prove.sh engine`, and then
   `benchmark/run.py` for `netra` and `netra-avx2` with `--again`. Nothing under `~/netra-bench` may

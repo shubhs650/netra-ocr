@@ -33,7 +33,7 @@ last layer's result is the model's. `0xFFFFFFFF` stands for "none".
 
 | Index | Meaning |
 | --- | --- |
-| 0 | Kind: 1 conv, 2 depthwise, 3 add, 4 mul, 5 concat, 6 nearest upsampling, 7 bilinear upsampling, 8 mean pool, 9 max pool, 10 global mean |
+| 0 | Kind: 1 conv, 2 depthwise, 3 add, 4 mul, 5 concat, 6 nearest upsampling, 7 bilinear upsampling, 8 mean pool, 9 max pool, 10 global mean, 11 mean of each row, 12 mean of each column |
 | 1 | Activation: 0 none, 1 ReLU, 2 ReLU6, 3 hard swish, 4 hard sigmoid |
 | 2, 3 | Values that it reads. The second is "none" unless the layer is add, mul or concat. |
 | 4 | Output channels, at most 4,096 |
@@ -45,6 +45,7 @@ last layer's result is the model's. `0xFFFFFFFF` stands for "none".
 
 Only a conv can read value 0. In mul, the second value may be a single pixel, which then scales
 every pixel. Bilinear upsampling places pixels as PyTorch does with `align_corners=False`.
+The means of rows and columns keep the image's size: each pixel gets the mean of its row or column.
 
 ## Tensor table
 

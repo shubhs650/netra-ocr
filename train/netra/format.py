@@ -23,6 +23,8 @@ OPS = {
     "mean_pool": 8,
     "max_pool": 9,
     "global_mean": 10,
+    "mean_across": 11,
+    "mean_down": 12,
 }
 ACTS = {"none": 0, "relu": 1, "relu6": 2, "hardswish": 3, "hardsigmoid": 4}
 

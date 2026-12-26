@@ -103,6 +103,13 @@ class LongRun:
         """Numbers of 16 bits are faster on a GPU, and slower on most CPUs."""
         return torch.autocast(self.device.type, torch.bfloat16, enabled=self.device.type == "cuda")
 
+    @torch.no_grad()
+    def look(self, image: np.ndarray) -> np.ndarray:
+        """What the network gives for one image of bytes, for checks."""
+        x = torch.from_numpy(image[None, None].astype(np.float32) / 255).to(self.device, memory_format=torch.channels_last)
+        with self.precision():
+            return self.net(x)[0].float().cpu().numpy()
+
     @contextlib.contextmanager
     def averaged(self):
         """The mean of the weights over the last steps does better than the last ones."""

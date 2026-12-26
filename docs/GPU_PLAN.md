@@ -13,6 +13,7 @@ places it among the vision-language models on public leaderboards.
 | olmOCR-bench, all 1,403 pages | 55.1 | 65 | 75 | Indra 60.8, OCRia-nano-1 60.9, GLM-OCR 75.2, DeepSeek-OCR-2 76.3 |
 | OmniDocBench English blocks, edit distance | 0.040 | 0.028 | 0.025 | PP-OCRv6 small 0.026 |
 | BHL old print, all 2,165 pages, character error | 2.72% | 2.4% | 2.1% | OCRia-nano-1 4.62%, PaddleOCR-VL-1.8 2.36%, chandra-ocr-2 2.13% |
+| ParseBench, all 2,078 PDF pages | 46.2 | 54 | 60 | PyMuPDF4LLM 55.0, MinerU2.5 45.9, DeepSeek-OCR-2 41.2, LightOnOCR-3-4B 75.1 |
 | A page on one AVX2 core | 173 ms | 450 ms | 700 ms | Indra Tiny 710 ms |
 | Memory of one worker | 62 MB | 200 MB | 200 MB | PP-OCRv6 small over 500 MB |
 
@@ -31,6 +32,19 @@ olmOCR-bench is the mean of eight parts. 0.6 has these, and the last columns sho
 | Long text in tiny print | 88.9 | 90 | 92 | reader |
 | Sound text at all | 99.2 | 99.2 | 99.5 | |
 | Mean | 55.1 | 67 | 76 | |
+
+ParseBench is the mean of five parts. Most of its pages have a text layer, which engines may use, so it is mainly
+about structure. By its own program, run here on 2026-12-26, 0.6 would be about 32nd of 49 in the official list on
+Hugging Face:
+
+| Part | 0.6 | X | X+ | From |
+| --- | --- | --- | --- | --- |
+| Text | 83.3 | 86 | 88 | page network, for the order |
+| Formatting | 54.4 | 62 | 66 | page network, for headings; bold and raised print from the text layer |
+| Layout | 47.9 | 60 | 66 | page network |
+| Tables | 44.0 | 60 | 68 | table network, above all for the rows with column headings |
+| Charts as tables | 1.3 | 2 | 12 | X+ only for charts that print their values |
+| Mean | 46.2 | 54 | 60 | |
 
 These pages are for reports only. Trials are compared on our own held-out lines and pages.
 
@@ -64,6 +78,24 @@ The score is the geometric mean of the four English sets, and what `choose.py` c
 `real-test-languages`, all 1,381 lines of old books in other languages. It isn't in the score. The training
 shows it, so that a gain in English that costs the other languages doesn't go unseen.
 
+## Pages and tables
+
+[LAYOUT.md](LAYOUT.md) describes the two networks, their data and their speed. Both have a middle size as the
+main plan, since the larger ones take more than twice the time. DocLayNet and PubTables-1M are far larger than what
+the trees of 0.6 learned from: 69,000 pages that people have labeled and half a million tables, where the trees had
+515 papers, some tagged PDFs and 2,800 documents that we printed.
+
+| Network | 0.6 has | Trials, 20 minutes each | Long run |
+| --- | --- | --- | --- |
+| page-m | Decision trees on lines of text | as is; twice the rate; batches of 10 instead of 24 million pixels | 6 hours |
+| grid-m | Decision trees on gaps between words | as is; twice the rate; batches of 8 instead of 18 million pixels | 8 hours |
+
+Then, without the GPU: `train/quantize_sight.py` makes them 8-bit ones, `train_structure.py test` compares the engine
+with and without them on papers that neither has seen, and only what is better goes into `models/`. If one of them
+is behind the trees on papers, more hours won't mend it, and its labels are the first suspect.
+
+For X+, `page-l` and `grid-l` are ready to train with the same data and commands (`--arch`).
+
 ## Hours
 
 For one RTX 3090 with 16 cores. Trials of all networks come first, since a wrong setting is cheapest there.
@@ -71,7 +103,7 @@ For one RTX 3090 with 16 cores. Trials of all networks come first, since a wrong
 | Hours | GPU | CPU meanwhile |
 | --- | --- | --- |
 | 0 to 0.5 | speed and memory of each size | unpacks our lines |
-| 0.5 to 4 | reader: 8 trials of 20 minutes, one change each | 4 million made lines, 900 old books, 7,000 papers |
+| 0.5 to 4 | reader: 8 trials of 20 minutes, one change each | 4 million made lines, 900 old books, 7,000 papers, 31,600 pages of letters |
 | 4 to 8 | formulas, pages, tables: trials of 20 to 40 minutes | PubTables-1M, DocLayNet, formulas drawn |
 | 8 to 16 | broad-l, the large reader | |
 | 16 to 28 | formula network | |
@@ -95,8 +127,8 @@ For one RTX 3090 with 16 cores. Trials of all networks come first, since a wrong
 ## X+: 30 to 50 hours more
 
 1. A second round for formulas, with a larger decoder and formulas from old print.
-2. Typed letters, then handwriting: transcriptions by volunteers of the Library of Congress, without the three
-   campaigns that olmOCR-bench took its pages from (Clara Barton, Theodore Roosevelt, Joseph Holt).
+2. Handwriting: more transcriptions by volunteers of the Library of Congress, without the three campaigns that
+   olmOCR-bench took its pages from (Clara Barton, Theodore Roosevelt, Joseph Holt). X already has typed letters.
 3. broad-l goes on with lines that it and PP-OCRv6 (Apache 2.0) read alike in books without a proofread text.
 4. The page network at a finer resolution, for headers, footnotes and tiny print.
 

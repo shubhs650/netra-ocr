@@ -4,7 +4,7 @@
 //!
 //!     bench/run.sh page MODELS IMAGE.pgm [DPI] [RUNS]
 //!
-//! With 0 runs, it prints the page's text instead: for each line its block, its confidence, its
+//! If the folder has the networks for regions and tables, they look at the page too. With 0 runs, it prints the page's text instead: for each line its block, its confidence, its
 //! box and what it says.
 
 use netra::page::GreyPage;
@@ -27,7 +27,9 @@ fn main() {
 }
 
 fn bench(folder: &str, image: &str, dpi: usize, runs: usize) -> Result<(), &'static str> {
-    let models = Models::load(folder).map_err(|e| e.0)?;
+    let mut models = Models::load(folder).map_err(|e| e.0)?;
+    // The networks for regions and tables only look at a page whose structure somebody wants.
+    models.sees_look = std::fs::metadata(format!("{}/regions.ntr", folder)).is_ok();
     let page = read_pgm(image, dpi)?;
     let mut work = PageWork::new();
     let text = read_page(&models, page.clone(), &mut work);

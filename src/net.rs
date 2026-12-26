@@ -33,6 +33,8 @@ pub mod op {
     pub const MEAN_POOL: u32 = 8;
     pub const MAX_POOL: u32 = 9;
     pub const GLOBAL_MEAN: u32 = 10;
+    pub const MEAN_ACROSS: u32 = 11;
+    pub const MEAN_DOWN: u32 = 12;
 }
 
 const MAX_KERNEL: u32 = 64;
@@ -57,6 +59,8 @@ enum Layer {
     Bilinear,
     Pool { is_max: bool },
     GlobalMean,
+    MeanAcross,
+    MeanDown,
 }
 
 /// One layer, or several that run as one: see `join`.
@@ -177,6 +181,7 @@ impl Net {
                 }
                 Layer::Nearest | Layer::Bilinear => (a.0 * step.window.kh, a.1 * step.window.kw),
                 Layer::GlobalMean => (1, 1),
+                Layer::MeanAcross | Layer::MeanDown => a,
             };
             let vectors = shape.0 * spread(shape.1 + 2 * step.margin) * blocks(step.cout);
             check(vectors <= MAX_VECTORS, "net: an image is too large")?;
@@ -221,6 +226,8 @@ impl Net {
             Layer::Bilinear => "bilinear",
             Layer::Pool { .. } => "pool",
             Layer::GlobalMean => "global mean",
+            Layer::MeanAcross => "mean across",
+            Layer::MeanDown => "mean down",
         }
     }
 
@@ -437,7 +444,8 @@ impl Step {
                 let (y0, y1, _) = resample::between(y, w.kh, h);
                 y0..y1 + 1
             }
-            Layer::GlobalMean => 0..h,
+            Layer::GlobalMean | Layer::MeanDown => 0..h,
+            Layer::MeanAcross => y..y + 1,
             // The second input may be a single pixel.
             Layer::Add | Layer::Mul | Layer::Concat => y.min(h - 1)..(y + 1).min(h),
         }
@@ -465,6 +473,8 @@ impl Step {
             Layer::Bilinear => resample::upsample_bilinear(a, w.kh, w.kw, act, rows, out),
             Layer::Pool { is_max } => resample::pool(a, w, *is_max, act, rows, out),
             Layer::GlobalMean => elementwise::global_mean(a, act, out),
+            Layer::MeanAcross => elementwise::mean_across(a, act, rows, out),
+            Layer::MeanDown => elementwise::mean_down(a, act, rows, out),
         }
     }
 }
@@ -564,7 +574,8 @@ fn step(file: &File, node: &Node, i: usize, before: &[Step]) -> Result<Step, Err
             check(cin + other == cout, "net: a layer joins different channel counts")?;
             Layer::Concat
         }
-        op::NEAREST | op::BILINEAR | op::MEAN_POOL | op::MAX_POOL | op::GLOBAL_MEAN => {
+        op::NEAREST | op::BILINEAR | op::MEAN_POOL | op::MAX_POOL | op::GLOBAL_MEAN
+        | op::MEAN_ACROSS | op::MEAN_DOWN => {
             check(cin == cout, "net: a layer changes its channel count")?;
             check(window.margin() == 0 && window.top + window.bottom == 0, "net: bad padding")?;
             if matches!(node.op, op::NEAREST | op::BILINEAR) {
@@ -575,6 +586,8 @@ fn step(file: &File, node: &Node, i: usize, before: &[Step]) -> Result<Step, Err
                 op::NEAREST => Layer::Nearest,
                 op::BILINEAR => Layer::Bilinear,
                 op::GLOBAL_MEAN => Layer::GlobalMean,
+                op::MEAN_ACROSS => Layer::MeanAcross,
+                op::MEAN_DOWN => Layer::MeanDown,
                 _ => Layer::Pool { is_max: node.op == op::MAX_POOL },
             }
         }
