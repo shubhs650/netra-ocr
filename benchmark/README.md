@@ -46,7 +46,7 @@ them: set `PLAYWRIGHT_BROWSERS_PATH` to a folder that has the Chromium of Playwr
 | `report.py` | Writes the tables |
 | `compare.py` | Compares two versions of our engine page by page, with the range of the difference |
 | `parsebench.py` | Runs Netra through ParseBench, with its 2,078 PDF pages of tables, charts, text and layout |
-| `overlap.py` | Looks for text that training lines share with these pages |
+| `overlap.py` | Looks for text that training lines share with these pages. With `--keys` it writes the file with which `train/pack_lines.py` leaves such lines out |
 
 ## Hosts
 

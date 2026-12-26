@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Trains the network that finds the regions of a page.
 
-    python train/train_layout.py --run NAME --arch page-m --hours 6 --mix doclaynet-train=4 papers-train=4 arxiv-math=1
+    python train/train_layout.py --run NAME --arch page-m --hours 6 --mix doclaynet-train=4 papers-train=4 arxiv-math=2
 
 `--mix` names folders in DATA/regions, which make_layout_pages.py and others wrote, and how often to draw from each.
 Folders that aren't there, or are empty, are left out.
@@ -94,7 +94,7 @@ def losses(maps: torch.Tensor, kind, box, weight, inline, told) -> dict[str, tor
     return named
 
 
-WEIGHTS = {"kinds": 1.0, "boxes": 1.0, "quality": 0.5, "inline": 5.0}
+WEIGHTS = {"kinds": 1.0, "quality": 0.5, "inline": 5.0}  # --boxes has the other one
 
 
 def measure(look, names: list[str], count: int) -> dict:
@@ -149,7 +149,8 @@ class LayoutRun(LongRun):
         with self.precision():
             maps = self.net(x.contiguous(memory_format=torch.channels_last))
         named = losses(maps.float(), *rest)
-        return sum(WEIGHTS[k] * v for k, v in named.items()), n, named
+        weights = WEIGHTS | {"boxes": self.a.boxes}
+        return sum(weights[k] * v for k, v in named.items()), n, named
 
     def check(self) -> dict:
         return measure(self.look, self.a.check, self.a.check_count)
@@ -167,6 +168,7 @@ def main():
     p.add_argument("--check-count", type=int, default=400, help="of each folder")
     p.add_argument("--pixels", type=int, default=8_000_000, help="of a batch")
     p.add_argument("--wear", type=float, default=0.8, help="the most damage, up to 1")
+    p.add_argument("--boxes", type=float, default=1.0, help="how much the places of regions count against their kinds")
     p.add_argument("--loaders", type=int, default=4, help="processes that make batches")
     LayoutRun(p.parse_args()).run()
 

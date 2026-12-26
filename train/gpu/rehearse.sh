@@ -13,7 +13,7 @@ data=$(realpath "${NETRA_DATA:-../netra-data}")
 small=$(mktemp -d "${TMPDIR:-/tmp}/rehearsal.XXXX")
 trap 'rm -rf "$small"' EXIT
 mkdir -p "$small/lines" "$small/work" "$small/runs"
-for part in fonts text pdfs scans; do [ -e "$data/$part" ] && ln -s "$data/$part" "$small/$part"; done
+for part in fonts text pdfs scans benchmark-keys; do [ -e "$data/$part" ] && ln -s "$data/$part" "$small/$part"; done
 # The jobs remove archives that they have used, so these are links to single files.
 for part in doclaynet pubtables fintabnet; do
   mkdir "$small/$part"
@@ -54,6 +54,7 @@ export SMALL_FORMULA="--steps 12 --checks 1 --check-count 12 --limit 300 --pixel
 export SMALL_DRAW="--limit 200 --cores 2" SMALL_QUANTIZE="--count 16 --check 16 --threads 1"
 export SMALL_PAGES="--count 24" SMALL_TABLES="--count 40" SMALL_PAPER_PAGES="--count 2"
 export SMALL_SIGHT="--steps 3 --checks 1 --pixels 600000 --check-count 4 --loaders 1"
+[ -e "$small/benchmark-keys" ] || SMALL_PAPER_PAGES+=" --unchecked" # nothing of it is kept
 python train/gpu/supervise.py "$plan" --work "$small/work" --cores "${CORES:-12}" --every 0.5 --wait 1 --patience 0.02
 python - "$small/work" <<'P'
 import json, sys

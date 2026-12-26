@@ -166,11 +166,11 @@ def text_of(job) -> str:
     if not _state:
         _state["archive"] = zipfile.ZipFile(FOLDER / "extra.zip")
     cells = json.loads(_state["archive"].read(f"JSON/{page}.json"))["cells"]
-    return name + "\t" + " ".join(" ".join(cell["text"].split()) for cell in cells)
+    return name + "\t" + " ".join(" ".join(cell["text"].split()) for cell in cells) + "\t" + page
 
 
 def texts(workers: int):
-    """All text of all pages, a line for each, after the name of its document."""
+    """All text of all pages, a line for each, between the name of its document and its own."""
     jobs = []
     for split in SPLITS:
         images = json.loads((FOLDER / f"{split}.json").read_text())["images"]

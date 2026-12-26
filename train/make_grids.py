@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Makes tables for the table network from PubTables-1M and FinTabNet.c.
 
-    python train/make_grids.py fetch pubtables         30 GB, and goes on after a stop
+    python train/make_grids.py fetch pubtables         29 GB, and goes on after a stop
     python train/make_grids.py licences                asks PubMed Central for each article's licence
     python train/make_grids.py make pubtables --split train --workers 14
     python train/make_grids.py make fintabnet --split train --workers 14
@@ -37,7 +37,7 @@ HUB = "https://huggingface.co/datasets/bsmock/"
 PUBTABLES = HUB + "pubtables-1m/resolve/main/PubTables-1M-Structure_"
 FILES = {
     "pubtables": {f"{n}.tar.gz": f"{PUBTABLES}{n}.tar.gz" for n in (
-        "Filelists", "Table_Words", "Annotations_Val", "Images_Val", "Annotations_Test", "Images_Test", "Annotations_Train", "Images_Train")},
+        "Filelists", "Table_Words", "Annotations_Val", "Images_Val", "Annotations_Train", "Images_Train")},
     "fintabnet": {"structure.tar.gz": HUB + "FinTabNet.c/resolve/main/FinTabNet.c-Structure.tar.gz"},
 }  # fmt: skip
 METADATA = "https://pmc-oa-opendata.s3.amazonaws.com/metadata/{}.1.json"
@@ -205,7 +205,7 @@ def shard_of(job):
     return len(made), lost
 
 
-def pieces(source: str, split: str, count: int):
+def pieces(source: str, split: str, count: int, share: float):
     """The picture, the labels and the words of each table that may be used, as they come in the archives.
     Labels and words are read first and stay in memory, packed."""
     folder, out = DATA / source, excluded(source)
@@ -217,7 +217,7 @@ def pieces(source: str, split: str, count: int):
             for one in files:
                 name = Path(one.name).stem
                 if one.name.endswith(".xml") and (not is_fintabnet or f"/{split}/" in one.name):
-                    if document_of(name) not in out:
+                    if document_of(name) not in out and random.Random(name).random() < share:
                         labels[name] = zlib.compress(files.extractfile(one).read(), 1)
                 elif one.name.endswith("_words.json"):
                     # In PubTables-1M the labels come first, so words of other splits are left out here.
@@ -244,9 +244,7 @@ def make(source: str, split: str, count: int, workers: int, share: float):
 
     def jobs():
         items, number = [], 0
-        for item in pieces(source, split, count):
-            if share < 1 and random.Random(item[0]).random() > share:
-                continue
+        for item in pieces(source, split, count, share):
             items.append(item)
             if len(items) == SHARD:
                 yield out / f"{number:05}.npz", items
@@ -270,19 +268,20 @@ def make(source: str, split: str, count: int, workers: int, share: float):
 
 
 def texts(source: str):
-    """The words of each table, a line for each, after the name of its article or report."""
+    """The words of each table, a line for each, between the name of its article or report and that of the page."""
     with tarfile.open(DATA / source / ("structure.tar.gz" if source == "fintabnet" else "Table_Words.tar.gz"), "r|gz") as files:
         for one in files:
             if one.name.endswith("_words.json"):
                 words = json.loads(files.extractfile(one).read())
-                print(document_of(Path(one.name).name), " ".join(" ".join(w["text"] for w in words).split()), sep="\t")
+                page = re.sub(r"_table_.*", "", Path(one.name).name)
+                print(document_of(page), " ".join(" ".join(w["text"] for w in words).split()), page, sep="\t")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("step", choices=["fetch", "licences", "make", "texts"])
     p.add_argument("source", nargs="?", choices=list(FILES), default="pubtables")
-    p.add_argument("--split", default="train", choices=["train", "val", "test"])
+    p.add_argument("--split", default="train", choices=["train", "val"])
     p.add_argument("--count", type=int, default=0, help="only the first so many tables")
     p.add_argument("--share", type=float, default=1.0, help="of the tables, picked by their names")
     p.add_argument("--workers", type=int, default=4)

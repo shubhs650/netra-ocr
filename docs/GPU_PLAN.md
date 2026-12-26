@@ -82,12 +82,12 @@ shows it, so that a gain in English that costs the other languages doesn't go un
 
 [LAYOUT.md](LAYOUT.md) describes the two networks, their data and their speed. Both have a middle size as the
 main plan, since the larger ones take more than twice the time. DocLayNet and PubTables-1M are far larger than what
-the trees of 0.6 learned from: 69,000 pages that people have labeled and half a million tables, where the trees had
-515 papers, some tagged PDFs and 2,800 documents that we printed.
+the trees of 0.6 learned from, even without all documents that benchmarks have, too: 39,000 pages that people have
+labeled and 445,000 tables, where the trees had 515 papers, some tagged PDFs and 2,800 documents that we printed.
 
 | Network | 0.6 has | Trials, 20 minutes each | Long run |
 | --- | --- | --- | --- |
-| page-m | Decision trees on lines of text | as is; twice the rate; batches of 10 instead of 24 million pixels | 6 hours |
+| page-m | Decision trees on lines of text | as is; twice the rate; batches of 10 instead of 24 million pixels; boxes count 2.5 times as much | 6 hours |
 | grid-m | Decision trees on gaps between words | as is; twice the rate; batches of 8 instead of 18 million pixels | 8 hours |
 
 Then, without the GPU: `train/quantize_sight.py` makes them 8-bit ones, `train_structure.py test` compares the engine
@@ -110,6 +110,33 @@ For one RTX 3090 with 16 cores. Trials of all networks come first, since a wrong
 | 28 to 42 | page network, then table network | |
 | 42 to 51 | broad-m, broad-s and tall, which learn from broad-l | |
 | any gap | broad-l goes on | |
+
+## Disk and memory
+
+Estimated from the files that we have here. The shards of the lines that the machine makes go once they are packed.
+
+| What | GB of disk | Of these in memory |
+| --- | --- | --- |
+| Lines that we send, as shards and packed | 8 + 13 | 13 |
+| broad-more: 1.3 million made lines | 19 | 19 |
+| Old books: 470,000 lines in English and 120,000 in other languages | 12 | 12 |
+| Papers: up to 1.6 million lines, and 280,000 in other languages | 36 | 36 |
+| Typed letters, up to 650,000 lines | 10 | 10 |
+| Shards of all these before they are packed | 38 for some hours | |
+| Pages and tables | 75, later 45 | read from the disk |
+| PDFs, fonts, texts, Python, formulas, runs | 20 | |
+| Most at one time | less than 230 | about 90 |
+
+So the volume has 300 GB, and a machine with less than 110 GB of memory is too small. The programs share one copy
+of the lines in memory. `setup.sh` warns if either is too little.
+
+## Benchmarks stay out
+
+`benchmark/overlap.py` found only set phrases, such as licence notes and the beginnings of statutes, and rows of
+numbers in common between our lines and all four benchmarks and ParseBench-2 (2026-12-26). But the machine
+fetches 7,700 papers, 880 books and 31,600 letters that nobody has compared. So `overlap.py --keys` writes a number
+for each eight words in a row on the benchmarks' pages, `upload.sh` sends these numbers without any text, and
+`train/pack_lines.py` leaves out each line that has one of them and says how many there were.
 
 ## Rules for the money
 

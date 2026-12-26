@@ -2,7 +2,8 @@
 """Looks for text that training lines or documents share with the pages of the benchmark.
 
 usage: overlap.py FOLDER ...
-       overlap.py --documents LIST.tsv [LEAST]
+       overlap.py --documents LIST.tsv
+       overlap.py --keys KEYS.npy
 
 Each FOLDER holds lines that training reads, as shards of train/make_lines.py. This prints each run of
 eight words that such a line shares with a page, so that a person can tell set phrases, such as licence
@@ -11,9 +12,14 @@ data.py's pages (`omnidoc`, `bhl` and `olmocr-full`), and pdftotext for the text
 two versions of ParseBench count too if they are there, in folders called `parsebench*`. So do the full sets.
 
 The second form is for sets that are older than the benchmarks, such as DocLayNet. It reads lines with a
-document's name, a tab and some of its text, and writes the documents that share at least LEAST runs (default
-2) with one page to LIST.tsv. Training then leaves these out. A run that more than 20 documents have, such as
-a licence note, doesn't count.
+document's name, some of its text and the name of the page, with tabs between, and writes the documents that
+share too much with one page of a benchmark to LIST.tsv, or that have a page which a benchmark's file is named
+after. Training then leaves these out. Too much are two runs, or ten with a page of ParseBench, as its
+business reports are full of set phrases. But 30% of all runs of a page are always too much. A run that more
+than 20 documents have, such as a licence note, doesn't count.
+
+The third form writes a number for each run on a page. With these, `train/pack_lines.py` leaves out the lines
+that a page has too, on a machine that has none of the pages. Run it again when a benchmark is added.
 """
 
 import json
@@ -21,19 +27,17 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).parents[1] / "train"))
+from netra.known import WORDS, keys, runs  # noqa: E402
+
 DATA = Path(os.environ.get("NETRA_BENCH_HOME", Path.home() / "netra-bench")) / "data"
-WORDS = 8
 COMMON = 20  # documents that have a run which is a set phrase
-
-
-def runs(text: str) -> set[str]:
-    words = re.findall(r"[a-z0-9]+", text.lower())
-    return {" ".join(words[i : i + WORDS]) for i in range(len(words) - WORDS + 1)}
 
 
 def omnidoc_texts():
@@ -95,14 +99,21 @@ def benchmark() -> dict[str, set[str]]:
     return pages
 
 
-def check_documents(out: Path, least: int):
+def as_name(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", text)
+
+
+def check_documents(out: Path):
     pages = benchmark()
+    files = " ".join(sorted({as_name(path.stem) for path in DATA.rglob("*.*")}))
     print(f"{len(pages)} runs of {WORDS} words in the benchmark", flush=True)
     owners: dict[str, set[str]] = {}  # of each run that is shared
-    names = set()
+    names, named = set(), set()
     for line in sys.stdin:
-        name, _, text = line.partition("\t")
+        name, text, *page = line.rstrip("\n").split("\t")
         names.add(name)
+        if page and page[0] and as_name(page[0]) in files:
+            named.add(name)
         for one in runs(text) & pages.keys():
             owners.setdefault(one, set()).add(name)
     shared: dict[tuple[str, str], int] = {}
@@ -111,22 +122,30 @@ def check_documents(out: Path, least: int):
             for name in own:
                 for page in pages[one]:
                     shared[name, page] = shared.get((name, page), 0) + 1
+    sizes = Counter(page for own in pages.values() for page in own)
     most: dict[str, int] = {}
-    for (name, _), count in shared.items():
-        most[name] = max(most.get(name, 0), count)
-    found = sorted(name for name, count in most.items() if count >= least)
-    out.write_text("document\truns shared with a page\n" + "".join(f"{name}\t{most[name]}\n" for name in found))
-    print(f"{len(names)} documents, {len(most)} share a run, {len(found)} share {least} or more with one page")
-    print(f"{len({page.split('/')[0] + page for (name, page), n in shared.items() if n >= least})} pages are concerned")
+    concerned = set()
+    for (name, page), count in shared.items():
+        if count >= min(10 if page.startswith("parsebench") else 2, max(2, 0.3 * sizes[page])):
+            most[name] = max(most.get(name, 0), count)
+            concerned.add(page)
+    why = {name: f"shares {count} runs of words with a benchmark page" for name, count in most.items()}
+    why |= {name: "a benchmark names one of its pages" for name in named}
+    out.write_text("document\twhy\n" + "".join(f"{name}\t{why[name]}\n" for name in sorted(why)))
+    print(f"{len(names)} documents, {len({name for name, _ in shared})} share a run, {len(most)} share too much with one of {len(concerned)} pages, and {len(named)} are named")
 
 
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     if sys.argv[1] == "--documents":
-        return check_documents(Path(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 2)
+        return check_documents(Path(sys.argv[2]))
     pages = benchmark()
     print(f"{len(pages)} runs of {WORDS} words in the benchmark")
+    if sys.argv[1] == "--keys":
+        found = keys(pages)
+        np.save(sys.argv[2], found)
+        return print(f"{len(found)} of them in {sys.argv[2]}")
     for folder in map(Path, sys.argv[1:]):
         count, shared = 0, {}
         for shard in sorted(folder.glob("*.npz")):

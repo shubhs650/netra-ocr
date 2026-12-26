@@ -1,35 +1,94 @@
 document	why
-00-80T-80.pdf	shares 3 runs of words with a benchmark page
+00-80T-80.pdf	a benchmark names one of its pages
+0000003545-19-000143_20191205x10k.pdf	shares 16 runs of words with a benchmark page
+0000003570-20-000043_20200224x10k.pdf	shares 10 runs of words with a benchmark page
+0000003570-21-000039_20210223x10k.pdf	shares 10 runs of words with a benchmark page
+0000004904-21-000010_20210225x10k.pdf	shares 11 runs of words with a benchmark page
+0000005513-20-000027_20200218x10k.pdf	shares 16 runs of words with a benchmark page
+0000005513-21-000015_20210217x10k.pdf	shares 18 runs of words with a benchmark page
+0000006281-19-000144_20191126x10k.pdf	shares 134 runs of words with a benchmark page
+0000006281-20-000156_20201124x10k.pdf	shares 22 runs of words with a benchmark page
+0000006951-20-000048_20201211x10k.pdf	shares 18 runs of words with a benchmark page
+0000007332-19-000010_20190228x10k.pdf	shares 24 runs of words with a benchmark page
+0000007332-21-000016_20210301x10k.pdf	shares 24 runs of words with a benchmark page
+0000008670-19-000021_20190809x10k.pdf	shares 12 runs of words with a benchmark page
+0000008670-20-000032_20200805x10k.pdf	shares 13 runs of words with a benchmark page
+0000008947-19-000058_20190517x10k.pdf	shares 17 runs of words with a benchmark page
+0000008947-20-000045_20200429x10k.pdf	shares 12 runs of words with a benchmark page
+0000008947-21-000052_20210423x10k.pdf	shares 14 runs of words with a benchmark page
 0000009346-19-000012_20190307x10k.pdf	shares 3 runs of words with a benchmark page
-0000009346-20-000006_20200305x10k.pdf	shares 3 runs of words with a benchmark page
+0000009346-20-000006_20200305x10k.pdf	shares 11 runs of words with a benchmark page
 0000009346-21-000024_20210311x10k.pdf	shares 3 runs of words with a benchmark page
-0000011544-19-000016_20190222x10k.pdf	shares 3 runs of words with a benchmark page
+0000010254-19-000038_20190312x10k.pdf	shares 12 runs of words with a benchmark page
+0000010254-21-000045_20210310x10k.pdf	shares 12 runs of words with a benchmark page
+0000010795-20-000055_20201125x10k.pdf	shares 10 runs of words with a benchmark page
+0000011544-19-000016_20190222x10k.pdf	shares 12 runs of words with a benchmark page
 0000011544-20-000016_20200220x10k.pdf	shares 3 runs of words with a benchmark page
 0000011544-21-000013_20210218x10k.pdf	shares 3 runs of words with a benchmark page
-0000014195-19-000027_20190827x10k.pdf	shares 4 runs of words with a benchmark page
-0000016875-21-000008_20210218x10k.pdf	shares 2 runs of words with a benchmark page
+0000013239-19-000016_20190411x10k.pdf	shares 44 runs of words with a benchmark page
+0000013239-20-000006_20200303x10k.pdf	shares 21 runs of words with a benchmark page
+0000013239-21-000005_20210310x10k.pdf	shares 25 runs of words with a benchmark page
+0000014195-19-000027_20190827x10k.pdf	shares 12 runs of words with a benchmark page
+0000014272-21-000066_20210210x10k.pdf	shares 15 runs of words with a benchmark page
+0000016875-20-000007_20200220x10k.pdf	shares 16 runs of words with a benchmark page
+0000016875-21-000008_20210218x10k.pdf	shares 16 runs of words with a benchmark page
+0000016918-19-000024_20190423x10k.pdf	shares 11 runs of words with a benchmark page
+0000016918-20-000078_20200421x10k.pdf	shares 11 runs of words with a benchmark page
+0000016918-21-000060_20210420x10k.pdf	shares 14 runs of words with a benchmark page
+0000018230-19-000034_20190214x10k.pdf	shares 38 runs of words with a benchmark page
 0000018230-21-000063_20210217x10k.pdf	shares 4 runs of words with a benchmark page
-0000019617-20-000257_20200225x10k.pdf	shares 2 runs of words with a benchmark page
-0000019617-21-000236_20210223x10k.pdf	shares 2 runs of words with a benchmark page
+0000018498-19-000016_20190403x10k.pdf	shares 12 runs of words with a benchmark page
+0000019617-19-000054_20190226x10k.pdf	shares 42 runs of words with a benchmark page
+0000019617-20-000257_20200225x10k.pdf	shares 33 runs of words with a benchmark page
+0000019617-21-000236_20210223x10k.pdf	shares 59 runs of words with a benchmark page
+0000021175-19-000022_20190213x10k.pdf	shares 13 runs of words with a benchmark page
+0000021175-20-000017_20200211x10k.pdf	shares 10 runs of words with a benchmark page
 0000021175-21-000022_20210209x10k.pdf	shares 9 runs of words with a benchmark page
-0000029332-19-000021_20190308x10k.pdf	shares 2 runs of words with a benchmark page
+0000021510-19-000034_20191126x10k.pdf	shares 16 runs of words with a benchmark page
+0000021510-20-000049_20201201x10k.pdf	shares 16 runs of words with a benchmark page
+0000024090-19-000010_20190326x10k.pdf	shares 22 runs of words with a benchmark page
+0000024090-20-000016_20200311x10k.pdf	shares 14 runs of words with a benchmark page
+0000024090-21-000012_20210310x10k.pdf	shares 12 runs of words with a benchmark page
+0000024545-19-000007_20190212x10k.pdf	shares 27 runs of words with a benchmark page
+0000024545-20-000005_20200212x10k.pdf	shares 22 runs of words with a benchmark page
+0000024545-21-000004_20210211x10k.pdf	shares 27 runs of words with a benchmark page
+0000029332-19-000021_20190308x10k.pdf	shares 15 runs of words with a benchmark page
+0000029332-20-000012_20200312x10k.pdf	shares 15 runs of words with a benchmark page
+0000029332-21-000015_20210310x10k.pdf	shares 15 runs of words with a benchmark page
+0000029989-20-000005_20200211x10k.pdf	shares 36 runs of words with a benchmark page
+0000029989-21-000004_20210218x10k.pdf	shares 29 runs of words with a benchmark page
+0000030554-19-000005_20190211x10k.pdf	shares 11 runs of words with a benchmark page
+0000030625-19-000009_20190220x10k.pdf	shares 26 runs of words with a benchmark page
+0000030625-20-000007_20200218x10k.pdf	shares 37 runs of words with a benchmark page
+0000030625-21-000034_20210223x10k.pdf	a benchmark names one of its pages
+0000031107-20-000008_20200305x10k.pdf	shares 14 runs of words with a benchmark page
+0000033185-21-000025_20210225x10k.pdf	shares 12 runs of words with a benchmark page
+0000036047-21-000018_20210226x10k.pdf	shares 26 runs of words with a benchmark page
+0000038725-21-000044_20210224x10k.pdf	shares 21 runs of words with a benchmark page
+0000040545-21-000011_20210212x10k.pdf	shares 124 runs of words with a benchmark page
+0000040888-21-000006_20210218x10k.pdf	shares 19 runs of words with a benchmark page
 0000046080-21-000035_20210224x10k.pdf	shares 2 runs of words with a benchmark page
-0000047111-21-000007_20210217x10k.pdf	shares 2 runs of words with a benchmark page
-0001558370-20-001334_20200225x10k.pdf	shares 7 runs of words with a benchmark page
+0000047111-21-000007_20210217x10k.pdf	shares 24 runs of words with a benchmark page
+0001047469-19-000712_20190226x10k.pdf	a benchmark names one of its pages
+0001558370-20-001334_20200225x10k.pdf	shares 24 runs of words with a benchmark page
+0001558370-21-001489_20210223x10k.pdf	shares 24 runs of words with a benchmark page
 0711.0100.pdf	shares 3 runs of words with a benchmark page
 0712.0545.pdf	shares 3 runs of words with a benchmark page
 0712.2526.pdf	shares 2 runs of words with a benchmark page
 1001.0047.pdf	shares 2 runs of words with a benchmark page
 1001.0081.pdf	shares 16 runs of words with a benchmark page
 1001.0083.pdf	shares 6 runs of words with a benchmark page
-1001.0103.pdf	shares 3 runs of words with a benchmark page
+1001.0103.pdf	shares 10 runs of words with a benchmark page
+1001.0110.pdf	a benchmark names one of its pages
+1001.0111.pdf	a benchmark names one of its pages
 1001.0170.pdf	shares 4 runs of words with a benchmark page
 1001.0205.pdf	shares 4 runs of words with a benchmark page
-1001.0266.pdf	shares 2 runs of words with a benchmark page
+1001.0266.pdf	shares 19 runs of words with a benchmark page
 1001.0307.pdf	shares 2 runs of words with a benchmark page
 1001.0345.pdf	shares 2 runs of words with a benchmark page
 1001.0406.pdf	shares 2 runs of words with a benchmark page
 1001.0426.pdf	shares 2 runs of words with a benchmark page
+1001.0481.pdf	shares 11 runs of words with a benchmark page
 1001.0499.pdf	shares 3 runs of words with a benchmark page
 1001.0510.pdf	shares 5 runs of words with a benchmark page
 1001.0524.pdf	shares 6 runs of words with a benchmark page
@@ -43,6 +102,7 @@ document	why
 1001.0635.pdf	shares 2 runs of words with a benchmark page
 1001.0691.pdf	shares 3 runs of words with a benchmark page
 1001.0705.pdf	shares 2 runs of words with a benchmark page
+1001.0764.pdf	a benchmark names one of its pages
 1001.0836.pdf	shares 11 runs of words with a benchmark page
 1001.0873.pdf	shares 2 runs of words with a benchmark page
 1001.0935.pdf	shares 2 runs of words with a benchmark page
@@ -62,6 +122,7 @@ document	why
 1001.1342.pdf	shares 6 runs of words with a benchmark page
 1001.1343.pdf	shares 2 runs of words with a benchmark page
 1001.1349.pdf	shares 2 runs of words with a benchmark page
+1001.1381.pdf	shares 20 runs of words with a benchmark page
 1001.1411.pdf	shares 4 runs of words with a benchmark page
 1001.1415.pdf	shares 6 runs of words with a benchmark page
 1001.1439.pdf	shares 2 runs of words with a benchmark page
@@ -71,6 +132,8 @@ document	why
 1001.1506.pdf	shares 3 runs of words with a benchmark page
 1001.1545.pdf	shares 2 runs of words with a benchmark page
 1001.1552.pdf	shares 2 runs of words with a benchmark page
+1001.1563.pdf	shares 13 runs of words with a benchmark page
+1001.1566.pdf	shares 14 runs of words with a benchmark page
 1001.1574.pdf	shares 2 runs of words with a benchmark page
 1001.1590.pdf	shares 2 runs of words with a benchmark page
 1001.1644.pdf	shares 4 runs of words with a benchmark page
@@ -80,16 +143,17 @@ document	why
 1001.1732.pdf	shares 5 runs of words with a benchmark page
 1001.1811.pdf	shares 3 runs of words with a benchmark page
 1001.1910.pdf	shares 2 runs of words with a benchmark page
-1001.1942.pdf	shares 9 runs of words with a benchmark page
+1001.1942.pdf	shares 10 runs of words with a benchmark page
 1001.1983.pdf	shares 3 runs of words with a benchmark page
 1001.1999.pdf	shares 6 runs of words with a benchmark page
+1001.2023.pdf	a benchmark names one of its pages
 1001.2053.pdf	shares 6 runs of words with a benchmark page
 1001.2199.pdf	shares 2 runs of words with a benchmark page
 1001.2201.pdf	shares 4 runs of words with a benchmark page
 1001.2207.pdf	shares 2 runs of words with a benchmark page
 1001.2228.pdf	shares 2 runs of words with a benchmark page
 1001.2239.pdf	shares 2 runs of words with a benchmark page
-1001.2254.pdf	shares 2 runs of words with a benchmark page
+1001.2254.pdf	shares 12 runs of words with a benchmark page
 1001.2365.pdf	shares 5 runs of words with a benchmark page
 1001.2392.pdf	shares 3 runs of words with a benchmark page
 1001.2399.pdf	shares 3 runs of words with a benchmark page
@@ -99,11 +163,12 @@ document	why
 1001.2462.pdf	shares 6 runs of words with a benchmark page
 1001.2475.pdf	shares 3 runs of words with a benchmark page
 1001.2527.pdf	shares 2 runs of words with a benchmark page
+1001.2546.pdf	shares 12 runs of words with a benchmark page
 1001.2575.pdf	shares 2 runs of words with a benchmark page
 1001.2592.pdf	shares 3 runs of words with a benchmark page
 1001.2600.pdf	shares 2 runs of words with a benchmark page
 1001.2625.pdf	shares 2 runs of words with a benchmark page
-1001.2669.pdf	shares 9 runs of words with a benchmark page
+1001.2669.pdf	a benchmark names one of its pages
 1001.2684.pdf	shares 2 runs of words with a benchmark page
 1001.2741.pdf	shares 2 runs of words with a benchmark page
 1001.2814.pdf	shares 4 runs of words with a benchmark page
@@ -113,13 +178,16 @@ document	why
 1001.2894.pdf	shares 2 runs of words with a benchmark page
 1001.2903.pdf	shares 2 runs of words with a benchmark page
 1001.2918.pdf	shares 3 runs of words with a benchmark page
+1001.3009.pdf	shares 17 runs of words with a benchmark page
 1001.3018.pdf	shares 3 runs of words with a benchmark page
-1001.3078.pdf	shares 18 runs of words with a benchmark page
+1001.3071.pdf	shares 11 runs of words with a benchmark page
+1001.3078.pdf	shares 19 runs of words with a benchmark page
 1001.3089.pdf	shares 2 runs of words with a benchmark page
 1001.3103.pdf	shares 2 runs of words with a benchmark page
 1001.3145.pdf	shares 2 runs of words with a benchmark page
 1001.3146.pdf	shares 2 runs of words with a benchmark page
 1001.3169.pdf	shares 5 runs of words with a benchmark page
+1001.3179.pdf	shares 13 runs of words with a benchmark page
 1001.3181.pdf	shares 6 runs of words with a benchmark page
 1001.3247.pdf	shares 3 runs of words with a benchmark page
 1001.3309.pdf	shares 2 runs of words with a benchmark page
@@ -127,6 +195,7 @@ document	why
 1001.3325.pdf	shares 3 runs of words with a benchmark page
 1001.3343.pdf	shares 2 runs of words with a benchmark page
 1001.3389.pdf	shares 2 runs of words with a benchmark page
+1001.3421.pdf	a benchmark names one of its pages
 1001.3527.pdf	shares 4 runs of words with a benchmark page
 1001.3618.pdf	shares 2 runs of words with a benchmark page
 1001.3704.pdf	shares 2 runs of words with a benchmark page
@@ -146,17 +215,19 @@ document	why
 1002.0542.pdf	shares 2 runs of words with a benchmark page
 1002.0595.pdf	shares 3 runs of words with a benchmark page
 1002.0652.pdf	shares 3 runs of words with a benchmark page
-1002.0657.pdf	shares 2 runs of words with a benchmark page
-1002.0846.pdf	shares 3 runs of words with a benchmark page
+1002.0657.pdf	shares 13 runs of words with a benchmark page
+1002.0846.pdf	shares 16 runs of words with a benchmark page
+1002.0896.pdf	a benchmark names one of its pages
 1002.0900.pdf	shares 6 runs of words with a benchmark page
 1002.1111.pdf	shares 2 runs of words with a benchmark page
 1002.1141.pdf	shares 5 runs of words with a benchmark page
 1002.1227.pdf	shares 2 runs of words with a benchmark page
 1002.1477.pdf	shares 2 runs of words with a benchmark page
 1002.1601.pdf	shares 3 runs of words with a benchmark page
-1002.1708.pdf	shares 2 runs of words with a benchmark page
+1002.1708.pdf	shares 16 runs of words with a benchmark page
+1002.1990.pdf	shares 10 runs of words with a benchmark page
 1002.2102.pdf	shares 2 runs of words with a benchmark page
-1002.2315.pdf	shares 9 runs of words with a benchmark page
+1002.2315.pdf	shares 13 runs of words with a benchmark page
 1002.2525.pdf	shares 3 runs of words with a benchmark page
 1002.2589.pdf	shares 4 runs of words with a benchmark page
 1002.2824.pdf	shares 8 runs of words with a benchmark page
@@ -171,31 +242,34 @@ document	why
 1002.4705.pdf	shares 2 runs of words with a benchmark page
 1002.4760.pdf	shares 6 runs of words with a benchmark page
 1002.4764.pdf	shares 3 runs of words with a benchmark page
-1008.2598.pdf	shares 5 runs of words with a benchmark page
+1008.2598.pdf	shares 11 runs of words with a benchmark page
 10332688_AdobeOCR.pdf	shares 3 runs of words with a benchmark page
 10561734_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
-10619000_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
+10619000_AdobeOCR.pdf	shares 14 runs of words with a benchmark page
 10698314_AdobeOCR.pdf	shares 11 runs of words with a benchmark page
 1101.1893.pdf	shares 6 runs of words with a benchmark page
-1105.1279.pdf	shares 3 runs of words with a benchmark page
+1105.1279.pdf	shares 30 runs of words with a benchmark page
 1111.3659.pdf	shares 7 runs of words with a benchmark page
-1201.4397.pdf	shares 5 runs of words with a benchmark page
-1205.2026.pdf	shares 2 runs of words with a benchmark page
+1201.4397.pdf	shares 18 runs of words with a benchmark page
+1205.2026.pdf	shares 10 runs of words with a benchmark page
 1206.2292.pdf	shares 2 runs of words with a benchmark page
 1207.0187.pdf	shares 3 runs of words with a benchmark page
-1207.7098.pdf	shares 6 runs of words with a benchmark page
-1209.4687.pdf	shares 4 runs of words with a benchmark page
-1210.5663.pdf	shares 2 runs of words with a benchmark page
+1207.7098.pdf	shares 48 runs of words with a benchmark page
+1209.4687.pdf	shares 10 runs of words with a benchmark page
+1210.5663.pdf	shares 35 runs of words with a benchmark page
 1211.7332.pdf	shares 2 runs of words with a benchmark page
-1301.5510.pdf	shares 6 runs of words with a benchmark page
+1301.5510.pdf	shares 10 runs of words with a benchmark page
 1303.6598.pdf	shares 2 runs of words with a benchmark page
 1401.8236.pdf	shares 6 runs of words with a benchmark page
 1407.2292.pdf	shares 6 runs of words with a benchmark page
 1408.1906.pdf	shares 2 runs of words with a benchmark page
 1408.5954.pdf	shares 2 runs of words with a benchmark page
+1410.5885.pdf	a benchmark names one of its pages
 1410.6758.pdf	shares 3 runs of words with a benchmark page
-1411.2056.pdf	shares 3 runs of words with a benchmark page
+1411.2056.pdf	shares 11 runs of words with a benchmark page
 1501.05033.pdf	shares 7 runs of words with a benchmark page
+1503.05621.pdf	a benchmark names one of its pages
+1504.02490.pdf	a benchmark names one of its pages
 1505.04453.pdf	shares 2 runs of words with a benchmark page
 1506.00246.pdf	shares 6 runs of words with a benchmark page
 1506.06795.pdf	shares 5 runs of words with a benchmark page
@@ -213,33 +287,39 @@ document	why
 1607.00035.pdf	shares 2 runs of words with a benchmark page
 1609.00710.pdf	shares 2 runs of words with a benchmark page
 1609.06775.pdf	shares 2 runs of words with a benchmark page
-1610.00039.pdf	shares 2 runs of words with a benchmark page
+1610.00039.pdf	shares 30 runs of words with a benchmark page
 1610.02218.pdf	shares 2 runs of words with a benchmark page
 1611.06217.pdf	shares 4 runs of words with a benchmark page
 1703.02733.pdf	shares 2 runs of words with a benchmark page
 1704.06780.pdf	shares 2 runs of words with a benchmark page
 1704.06854.pdf	shares 3 runs of words with a benchmark page
 1706.01240.pdf	shares 3 runs of words with a benchmark page
-1706.06351.pdf	shares 2 runs of words with a benchmark page
+1706.06351.pdf	shares 11 runs of words with a benchmark page
 1709.08791.pdf	shares 3 runs of words with a benchmark page
-1710.03492.pdf	shares 3 runs of words with a benchmark page
+1710.03492.pdf	shares 11 runs of words with a benchmark page
 20020147433_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
-20040220262_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
-20050074487_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
+20030104041_AdobeOCR.pdf	shares 506 runs of words with a benchmark page
+20030124176_AdobeOCR.pdf	shares 168 runs of words with a benchmark page
+20040220262_AdobeOCR.pdf	shares 228 runs of words with a benchmark page
+20050074487_AdobeOCR.pdf	shares 16 runs of words with a benchmark page
 20080188162_AdobeOCR.pdf	shares 3 runs of words with a benchmark page
 20090042123_AdobeOCR.pdf	shares 4 runs of words with a benchmark page
+20090197849_AdobeOCR.pdf	a benchmark names one of its pages
+20090317453_AdobeOCR.pdf	shares 524 runs of words with a benchmark page
 20100266955_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 20110008728_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 20110245219_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
+20120220962_AdobeOCR.pdf	shares 216 runs of words with a benchmark page
+20140199617_AdobeOCR.pdf	shares 21 runs of words with a benchmark page
 20160038628_AdobeOCR.pdf	shares 4 runs of words with a benchmark page
 20160228594_AdobeOCR.pdf	shares 20 runs of words with a benchmark page
 20190204738_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 20190235380_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 20200223796_AdobeOCR.pdf	shares 3 runs of words with a benchmark page
-20200246423_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
-20200379345_AdobeOCR.pdf	shares 11 runs of words with a benchmark page
+20200246423_AdobeOCR.pdf	shares 61 runs of words with a benchmark page
+20200379345_AdobeOCR.pdf	shares 20 runs of words with a benchmark page
 20210033969_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
-5925690_AdobeOCR.pdf	shares 4 runs of words with a benchmark page
+5925690_AdobeOCR.pdf	shares 14 runs of words with a benchmark page
 6500796_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 6537456_AdobeOCR.pdf	shares 3 runs of words with a benchmark page
 7504193_AdobeOCR.pdf	shares 5 runs of words with a benchmark page
@@ -247,74 +327,217 @@ document	why
 8138330_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 8298748_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 8852845_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
-8900791_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
+8900791_AdobeOCR.pdf	shares 14 runs of words with a benchmark page
+8927766_AdobeOCR.pdf	shares 33 runs of words with a benchmark page
 8968979_AdobeOCR.pdf	shares 10 runs of words with a benchmark page
 9052592_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 9097971_AdobeOCR.pdf	shares 4 runs of words with a benchmark page
 9164380_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 9221742_AdobeOCR.pdf	shares 11 runs of words with a benchmark page
+9323153_AdobeOCR.pdf	shares 11 runs of words with a benchmark page
 9468565_AdobeOCR.pdf	shares 2 runs of words with a benchmark page
 9703193_AdobeOCR.pdf	shares 8 runs of words with a benchmark page
 9717723_AdobeOCR.pdf	shares 5 runs of words with a benchmark page
 9869931_AdobeOCR.pdf	shares 6 runs of words with a benchmark page
-ASX_AGK.AX_2011.pdf	shares 3 runs of words with a benchmark page
-ASX_MIN_2014.pdf	shares 2 runs of words with a benchmark page
-ASX_MQA_2014.pdf	shares 3 runs of words with a benchmark page
-Air_Quality_Handbook_Appendices.pdf	shares 3 runs of words with a benchmark page
+AMEX_TTNP_2001.pdf	shares 36 runs of words with a benchmark page
+ASX_AAC_2013.pdf	shares 41 runs of words with a benchmark page
+ASX_AGK.AX_2011.pdf	shares 69 runs of words with a benchmark page
+ASX_AGK.AX_2012.pdf	shares 69 runs of words with a benchmark page
+ASX_ASX_2003.pdf	shares 398 runs of words with a benchmark page
+ASX_CAB_2001.pdf	shares 57 runs of words with a benchmark page
+ASX_CDD_2010.pdf	shares 20 runs of words with a benchmark page
+ASX_FXJ_2013.pdf	shares 45 runs of words with a benchmark page
+ASX_GNC_2001.pdf	shares 14 runs of words with a benchmark page
+ASX_HVN_2003.pdf	shares 325 runs of words with a benchmark page
+ASX_IFL_2012.pdf	shares 44 runs of words with a benchmark page
+ASX_ILF_2011.pdf	shares 12 runs of words with a benchmark page
+ASX_KAR_2011.pdf	shares 24 runs of words with a benchmark page
+ASX_KCN_2013.pdf	a benchmark names one of its pages
+ASX_KMD_2012.pdf	shares 35 runs of words with a benchmark page
+ASX_KMD_2013.pdf	shares 26 runs of words with a benchmark page
+ASX_MIN_2014.pdf	shares 22 runs of words with a benchmark page
+ASX_MLX_2011.pdf	shares 26 runs of words with a benchmark page
+ASX_MQA_2014.pdf	shares 34 runs of words with a benchmark page
+ASX_MRM_2000.pdf	a benchmark names one of its pages
+ASX_PRU_2011.pdf	shares 38 runs of words with a benchmark page
+ASX_RSG_2004.pdf	shares 325 runs of words with a benchmark page
+ASX_SBM_2004.pdf	shares 116 runs of words with a benchmark page
+ASX_SEA_2014.pdf	shares 20 runs of words with a benchmark page
+ASX_STO_2004.pdf	a benchmark names one of its pages
+ASX_SUL_2004.pdf	shares 10 runs of words with a benchmark page
+ASX_TCL_2001.pdf	shares 20 runs of words with a benchmark page
+ASX_VRL_2014.pdf	shares 23 runs of words with a benchmark page
+Air_Quality_Handbook_Appendices.pdf	shares 36 runs of words with a benchmark page
 Basic Italian.PDF	shares 4 runs of words with a benchmark page
+EN-01. Invitation to Tender e-submission_F-COD-20-T03.pdf	shares 89 runs of words with a benchmark page
+EN-Annex 1 - General Guidance on Europol Procurement Procedures.pdf	shares 15 runs of words with a benchmark page
+EN-Annex 2.1 - Overview of components.pdf	a benchmark names one of its pages
 EN-Annex IV Order_Form to FWC.pdf	shares 2 runs of words with a benchmark page
 EN-Equipment Layouts.pdf	shares 7 runs of words with a benchmark page
+EN-Invitation letter.pdf	shares 213 runs of words with a benchmark page
+EN-Invitation to Tender and Tender Specifications.pdf	shares 67 runs of words with a benchmark page
+EN-Invitation to tender 0142 signed.pdf	shares 93 runs of words with a benchmark page
+EN-Invitation to tender DPR_12924 Vaccine_Effectiveness.pdf	shares 88 runs of words with a benchmark page
+EN-Invitation to tender ECHA.2020.666.pdf	shares 84 runs of words with a benchmark page
+EN-Invitation to tender letter.pdf	shares 77 runs of words with a benchmark page
+EN-Invitation to tender.docx.pdf	shares 212 runs of words with a benchmark page
+EN-Invitation.pdf	shares 212 runs of words with a benchmark page
 EN-Lot1 Lot2 Vol1 Sec4 d4e techofferquestion en.pdf	shares 2 runs of words with a benchmark page
+EN-OC Invitation to tender_VIRTUAL OPENING Oct.2020.pdf	shares 82 runs of words with a benchmark page
+EN-OC Invitation to tender_VIRTUAL OPENING.pdf	shares 82 runs of words with a benchmark page
+EN-OC+Invitation+to+tender_+(1).pdf	shares 82 runs of words with a benchmark page
+EN-OJ_2021_DPR_23656_Invitation to tender.pdf	shares 88 runs of words with a benchmark page
+EN-OJ_2021_DPR_23669_Invitation to tender.pdf	shares 88 runs of words with a benchmark page
+EN-PP49_SES_RI_Strategy_invitation-to-tender-e-submission.pdf	shares 107 runs of words with a benchmark page
+EN-Procurement Document 3 - General Administrative And Submission Clauses (GASC).pdf	a benchmark names one of its pages
+EN-Tender specifications PART I-1.docx.pdf	shares 14 runs of words with a benchmark page
+EN-c4f_annexiitechspeciiitechoffer_en.pdf	shares 19 runs of words with a benchmark page
 EP2000001B1.pdf	shares 2 runs of words with a benchmark page
 FAA-H-8083-15B.pdf	shares 7 runs of words with a benchmark page
-FAA-H-8083-32-AMT-Powerplant-Vol-1.pdf	shares 26 runs of words with a benchmark page
-FAA-H-8083-6.pdf	shares 2 runs of words with a benchmark page
-IBM-i-s5445349.pdf	shares 5 runs of words with a benchmark page
+FAA-H-8083-16B.pdf	shares 11 runs of words with a benchmark page
+FAA-H-8083-32-AMT-Powerplant-Vol-1.pdf	shares 27 runs of words with a benchmark page
+FAA-H-8083-6.pdf	shares 19 runs of words with a benchmark page
+FABaumPflPrV.pdf	a benchmark names one of its pages
+FR-Projet de contrat-cadre 18-05-21.pdf	a benchmark names one of its pages
+FachbauTischlPrV.pdf	shares 17 runs of words with a benchmark page
+FachkLogSystPrV.pdf	shares 14 runs of words with a benchmark page
+FertigPlTischlPrV.pdf	shares 18 runs of words with a benchmark page
+FischWiMeistPrV.pdf	shares 12 runs of words with a benchmark page
+FleiAusbV_2005.pdf	shares 10 runs of words with a benchmark page
+IBM-i-s5445349.pdf	a benchmark names one of its pages
 KR100613317B1.pdf	shares 4 runs of words with a benchmark page
 MANAGEMENT OF GAMOBUDU LANDFILL_0.pdf	shares 2 runs of words with a benchmark page
 MongoDB-manual.pdf	shares 2 runs of words with a benchmark page
-NASDAQ_AGYS_2003.pdf	shares 2 runs of words with a benchmark page
+NASDAQ_ADTN_2013.pdf	shares 22 runs of words with a benchmark page
+NASDAQ_AGYS_2003.pdf	shares 54 runs of words with a benchmark page
+NASDAQ_ALGN_2002.pdf	shares 25 runs of words with a benchmark page
 NASDAQ_ASBC_2011.pdf	shares 2 runs of words with a benchmark page
+NASDAQ_ASTE_2002.pdf	shares 28 runs of words with a benchmark page
+NASDAQ_ATRI_2003.pdf	a benchmark names one of its pages
+NASDAQ_BNTC_2014.pdf	shares 20 runs of words with a benchmark page
+NASDAQ_BOKF_2001.pdf	shares 31 runs of words with a benchmark page
+NASDAQ_CAC_2002.pdf	shares 54 runs of words with a benchmark page
+NASDAQ_CTSH_2002.pdf	shares 29 runs of words with a benchmark page
+NASDAQ_CTSH_2004.pdf	shares 30 runs of words with a benchmark page
+NASDAQ_CTSH_2014.pdf	shares 10 runs of words with a benchmark page
 NASDAQ_CWCO_2000.pdf	shares 2 runs of words with a benchmark page
-NASDAQ_JBLU_2013.pdf	shares 3 runs of words with a benchmark page
+NASDAQ_DIOD_2004.pdf	shares 17 runs of words with a benchmark page
+NASDAQ_DLGS_2012.pdf	shares 55 runs of words with a benchmark page
+NASDAQ_FFIN_2002.pdf	a benchmark names one of its pages
+NASDAQ_JBLU_2013.pdf	shares 18 runs of words with a benchmark page
+NASDAQ_LARK_2012.pdf	shares 54 runs of words with a benchmark page
 NASDAQ_MANH_2003.pdf	shares 3 runs of words with a benchmark page
-NASDAQ_PCAR_2011.pdf	shares 3 runs of words with a benchmark page
+NASDAQ_MIDD_2004.pdf	shares 30 runs of words with a benchmark page
+NASDAQ_MORN_2010.pdf	shares 21 runs of words with a benchmark page
+NASDAQ_NATH_2004.pdf	shares 20 runs of words with a benchmark page
+NASDAQ_PCAR_2011.pdf	shares 16 runs of words with a benchmark page
 NASDAQ_PLCE_2001.pdf	shares 2 runs of words with a benchmark page
+NASDAQ_POWL_2002.pdf	shares 10 runs of words with a benchmark page
 NASDAQ_SANM_2004.pdf	shares 2 runs of words with a benchmark page
-NASDAQ_SWKS_2011.pdf	shares 4 runs of words with a benchmark page
+NASDAQ_SBGI_2010.pdf	shares 45 runs of words with a benchmark page
+NASDAQ_SWKS_2011.pdf	shares 31 runs of words with a benchmark page
+NASDAQ_UFPT_2014.pdf	shares 18 runs of words with a benchmark page
+NASDAQ_WWD_2002.pdf	shares 20 runs of words with a benchmark page
 NYSE_ACN_2001.pdf	shares 3 runs of words with a benchmark page
-NYSE_AEG_2013.pdf	shares 2 runs of words with a benchmark page
+NYSE_AEG_2003.pdf	shares 11 runs of words with a benchmark page
+NYSE_AEG_2010.pdf	shares 26 runs of words with a benchmark page
+NYSE_AEG_2013.pdf	shares 25 runs of words with a benchmark page
 NYSE_AEP_2004.pdf	shares 2 runs of words with a benchmark page
 NYSE_AIG_2011.pdf	shares 2 runs of words with a benchmark page
-NYSE_ARE_2004.pdf	shares 4 runs of words with a benchmark page
+NYSE_APH_2004.pdf	shares 18 runs of words with a benchmark page
+NYSE_ARE_2003.pdf	shares 21 runs of words with a benchmark page
+NYSE_ARE_2004.pdf	shares 17 runs of words with a benchmark page
 NYSE_AZ_2003.pdf	shares 3 runs of words with a benchmark page
+NYSE_BBW_2013.pdf	shares 12 runs of words with a benchmark page
+NYSE_BFS_2002.pdf	shares 13 runs of words with a benchmark page
+NYSE_BFS_2004.pdf	shares 12 runs of words with a benchmark page
+NYSE_B_2003.pdf	shares 11 runs of words with a benchmark page
+NYSE_CEC_2004.pdf	shares 10 runs of words with a benchmark page
+NYSE_CHT_2010.pdf	shares 54 runs of words with a benchmark page
+NYSE_CHT_2011.pdf	shares 54 runs of words with a benchmark page
+NYSE_CI_2012.pdf	shares 22 runs of words with a benchmark page
+NYSE_CLB_2013.pdf	shares 27 runs of words with a benchmark page
 NYSE_CLI_2002.pdf	shares 3 runs of words with a benchmark page
-NYSE_COF_2002.pdf	shares 2 runs of words with a benchmark page
-NYSE_EL_2003.pdf	shares 2 runs of words with a benchmark page
+NYSE_COF_2002.pdf	shares 10 runs of words with a benchmark page
+NYSE_CR_2012.pdf	shares 16 runs of words with a benchmark page
+NYSE_CWT_2001.pdf	shares 11 runs of words with a benchmark page
+NYSE_CYD_2013.pdf	shares 37 runs of words with a benchmark page
+NYSE_DAN_2014.pdf	shares 54 runs of words with a benchmark page
+NYSE_DOX_2013.pdf	shares 39 runs of words with a benchmark page
+NYSE_DRQ_2014.pdf	shares 17 runs of words with a benchmark page
+NYSE_DW_2003.pdf	shares 29 runs of words with a benchmark page
+NYSE_DY_2004.pdf	shares 13 runs of words with a benchmark page
+NYSE_EL_2003.pdf	shares 10 runs of words with a benchmark page
+NYSE_EME_2001.pdf	shares 20 runs of words with a benchmark page
+NYSE_EW_2001.pdf	shares 11 runs of words with a benchmark page
 NYSE_FBP_2001.pdf	shares 14 runs of words with a benchmark page
+NYSE_FCF_2001.pdf	shares 19 runs of words with a benchmark page
 NYSE_FCF_2002.pdf	shares 2 runs of words with a benchmark page
-NYSE_FMC_2010.pdf	shares 4 runs of words with a benchmark page
+NYSE_FCX_2004.pdf	shares 10 runs of words with a benchmark page
+NYSE_FC_2000.pdf	shares 23 runs of words with a benchmark page
+NYSE_FMC_2010.pdf	shares 52 runs of words with a benchmark page
 NYSE_F_2004.pdf	shares 2 runs of words with a benchmark page
+NYSE_GLW_2002.pdf	a benchmark names one of its pages
 NYSE_HIG_2003.pdf	shares 3 runs of words with a benchmark page
-NYSE_HNI_2003.pdf	shares 3 runs of words with a benchmark page
+NYSE_HL_2012.pdf	shares 12 runs of words with a benchmark page
+NYSE_HNI_2003.pdf	a benchmark names one of its pages
+NYSE_HP_2004.pdf	shares 46 runs of words with a benchmark page
+NYSE_HRL_2004.pdf	shares 25 runs of words with a benchmark page
+NYSE_HRL_2014.pdf	shares 18 runs of words with a benchmark page
+NYSE_HSC_2002.pdf	shares 11 runs of words with a benchmark page
 NYSE_HSC_2003.pdf	shares 4 runs of words with a benchmark page
 NYSE_HSC_2014.pdf	shares 2 runs of words with a benchmark page
 NYSE_IP_2004.pdf	shares 2 runs of words with a benchmark page
-NYSE_JPM_2011.pdf	shares 3 runs of words with a benchmark page
+NYSE_JPM_2011.pdf	shares 40 runs of words with a benchmark page
+NYSE_JWN_2003.pdf	shares 30 runs of words with a benchmark page
+NYSE_JWN_2014.pdf	a benchmark names one of its pages
+NYSE_LMT_2011.pdf	shares 54 runs of words with a benchmark page
 NYSE_MET_2012.pdf	shares 2 runs of words with a benchmark page
-NYSE_MKC_2004.pdf	shares 2 runs of words with a benchmark page
-NYSE_NEE_2011.pdf	shares 4 runs of words with a benchmark page
-NYSE_NNN_2013.pdf	shares 6 runs of words with a benchmark page
-NYSE_PNM_2003.pdf	shares 4 runs of words with a benchmark page
-NYSE_RCI_2013.pdf	shares 3 runs of words with a benchmark page
-NYSE_SMFG_2011.pdf	shares 2 runs of words with a benchmark page
+NYSE_MGM_2004.pdf	a benchmark names one of its pages
+NYSE_MKC_2004.pdf	shares 15 runs of words with a benchmark page
+NYSE_MSA_2011.pdf	a benchmark names one of its pages
+NYSE_MTX_2013.pdf	shares 54 runs of words with a benchmark page
+NYSE_MYE_2001.pdf	shares 14 runs of words with a benchmark page
+NYSE_NEE_2011.pdf	shares 21 runs of words with a benchmark page
+NYSE_NNN_2013.pdf	shares 38 runs of words with a benchmark page
+NYSE_NUS_2000.pdf	shares 15 runs of words with a benchmark page
+NYSE_NUS_2004.pdf	shares 15 runs of words with a benchmark page
+NYSE_NYT_2014.pdf	shares 54 runs of words with a benchmark page
+NYSE_PH_2001.pdf	shares 17 runs of words with a benchmark page
+NYSE_PNM_2003.pdf	shares 10 runs of words with a benchmark page
+NYSE_PSLV_2014.pdf	shares 54 runs of words with a benchmark page
+NYSE_RCI_2013.pdf	a benchmark names one of its pages
+NYSE_RDN_2001.pdf	shares 19 runs of words with a benchmark page
+NYSE_RELX_2003.pdf	shares 10 runs of words with a benchmark page
+NYSE_RSG_2004.pdf	a benchmark names one of its pages
+NYSE_SHW_2004.pdf	shares 33 runs of words with a benchmark page
+NYSE_SJM_2003.pdf	shares 23 runs of words with a benchmark page
+NYSE_SMFG_2011.pdf	a benchmark names one of its pages
+NYSE_SPG_2003.pdf	shares 16 runs of words with a benchmark page
 NYSE_SPG_2011.pdf	shares 4 runs of words with a benchmark page
+NYSE_SRI_2001.pdf	shares 46 runs of words with a benchmark page
+NYSE_SYK_2004.pdf	shares 21 runs of words with a benchmark page
 NYSE_TCB_2002.pdf	shares 2 runs of words with a benchmark page
+NYSE_TDS_2001.pdf	shares 18 runs of words with a benchmark page
+NYSE_TDW_2010.pdf	shares 10 runs of words with a benchmark page
+NYSE_TGT_2003.pdf	shares 16 runs of words with a benchmark page
+NYSE_TKR_2011.pdf	shares 54 runs of words with a benchmark page
+NYSE_TSS_2010.pdf	shares 11 runs of words with a benchmark page
+NYSE_USM_2003.pdf	shares 23 runs of words with a benchmark page
+NYSE_UTX_2011.pdf	shares 16 runs of words with a benchmark page
+NYSE_UTX_2012.pdf	shares 16 runs of words with a benchmark page
 NYSE_WAL_2014.pdf	shares 5 runs of words with a benchmark page
+NYSE_ZBH_2003.pdf	shares 54 runs of words with a benchmark page
+OTC_BRBS_2012.pdf	shares 53 runs of words with a benchmark page
+OTC_CABJF_2013.pdf	shares 10 runs of words with a benchmark page
 OTC_CRH.I_2012.pdf	shares 3 runs of words with a benchmark page
-OTC_FUJHY_2003.pdf	shares 6 runs of words with a benchmark page
+OTC_FUJHY_2003.pdf	shares 13 runs of words with a benchmark page
 OTC_JSGRY_2010.pdf	shares 3 runs of words with a benchmark page
-OTC_PMMAF_2004.pdf	shares 2 runs of words with a benchmark page
+OTC_NSANY_2004.pdf	a benchmark names one of its pages
+OTC_PMMAF_2004.pdf	shares 92 runs of words with a benchmark page
+OTC_SDXHF_2013.pdf	shares 12 runs of words with a benchmark page
+OTC_STKAF_2002.pdf	shares 94 runs of words with a benchmark page
+OTC_YRKB_2013.pdf	shares 110 runs of words with a benchmark page
 PLAW-116publ20.pdf	shares 4 runs of words with a benchmark page
 PLAW-116publ21.pdf	shares 3 runs of words with a benchmark page
 PLAW-116publ22.pdf	shares 27 runs of words with a benchmark page
@@ -331,32 +554,49 @@ PLAW-117publ11.pdf	shares 8 runs of words with a benchmark page
 PLAW-117publ7.pdf	shares 2 runs of words with a benchmark page
 PLAW-117publ8.pdf	shares 2 runs of words with a benchmark page
 PLAW-117publ9.pdf	shares 5 runs of words with a benchmark page
-TSX_4503_2014.pdf	shares 2 runs of words with a benchmark page
-TSX_CIX_2012.pdf	shares 2 runs of words with a benchmark page
-TSX_CSE_2013.pdf	shares 2 runs of words with a benchmark page
-TSX_HLF_2011.pdf	shares 3 runs of words with a benchmark page
-TSX_KMP_2013.pdf	shares 2 runs of words with a benchmark page
+Pascal - Manual & Report.pdf	shares 10 runs of words with a benchmark page
+TSX-V_CMD.V_2012.pdf	shares 56 runs of words with a benchmark page
+TSX_4503_2014.pdf	shares 19 runs of words with a benchmark page
+TSX_AKT_2013.pdf	shares 40 runs of words with a benchmark page
+TSX_ARX_2010.pdf	shares 12 runs of words with a benchmark page
+TSX_BMO_2002.pdf	shares 12 runs of words with a benchmark page
+TSX_CDD_2010.pdf	shares 41 runs of words with a benchmark page
+TSX_CIX_2012.pdf	shares 15 runs of words with a benchmark page
+TSX_CSE_2013.pdf	shares 45 runs of words with a benchmark page
+TSX_CUP_2011.pdf	shares 54 runs of words with a benchmark page
+TSX_HLF_2011.pdf	shares 19 runs of words with a benchmark page
+TSX_HLF_2013.pdf	shares 15 runs of words with a benchmark page
+TSX_H_2013.pdf	shares 14 runs of words with a benchmark page
+TSX_KMP_2013.pdf	a benchmark names one of its pages
+TSX_MRU-A_2014.pdf	shares 15 runs of words with a benchmark page
 TSX_PWF_2014.pdf	shares 3 runs of words with a benchmark page
+TSX_SRB_2014.pdf	shares 63 runs of words with a benchmark page
 TSX_Y_2012.pdf	shares 3 runs of words with a benchmark page
 WO2020081008A1.pdf	shares 2 runs of words with a benchmark page
 YF89YAfA9FHS0FoI2wkPp5f1CTE6K9Ur.pdf	shares 12 runs of words with a benchmark page
 aim_basic_w_chg_1_2_3_dtd_12-31-20.pdf	shares 7 runs of words with a benchmark page
-airplane_flying_handbook.pdf	shares 7 runs of words with a benchmark page
+airplane_flying_handbook.pdf	shares 33 runs of words with a benchmark page
 airship_pilot_manual.pdf	shares 28 runs of words with a benchmark page
 alaska-cdl-manual.pdf	shares 3 runs of words with a benchmark page
-amt_airframe_hb_vol_1.pdf	shares 46 runs of words with a benchmark page
-amt_airframe_hb_vol_2.pdf	shares 8 runs of words with a benchmark page
-amt_general_handbook.pdf	shares 16 runs of words with a benchmark page
+amt_airframe_hb_vol_1.pdf	shares 134 runs of words with a benchmark page
+amt_airframe_hb_vol_2.pdf	shares 16 runs of words with a benchmark page
+amt_general_handbook.pdf	shares 34 runs of words with a benchmark page
 aviation_instructors_handbook.pdf	shares 29 runs of words with a benchmark page
+cug-complete.pdf	a benchmark names one of its pages
 driver-handbook.pdf	shares 2 runs of words with a benchmark page
 faa-h-8083-13a.pdf	shares 3 runs of words with a benchmark page
-faa-h-8083-21.pdf	shares 3 runs of words with a benchmark page
+faa-h-8083-21.pdf	shares 11 runs of words with a benchmark page
 faa-h-8083-23-1.pdf	shares 3 runs of words with a benchmark page
 helicopter_flying_handbook.pdf	shares 4 runs of words with a benchmark page
 mc4_technical_manual.pdf	shares 3 runs of words with a benchmark page
-pilot_handbook.pdf	shares 3 runs of words with a benchmark page
+onkyo-pha1045.pdf	shares 18 runs of words with a benchmark page
+perl-all-en-5.8.5.pdf	shares 13 runs of words with a benchmark page
+pilot_handbook.pdf	shares 19 runs of words with a benchmark page
 prh_change1.pdf	shares 3 runs of words with a benchmark page
 python_howto-functional.pdf	shares 3 runs of words with a benchmark page
 python_howto-unicode.pdf	shares 6 runs of words with a benchmark page
-refman-8.0-en.pdf	shares 22 runs of words with a benchmark page
+refman-8.0-en.pdf	shares 48 runs of words with a benchmark page
+sg247938.pdf	a benchmark names one of its pages
 sg248366.pdf	shares 3 runs of words with a benchmark page
+sg248459.pdf	a benchmark names one of its pages
+uksi_20200117_en.pdf	shares 10 runs of words with a benchmark page
