@@ -16,8 +16,10 @@ import random
 import sys
 import threading
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import cv2
 import numpy as np
 import torch
 
@@ -41,12 +43,31 @@ def token_distance(a: list[str], b: list[str]) -> int:
     return distance(code(a), code(b))
 
 
-def load(folder: Path, limit: int = 0) -> list[tuple[np.ndarray, list[str]]]:
+class Packed:
+    """A picture of ink kept as a PNG file, about a tenth of its pixels, so that millions fit in memory."""
+
+    __slots__ = ("png", "shape")
+
+    def __init__(self, ink: np.ndarray):
+        self.shape = ink.shape
+        self.png = cv2.imencode(".png", ink, [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
+
+    def image(self) -> np.ndarray:
+        return cv2.imdecode(np.frombuffer(self.png, np.uint8), cv2.IMREAD_GRAYSCALE)
+
+
+def load(folder: Path, limit: int = 0, packed: bool = False) -> list[tuple]:
+    """The formulas of a folder of shards with their tokens, as pictures or packed ones."""
+
+    def one(shard):
+        return [(Packed(ink) if packed else ink, [sys.intern(t) for t in tokens(s)]) for ink, s, _ in read_shard(shard)]
+
     out = []
-    for shard in sorted(folder.glob("*.npz")):
-        out += [(ink, tokens(s)) for ink, s, _ in read_shard(shard)]
-        if limit and len(out) >= limit:
-            return out[:limit]
+    with ThreadPoolExecutor(8) as pool:
+        for some in pool.map(one, sorted(folder.glob("*.npz"))):
+            out += some
+            if limit and len(out) >= limit:
+                return out[:limit]
     return out
 
 
@@ -61,7 +82,7 @@ class Feed:
             for ink, ts in items:
                 ids = [index.get(t, -1) for t in ts]
                 if -1 not in ids and len(ids) < longest:
-                    kept.append((ink, np.array(ids + [END], np.int64)))
+                    kept.append((ink, np.array(ids + [END], np.int16)))
             print(f"  {name}: {len(kept):,} of {len(items):,} formulas, with known tokens only", flush=True)
             if kept:
                 self.sets.append((kept, share))
@@ -95,6 +116,7 @@ class Feed:
     def batch(self, some):
         images = []
         for ink, _ in some:
+            ink = ink.image() if isinstance(ink, Packed) else ink
             h, w = ink.shape
             top, bottom, left, right = (self.random.randint(1, MARGIN) for _ in range(4))
             images.append(ink[MARGIN - top : h - MARGIN + bottom, MARGIN - left : w - MARGIN + right])
@@ -119,7 +141,7 @@ class FormulaRun(LongRun):
         self.sets = {}
         for part in a.mix:
             name, share = part.split("=")
-            self.sets[name] = (load(FORMULAS / name / "train", a.limit), float(share))
+            self.sets[name] = (load(FORMULAS / name / "train", a.limit, packed=True), float(share))
         if saved.exists():
             vocabulary = json.loads(saved.read_text())
         else:

@@ -17,7 +17,6 @@ All matrices of the decoder are linear layers, so that they can have 8-bit weigh
     net.export().write("formula8.ntr")
 """
 
-import math
 from dataclasses import dataclass
 
 import numpy as np

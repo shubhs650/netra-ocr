@@ -126,7 +126,7 @@ def pmc(count: int = 1500) -> list[dict]:
     papers = {}
     for month in range(1, 13):
         for days in ("01 TO {0}-{1:02}-10", "11 TO {0}-{1:02}-20", "21 TO {0}-{1:02}-28"):
-            query = f'(LICENSE:"CC BY" OR LICENSE:"CC0") AND IN_EPMC:y AND LANG:eng AND (PUBLISHER:"Springer" OR PUBLISHER:"BMC" OR PUBLISHER:"Nature")'
+            query = '(LICENSE:"CC BY" OR LICENSE:"CC0") AND IN_EPMC:y AND LANG:eng AND (PUBLISHER:"Springer" OR PUBLISHER:"BMC" OR PUBLISHER:"Nature")'
             query += f" AND FIRST_PDATE:[{YEAR}-{month:02}-" + days.format(YEAR, month) + "]"
             url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=lite&pageSize=1000&query="
             try:

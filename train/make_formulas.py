@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Formulas for the formula reader, from the LaTeX sources of fetch_formulas.py.
 
+    python train/make_formulas.py check         leaves out papers that share text with a benchmark's page, by the
+                                                keys of benchmark/overlap.py: formulas_excluded.txt
     python train/make_formulas.py texts         the formulas of each paper in their plain form, which KaTeX
                                                 draws: DATA/formulas/texts/NAME.jsonl
-    python train/make_formulas.py draw [--each 2] [--limit N] [--name drawn --seed 1]
+    python train/make_formulas.py draw [--each 1] [--limit N] [--name drawn --seed 1]
                                                 each formula drawn by LaTeX in some of our fonts, as ink:
                                                 DATA/formulas/NAME/PART/NNNNN.npz, PART "train" or "test"
     python train/make_formulas.py look PART     a picture of some of them, with their LaTeX, for the eye
@@ -16,7 +18,6 @@ engine cuts its lines, give or take a third. Damage comes later, while training 
 import argparse
 import csv
 import dataclasses
-import gzip
 import json
 import multiprocessing
 import os
@@ -68,9 +69,78 @@ MOST_WIDTH, MOST_HEIGHT = 2000, 640
 SHARD = 4000
 
 
+EXCLUDED = SOURCES / "formulas_excluded.txt"  # papers that share text with a benchmark's page
+LICENCE = re.compile(r"licen[cs]|creative commons|permits unrestricted|open access", re.I)
+
+
 def rows() -> list[dict]:
+    left_out = set(EXCLUDED.read_text().split()) if EXCLUDED.exists() else set()
     with open(LIST) as f:
-        return list(csv.DictReader(f, delimiter="\t"))
+        return [r for r in csv.DictReader(f, delimiter="\t") if r["name"] not in left_out]
+
+
+def words_of(one: dict) -> str | None:
+    """The text of a paper without its formulas and commands, about as a page shows it."""
+    try:
+        if one["source"] == "pmc":
+            xml = (XML / f"{one['name']}.xml").read_text(errors="replace")
+            xml = re.sub(r"<(tex-math|mml:math|alternatives)\b.*?</\1>", " ", xml, flags=re.S)
+            return re.sub(r"<[^>]+>", " ", xml)
+        text = latex.flatten(latex.unpack(TEX / f"{one['name']}.src"))
+    except (OSError, EOFError, ValueError, RecursionError):
+        return None
+    parts, last = [], 0
+    for f in latex.formulas(text):
+        if f.start >= last:
+            parts.append(text[last : f.start])
+            last = f.end
+    text = "".join(parts) + text[last:]
+    return re.sub(r"\\[a-zA-Z@]+\*?|[{}]", " ", text)
+
+
+def shared_of(one: dict) -> tuple[str, list[tuple[int, int]] | None]:
+    """The runs of eight words of a paper's sentences that a benchmark's page has, as (sentence, key)."""
+    from netra.known import key, load, runs, says_something
+
+    text = words_of(one)
+    if text is None:
+        return one["name"], None
+    known = load()
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", " ".join(text.split())) if not LICENCE.search(s)]
+    found = [(i, key(run)) for i, s in enumerate(sentences) for run in runs(s) if says_something(run)]
+    if not found:
+        return one["name"], []
+    values = np.array([k for _, k in found], np.uint64)
+    at = np.minimum(np.searchsorted(known, values), len(known) - 1)
+    return one["name"], [found[j] for j in np.flatnonzero(known[at] == values)]
+
+
+def check(a):
+    """Leaves out papers that have two sentences or more in common with a benchmark's page. A run of words that
+    three papers of ours or more share with one is a set phrase, as of a publisher or a funder, and doesn't count."""
+    from netra.known import FILE
+
+    if not FILE.exists():
+        sys.exit(f"{FILE} is missing: benchmark/overlap.py --keys makes it")
+    todo = [r for r in rows() if (TEX / f"{r['name']}.src").exists() or (XML / f"{r['name']}.xml").exists()]
+    shared, papers, counts = {}, Counter(), Counter()
+    with multiprocessing.Pool(a.cores) as pool:
+        for name, found in pool.imap_unordered(shared_of, todo, chunksize=4):
+            if found is None:
+                counts["unreadable"] += 1
+                continue
+            shared[name] = found
+            papers.update({k for _, k in found})
+    found = []
+    for name, pairs in shared.items():
+        sentences = {i for i, k in pairs if papers[k] < 3}
+        counts["shared" if len(sentences) >= 2 else "one sentence" if sentences else "clean"] += 1
+        if len(sentences) >= 2:
+            found.append(name)
+    counts["set phrases"] = sum(n >= 3 for n in papers.values())
+    before = set(EXCLUDED.read_text().split()) if EXCLUDED.exists() else set()
+    EXCLUDED.write_text("".join(f"{n}\n" for n in sorted(before | set(found))))
+    print(dict(counts), "left out:", sorted(found))
 
 
 # The plain forms -------------------------------------------------------------------------------------------------
@@ -239,7 +309,7 @@ def draw_chunk(job) -> list[tuple[np.ndarray, str, str, str]]:
 def chosen(part: str, each: int, limit: int, seed: int) -> list[tuple[str, str]]:
     """Formulas to draw, `each` times each, and short ones that are in many papers only so often."""
     names = [r["name"] for r in rows() if (r["split"] == "test") == (part == "test")]
-    seen, papers = Counter(), Counter()
+    papers = Counter()
     kinds = {}
     for name in names:
         path = OUT / "texts" / f"{name}.jsonl"
@@ -322,17 +392,17 @@ def look(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("step", choices=("texts", "draw", "look"))
+    p.add_argument("step", choices=("check", "texts", "draw", "look"))
     p.add_argument("part", nargs="?", default="train")
     p.add_argument("--cores", type=int, default=os.cpu_count())
-    p.add_argument("--each", type=int, default=2, help="drawings of each formula, in other fonts")
+    p.add_argument("--each", type=int, default=1, help="drawings of each formula, in other fonts")
     p.add_argument("--limit", type=int, default=0, help="at most so many formulas for training, a tenth for tests")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--name", default="drawn", help="the folder, for another drawing with another --seed")
     p.add_argument("--count", type=int, default=40)
     p.add_argument("--out", default="/tmp/formulas.png")
     a = p.parse_args()
-    {"texts": texts, "draw": draw, "look": look}[a.step](a)
+    {"check": check, "texts": texts, "draw": draw, "look": look}[a.step](a)
 
 
 if __name__ == "__main__":
