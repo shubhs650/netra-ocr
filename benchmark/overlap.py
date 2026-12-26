@@ -6,7 +6,8 @@ usage: overlap.py FOLDER ...
 Each FOLDER holds lines that training reads, as shards of train/make_lines.py. This prints each run of
 eight words that such a line shares with a page, so that a person can tell set phrases, such as licence
 notes, from a document that is in both. It only reads, and nothing it prints may reach training. Needs
-data.py's pages, and pdftotext for the text of olmOCR-bench's PDFs.
+data.py's pages, and pdftotext for the text of the PDFs of olmOCR-bench and ParseBench. The full sets
+count too if they are there.
 """
 
 import json
@@ -40,9 +41,10 @@ def benchmark() -> dict[str, set[str]]:
     whole = DATA / "bhl-full/truth.json"
     for page, truth in json.loads((whole if whole.exists() else DATA / "bhl/truth.json").read_text()).items():
         add("bhl/" + page, truth["text"])
-    for path in sorted((DATA / "olmocr/pdfs").rglob("*.pdf")):
-        text = subprocess.run(["pdftotext", "-q", path, "-"], capture_output=True).stdout
-        add("olmocr/" + path.name, text.decode(errors="replace"))
+    for name in ("olmocr", "parsebench"):
+        for path in sorted((DATA / name).rglob("*.pdf")):
+            text = subprocess.run(["pdftotext", "-q", path, "-"], capture_output=True).stdout
+            add(f"{name}/{path.name}", text.decode(errors="replace"))
     # Scans have no text of their own, so take what the tests ask for.
     for path in sorted((DATA / "olmocr").glob("*.jsonl")):
         for test in map(json.loads, path.read_text().splitlines()):
