@@ -1,0 +1,108 @@
+# Regions and tables
+
+Two networks look at a page after its lines are read. The **page network** finds the regions: paragraphs, headings,
+tables, pictures and so on. The **table network** gets each table that it found, and finds rows, columns, merged
+cells and the rows that are heads.
+
+They are used if `regions.ntr` and `grid.ntr` lie in the folder of the models. Without the first, the decision
+trees of `structure.ntr` do this work, as in all versions up to 0.6. Without the second, the trees find the cells
+of a table. **Neither has been trained yet**: that needs a GPU, and [GPU_PLAN.md](GPU_PLAN.md) has the plan. What is
+here is the data, the training, and the engine's part, tried out with random weights.
+
+| | Python | Engine |
+| --- | --- | --- |
+| Networks | `train/netra/layoutnets.py` | any network runs on `src/net.rs` |
+| From maps to regions | `train/netra/regions.py` | `src/regions.rs` |
+| From maps to rows and columns | `train/netra/grids.py` | `src/grid.rs` |
+| From both to the parts of a page | `train/netra/sight.py` | `src/sight.rs` |
+| Data | `train/make_layout_pages.py`, `make_grids.py`, `make_paper_regions.py` | |
+| Training | `train/train_layout.py`, `train/train_grid.py` | |
+
+`tests/sight.rs` compares the two on random maps, and on a page and its networks from start to end.
+
+## The page network
+
+**In:** the page's ink at 100 dpi, as the line finder gets it, but upright and straight, and without its empty
+margins. A page over 1.25 million pixels gets smaller. Sides are multiples of 32.
+
+**Out:** 19 maps with a cell for each 8 x 8 pixels.
+
+| Maps | What |
+| --- | --- |
+| 0 to 11 | A score for each kind: text, title, heading, item, caption, note, table, contents, formula, picture, header, footer |
+| 12 to 15 | How far the region's left, top, right and bottom are from the cell's middle, as roots of numbers of cells |
+| 16 | How well these four fit |
+| 17, 18 | Whether the left and the right half of the cell are part of a formula inside a line |
+
+**Decoding:** each cell votes for a box, with the root of its score times its fit. The surest box takes all votes of
+its kind that overlap it by 60%, and so on. Then a region that lies in a surer table or picture goes, and of two in
+the same place the surer one stays.
+
+**Then** each line goes to the region that has most of it, and each region is a part of the page. Lines without a
+region stay as they were. Headers and footers don't come into the text. The formulas inside lines are for the
+formula network.
+
+## The table network
+
+**In:** the table with some of the page around it, scaled so that its lines are 12 pixels high, up to 1.6 million
+pixels. In training they are 8.5 to 15 pixels high.
+
+**Out:** 10 maps with a cell for each 4 x 4 pixels. Bands lie between two rows or two columns, where nothing is
+printed. Of each two maps, one is for the first half of the 4 pixels and one for the second.
+
+| Maps | What |
+| --- | --- |
+| 0, 1 | Bands between rows, through the whole table |
+| 2, 3 | Bands between columns |
+| 4, 5 | Borders between rows: the same bands, but they stop where a merged cell reaches over them |
+| 6, 7 | Borders between columns |
+| 8 | Inside of the table |
+| 9 | Rows that are heads |
+
+**Decoding:** the mean of a band's map along the table tells whether a band is there, so a single weak place does no
+harm. Then each piece of each band, between two bands of the other kind, is a border or not. Where borders are
+missing, the cells are one, and grow until they are a rectangle. The words of the lines go into the cells by their
+middles.
+
+Both networks have layers that give each pixel the mean of its whole row and its whole column (`MEAN_ACROSS` and
+`MEAN_DOWN` in [WEIGHTS_FORMAT.md](WEIGHTS_FORMAT.md)). For a table, what matters is whether anything in the whole row
+stands in the way.
+
+## Sizes
+
+With 8-bit weights, on one AVX2 core of the machine in [PERF_LOG.md](PERF_LOG.md), with random weights. The page has
+1088 x 800 pixels, and the table 512 x 1088, which is one over half a page.
+
+TABLE_HERE
+
+## What they learn from
+
+| Source | Pages or tables | Labels |
+| --- | --- | --- |
+| DocLayNet | 69,000 pages of reports, manuals, patents, laws, papers and tenders | Drawn by people |
+| PubTables-1M | about 500,000 tables of papers | From the papers' XML, by its authors |
+| FinTabNet.c | about 78,000 tables of annual reports | From the reports' HTML, by its authors |
+| PubMed Central, 2026 | about 50,000 pages and 7,000 tables of 4,000 papers | From the papers' XML, by us |
+| arXiv, 2026 | pages with formulas | From the papers' TeX, by `train/make_formulas.py` |
+
+[DATA_LICENSES.md](../DATA_LICENSES.md) has the licences. Documents that share two runs of eight words with a page of
+a benchmark stay out; `benchmark/overlap.py --documents` finds them, and `train/data_sources/excluded_*.tsv` lists them.
+
+A source tells some kinds only. DocLayNet has no formulas inside lines, and our papers don't say where pictures
+are. So each page lists the kinds that it tells of (`known`), and the others don't count there.
+
+## Training
+
+```bash
+python train/make_layout_pages.py fetch                             # 8 GB
+python train/make_layout_pages.py make --split train --workers 8    # an hour or two
+python train/train_layout.py --run page-m --hours 6 --mix doclaynet-train=4 papers-train=4 arxiv-math=1
+python train/train_grid.py --run grid-m --hours 8 --mix pubtables-train=3 fintabnet-train=1 papers-train=1
+```
+
+Both write the engine's weights at each check: copy `regions.ntr` or `grid.ntr` from the run's folder into a folder
+with the other models. The checks give these numbers:
+
+- **Pages:** the mean precision of the boxes for each kind (mAP, at overlaps from 50 to 95%, as in COCO).
+- **Tables:** how many have all rows right, all columns, all merged cells, all of these ("whole"), and all heads. A
+  row counts as right if each band lies where it should.

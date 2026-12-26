@@ -4,8 +4,10 @@
     python train/train_grid.py --run NAME --arch grid-m --hours 8 --mix pubtables-train=4 fintabnet-train=1
 
 `--mix` names folders in DATA/grids, which make_grids.py and others wrote, and how often to draw from each.
+Folders that aren't there, or are empty, are left out.
 """
 
+import itertools
 import math
 import sys
 from functools import partial
@@ -21,7 +23,7 @@ from netra.graph import Net  # noqa: E402
 from netra.layoutnets import COLUMN_BAND, COLUMN_BORDER, GRID_NETWORKS, HEAD, INSIDE, ROW_BAND, ROW_BORDER  # noqa: E402
 from netra.longrun import LongRun  # noqa: E402
 from netra.paths import DATA  # noqa: E402
-from netra.picturebatches import PageWear, batches, size_above  # noqa: E402
+from netra.picturebatches import PageWear, batches, shares_of, size_above  # noqa: E402
 
 LOW, HIGH = 8.5, 15.0  # pixels: how high a line of text gets in training
 MOST_PIXELS = 1_600_000
@@ -59,8 +61,6 @@ def source(shares: dict[str, float], seed: int):
     names = list(shares)
     parts = np.array([shares[name] for name in names]) / sum(shares.values())
     files = {name: sorted((DATA / "grids" / name).glob("*.npz")) for name in names}
-    if empty := [name for name, found in files.items() if not found]:
-        raise SystemExit(f"nothing in {empty}")
     open_shards = {name: [] for name in names}  # each with the order of the tables that are left
     while True:
         name = names[random.choice(len(names), p=parts)]
@@ -102,14 +102,35 @@ def losses(scores: torch.Tensor, wanted: torch.Tensor, counts: torch.Tensor) -> 
 WEIGHTS = {"lines": 2.0, "bands": 0.25, "borders": 0.5, "inside": 0.5, "head": 0.5}
 
 
+def measure(look, names: list[str], count: int, height: float) -> dict:
+    """How many of the first `count` tables of each folder `look` gets right, which gives the maps for an image. The
+    parts are rows, columns, merged cells, all three, and heads. `height` is that of a line in the image."""
+    result = {}
+    for name in shares_of(names, DATA / "grids"):
+        tables = (table for path in sorted((DATA / "grids" / name).glob("*.npz")) for table in grids.read(path))
+        right = []
+        for table in itertools.islice(tables, count):
+            scale = height / table.height
+            scale *= math.sqrt(MOST_PIXELS / max(MOST_PIXELS, table.image.size * scale * scale))
+            t = table.scaled(scale, scale)
+            maps = look(np.pad(t.image, [(0, -v % grids.MULTIPLE) for v in t.image.shape]))
+            right.append(grids.compare(t, grids.decode(maps, t.box)))
+        for what, value in zip(("rows", "columns", "cells", "whole", "heads"), 100 * np.mean(right, 0)):
+            result[f"{name} {what}"] = round(float(value), 2)
+    # All sets count the same.
+    result["score"] = 100 - float(np.mean([v for k, v in result.items() if k.endswith("whole")]))
+    return result
+
+
 class GridRun(LongRun):
     def __init__(self, a):
         torch.manual_seed(a.seed)
         super().__init__(a, Net(GRID_NETWORKS[a.arch]()))
+        torch.backends.cudnn.benchmark = False  # tables come in hundreds of sizes, and each would be tried out
         self.wear = PageWear(self.device, a.seed)
 
     def batches(self):
-        shares = {name: float(share) for name, share in (part.split("=") for part in self.a.mix)}
+        shares = shares_of(self.a.mix, DATA / "grids")
         return batches(partial(source, shares), self.a.pixels, self.a.seed * 1000 + self.step, self.a.loaders)
 
     def loss(self, batch):
@@ -124,33 +145,8 @@ class GridRun(LongRun):
         named = losses(scores.float(), wanted.float().div_(255), counts)
         return sum(WEIGHTS[k] * v for k, v in named.items()), n, named
 
-    @torch.no_grad()
     def check(self) -> dict:
-        result = {}
-        for name in self.a.check:
-            right, count = np.zeros(5), 0
-            for path in sorted((DATA / "grids" / name).glob("*.npz")):
-                for table in grids.read(path):
-                    if count == self.a.check_tables:
-                        break
-                    right += self.right(table)
-                    count += 1
-            for what, value in zip(("rows", "columns", "cells", "whole", "heads"), 100 * right / max(count, 1)):
-                result[f"{name} {what}"] = round(float(value), 2)
-        # All sets count the same.
-        result["score"] = 100 - float(np.mean([v for k, v in result.items() if k.endswith("whole")]))
-        return result
-
-    def right(self, table: grids.Table) -> np.ndarray:
-        """Which parts of a table the network gets right: rows, columns, merged cells, all three, and heads."""
-        scale = self.a.height / table.height
-        scale *= math.sqrt(MOST_PIXELS / max(MOST_PIXELS, table.image.size * scale * scale))
-        t = table.scaled(scale, scale)
-        image = np.pad(t.image, [(0, -v % grids.MULTIPLE) for v in t.image.shape])
-        x = torch.from_numpy(image[None, None].astype(np.float32) / 255).to(self.device, memory_format=torch.channels_last)
-        with self.precision():
-            maps = self.net(x)
-        return grids.compare(t, grids.decode(maps[0].float().cpu().numpy(), t.box))
+        return measure(self.look, self.a.check, self.a.check_count, self.a.height)
 
     def export(self):
         self.net.export({"model": "grid", "arch": self.a.arch, "steps": str(self.step)}).write(self.folder / "grid.ntr")
@@ -161,7 +157,7 @@ def main():
     p.add_argument("--arch", default="grid-m", choices=list(GRID_NETWORKS))
     p.add_argument("--mix", nargs="+", required=True, metavar="NAME=SHARE")
     p.add_argument("--check", nargs="+", default=["pubtables-val"], help="folders to measure on")
-    p.add_argument("--check-tables", type=int, default=500, help="of each folder")
+    p.add_argument("--check-count", type=int, default=500, help="of each folder")
     p.add_argument("--height", type=float, default=12.0, help="of a line of text in the checks, in pixels")
     p.add_argument("--pixels", type=int, default=6_000_000, help="of a batch")
     p.add_argument("--wear", type=float, default=0.8, help="the most damage, up to 1")

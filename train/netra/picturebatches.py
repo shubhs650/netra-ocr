@@ -7,6 +7,7 @@ arrays, whose first is the picture [h, w] in its final size.
 """
 
 import math
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -14,6 +15,17 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader, IterableDataset, get_worker_info
 
 from .wear import Wear
+
+
+def shares_of(names: list[str], parent: Path) -> dict[str, float]:
+    """The folders in `parent` that have files, of NAME=SHARE or NAME, with their shares."""
+    given = {name: float(share or 1) for name, _, share in (one.partition("=") for one in names)}
+    there = {name: share for name, share in given.items() if next((parent / name).glob("*.npz"), None)}
+    if missing := given.keys() - there.keys():
+        print(f"{parent} has nothing in {', '.join(sorted(missing))}", flush=True)
+    if not there:
+        raise SystemExit("there is nothing to learn from")
+    return there
 
 
 def size_above(n: int) -> int:

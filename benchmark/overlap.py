@@ -7,7 +7,8 @@ usage: overlap.py FOLDER ...
 Each FOLDER holds lines that training reads, as shards of train/make_lines.py. This prints each run of
 eight words that such a line shares with a page, so that a person can tell set phrases, such as licence
 notes, from a document that is in both. It only reads, and nothing it prints may reach training. Needs
-data.py's pages (`omnidoc`, `bhl` and `olmocr-full`), and pdftotext for the text of olmOCR-bench's PDFs.
+data.py's pages (`omnidoc`, `bhl` and `olmocr-full`), and pdftotext for the text of olmOCR-bench's PDFs. The
+two versions of ParseBench count too, if folders called `parsebench*` have their files.
 
 The second form is for sets that are older than the benchmarks, such as DocLayNet. It reads lines with a
 document's name, a tab and some of its text, and writes the documents that share at least LEAST runs (default
@@ -20,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +46,25 @@ def omnidoc_texts():
                     yield f"omnidoc/{number}", text
 
 
+def parsebench_texts():
+    """The text of ParseBench's pages, in both versions, and all that its tests say."""
+    for folder in sorted(DATA.glob("parsebench*")):
+        files = sorted(folder.rglob("*.pdf"))
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            for path, text in zip(files, pool.map(text_of, files)):
+                yield f"{folder.name}/{path.name}", text
+        for path in sorted(folder.glob("*.jsonl")):
+            for line in path.read_text().splitlines():
+                test = json.loads(line)
+                for key in ("expected_markdown", "rule", "test_rules"):
+                    text = re.sub(r"<[^>]*>|\\[nt]", " ", str(test.get(key) or ""))
+                    yield f"{folder.name}/{Path(str(test.get('pdf') or test.get('document'))).name}", text
+
+
+def text_of(path: Path) -> str:
+    return subprocess.run(["pdftotext", "-q", path, "-"], capture_output=True).stdout.decode(errors="replace")
+
+
 def benchmark() -> dict[str, set[str]]:
     """Each run of words with the pages that have it."""
     pages: dict[str, set[str]] = {}
@@ -61,8 +82,9 @@ def benchmark() -> dict[str, set[str]]:
     for page, truth in json.loads(bhl.read_text()).items() if bhl.exists() else ():
         add("bhl/" + page, truth["text"])
     for path in sorted((DATA / "olmocr/pdfs").rglob("*.pdf")):
-        text = subprocess.run(["pdftotext", "-q", path, "-"], capture_output=True).stdout
-        add("olmocr/" + path.name, text.decode(errors="replace"))
+        add("olmocr/" + path.name, text_of(path))
+    for page, text in parsebench_texts():
+        add(page, text)
     # Scans have no text of their own, so take what the tests ask for.
     for path in sorted((DATA / "olmocr").glob("*.jsonl")):
         for test in map(json.loads, path.read_text().splitlines()):
