@@ -109,13 +109,25 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 3. **The engine.** `src/formula.rs` and `src/attention.rs` read all formulas of a page together, in f32 or
    with 8-bit layers. `tests/formula.rs` checks tokens and scores of every step against PyTorch (within
    5e-7), and Rattle and rustc agree. With `models/formula.ntr` there, `--format markdown` writes formulas
-   that stand alone as `$$..$$` and HTML as `\[..\]`; inline ones (`$..$`) wait for the page network,
-   which finds them. Markdown no longer writes `[` as `\[`, which olmOCR-bench takes for a formula.
+   that stand alone as `$$..$$` and HTML as `\[..\]`, and formulas inside lines that the page network
+   finds as `$..$` and `\(..\)`, in place of their words. Each formula is cut to its own ink with 12 pixels
+   of paper around, as the training pictures are; ink at the edge that meets none of its words is a
+   neighbour's. Markdown no longer writes `[` as `\[`, which olmOCR-bench takes for a formula.
 4. **Speed with random weights**, one core, `bench/formula.rs`: s reads an inline formula of 15 tokens in
    5.5 to 7 ms when 20 are read together, and one that stands alone, of 60 tokens, in 33 to 35 ms when
    3 are. m takes about three times as long, so s is the size for X and m for X+ (docs/PERF_LOG.md).
 5. **GPU plan.** Its section in `train/gpu/plan.toml`: five trials of 20 minutes, the long run of 12 hours
-   with a second drawing made on the machine, and the 8-bit file. `train/gpu/rehearse.sh` runs them.
+   with a second drawing made on the machine and the formulas of real pages, and the 8-bit file.
+   `train/gpu/rehearse.sh` runs them.
+6. **Real pages.** `train/make_formula_pages.py` sets each arXiv paper twice with pdflatex, once with a color
+   for each formula and once in black, and keeps the pages whose ink is the same in both: 97 in 100 are.
+   From about 6.6 pages a paper it saves where each formula stands, for the page network
+   (`regions/arxiv-math`), and the picture of each formula with its LaTeX, about 170 a paper, as a third set
+   for the reader with a check of its own (`pages_score`).
+7. **Benchmarks stay out.** `train/make_formulas.py check` compares every paper's sentences with the
+   benchmarks' pages (`benchmark/overlap.py --keys`): 40 of the first 1,032 papers share two or more and
+   are left out (`train/data_sources/formulas_excluded.txt`). All our papers are from 2026, and
+   olmOCR-bench's arXiv papers from 2025 or before.
 
 ## Next
 

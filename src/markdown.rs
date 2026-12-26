@@ -97,9 +97,16 @@ fn text(runs: &[Run], is_cell: bool) -> String {
     let mut out = String::new();
     for run in runs {
         if run.is_math {
-            out.push('$');
-            out.push_str(run.text.trim());
-            out.push('$');
+            // Spaces stay outside.
+            let inner = run.text.trim();
+            let start = run.text.len() - run.text.trim_start().len();
+            out.push_str(&run.text[..start]);
+            if !inner.is_empty() {
+                out.push('$');
+                out.push_str(inner);
+                out.push('$');
+                out.push_str(&run.text[start + inner.len()..]);
+            }
             continue;
         }
         let sign = match (run.is_bold, run.is_italic) {

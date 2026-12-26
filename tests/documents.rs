@@ -5,7 +5,7 @@
 //!     documents FOLDER     also puts the files there, for other programs to open
 
 use netra::cut::Frame;
-use netra::document::{Block, Cell, Document, Grid, Part, Role, Run, blocks};
+use netra::document::{Block, Cell, Document, Grid, Math, Part, Role, Run, blocks};
 use netra::hyphens::mark_joints;
 use netra::jpeg::Decoder;
 use netra::look::Style;
@@ -354,6 +354,18 @@ fn check_formulas() {
     assert!(page.contains("Energy \\(E = mc^{2}\\) costs $5 [1]."), "a formula in a line in HTML");
     let alone = "<p class=\"formula\" data-page=\"1\">\\[a^{2} + b^{2} &lt; c\\]</p>";
     assert!(page.contains(alone), "a formula alone in HTML:\n{}", page);
+    // The LaTeX of a formula inside a line stands for its words.
+    let word = |text: &str| Word { text: String::from(text), ..Word::default() };
+    let words = ["so", "a2", "+b", "is", "c."].map(word).to_vec();
+    let line = Line { text: String::from("so a2 +b is c."), words, ..Line::default() };
+    let page = PageText { lines: vec![line], ..PageText::default() };
+    let math = |from, to, latex: &str| Math { line: 0, from, to, latex: String::from(latex) };
+    let math = vec![math(1, 3, "a^{2}+b"), math(4, 5, "c")];
+    let parts = vec![Part { role: Role::Text, lines: vec![0], math, ..Part::default() }];
+    let document = Document { blocks: blocks(1, &page, 200, &parts, None), ..Document::default() };
+    let text = markdown::write(&document);
+    assert!(text == "so $a^{2}+b$ is $c$\n", "formulas inside a line in Markdown:\n{}", text);
+    assert!(html::write(&document).contains("so \\(a^{2}+b\\) is \\(c\\)</p>"), "and in HTML");
 }
 
 fn main() {

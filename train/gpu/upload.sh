@@ -18,7 +18,19 @@ for kind in val-clean val-mixed real-test pdf-test short-test pdf-short-test rea
 done
 # Formulas: the plain LaTeX of each paper, and the drawn ones with the test part.
 formulas=${NETRA_FORMULAS:-/mnt/project-files/data/formulas}
-for kind in texts drawn; do
+for kind in texts drawn pages; do
   if [ -d "$formulas/$kind" ]; then $pod put "$formulas/$kind" "$home/data/formulas"; else echo "formulas/$kind is missing"; fi
+done
+# Pages of arXiv papers with the place of each formula, for the page network (make_formula_pages.py). They are many
+# small files, so they go in one archive, which stays there so that a second run doesn't send it again.
+regions=${NETRA_REGIONS:-/mnt/project-files/data/regions}
+for kind in arxiv-math arxiv-math-test; do
+  if [ -d "$regions/$kind" ]; then
+    pack=$(mktemp -d)
+    tar -cf "$pack/$kind.tar" -C "$regions" "$kind"
+    $pod put "$pack/$kind.tar" "$home/data"
+    $pod run "mkdir -p $home/data/regions && tar -xf $home/data/$kind.tar -C $home/data/regions"
+    rm -r "$pack"
+  else echo "regions/$kind is missing"; fi
 done
 $pod run "touch $home/data/work/uploaded"
