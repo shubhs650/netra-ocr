@@ -118,14 +118,15 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    3 are. m takes about three times as long, so s is the size for X and m for X+ (docs/PERF_LOG.md).
 5. **GPU plan.** Its section in `train/gpu/plan.toml`: five trials of 20 minutes, the long run of 12 hours
    with a second drawing made on the machine and the formulas of real pages, and the 8-bit file.
-   `train/gpu/rehearse.sh` runs them.
+   `train/gpu/rehearse.sh` runs them. `train/pack_formulas.sh` packs all formula data and pages into five
+   archives with checksums, which `upload.sh` checks before and after sending them.
 6. **Real pages.** `train/make_formula_pages.py` sets each arXiv paper twice with pdflatex, once with a color
    for each formula and once in black, and keeps the pages whose ink is the same in both: 97 in 100 are.
    From about 6.6 pages a paper it saves where each formula stands, for the page network
    (`regions/arxiv-math`), and the picture of each formula with its LaTeX, about 170 a paper, as a third set
    for the reader with a check of its own (`pages_score`).
 7. **Benchmarks stay out.** `train/make_formulas.py check` compares every paper's sentences with the
-   benchmarks' pages (`benchmark/overlap.py --keys`): 40 of the first 1,032 papers share two or more and
+   benchmarks' pages (`benchmark/overlap.py --keys`): 94 of the 4,827 papers we have shared two or more in one of the checks and
    are left out (`train/data_sources/formulas_excluded.txt`). All our papers are from 2026, and
    olmOCR-bench's arXiv papers from 2025 or before.
 

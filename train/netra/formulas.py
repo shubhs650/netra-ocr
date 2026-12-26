@@ -211,7 +211,8 @@ class FormulaNet(nn.Module):
         n = len(images)
         given = torch.full((n, 1), START, device=images.device)
         done = torch.zeros(n, dtype=torch.bool, device=images.device)
-        for _ in range(most or self.size.longest - 1):
+        # The decoder has a place for each of `longest` tokens, START among them.
+        for _ in range(min(most or self.size.longest, self.size.longest) - 1):
             best = self.decode(given, keys, empty)[:, -1].argmax(-1)
             best = best.masked_fill(done, END)
             given = torch.cat([given, best[:, None]], 1)
