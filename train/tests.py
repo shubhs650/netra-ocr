@@ -569,6 +569,33 @@ Let $\vect{x} \in \R^n$ and \begin{align} a &= b^{\prime} \label{e} \\ c &= \fra
     assert small.weight.abs().max() <= 64
 
 
+def test_formula_batches():
+    """Formula batches come in few shapes and stay under their pixels and tokens."""
+    import numpy as np
+
+    import train_formula as tf
+
+    rnd = np.random.default_rng(0)
+    vocabulary = ["end", "start", "a"]
+    def formulas(count, tall):
+        return [(np.zeros((int(rnd.integers(30, tall)), int(rnd.integers(40, 900))), np.uint8), ["a"] * int(rnd.integers(1, 90)))
+                for _ in range(count)]
+    sets = {"one": (formulas(3000, 200), 3.0), "two": (formulas(1000, 470), 1.0)}
+    feed = tf.Feed(sets, vocabulary, 400_000, 1, 100, tokens=3_000, largest=(480, 2560))
+    shapes, counts = set(), 0
+    for _, (x, sizes, labels, lengths) in zip(range(300), feed):
+        n, _, h, w = x.shape
+        shapes.add((n, h, w))
+        counts += n
+        assert h % tf.STRIDE == 0 and w % tf.STRIDE == 0 and h <= 480, x.shape
+        assert n == 1 or n * h * w <= 400_000, x.shape
+        assert n * labels.shape[1] <= 3_000 or n == 1, labels.shape
+        assert (sizes[:, 0] <= h).all() and (sizes[:, 1] <= w).all()
+        assert (lengths == (labels != 0).sum(1)).all()
+    assert len(shapes) < 300 // 2, len(shapes)
+    assert [tf.side(n, tf.HEIGHTS, 768) for n in (30, 129, 300, 760, 900)] == [32, 160, 320, 768, 960]
+
+
 def test_regions():
     """Maps that say the truth give the true regions back, and the right measure for them."""
     from netra import regions

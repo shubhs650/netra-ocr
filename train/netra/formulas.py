@@ -351,10 +351,12 @@ def vocabulary_of(counts: dict[str, int], least: int) -> list[str]:
     return ["<end>", "<start>", *kept]
 
 
-def pad_to(images: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-    """Pictures of ink [n, 1, H, W] with H and W multiples of the stride, and the size of each."""
+def pad_to(images: list[np.ndarray], size: tuple[int, int] | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Pictures of ink [n, 1, H, W] with H and W multiples of the stride, at least `size`, and the size of each."""
     h = -(-max(i.shape[0] for i in images) // STRIDE) * STRIDE
     w = -(-max(i.shape[1] for i in images) // STRIDE) * STRIDE
+    if size is not None:
+        h, w = max(h, size[0]), max(w, size[1])
     out = np.zeros((len(images), 1, h, w), images[0].dtype)
     for row, i in zip(out, images):
         row[0, : i.shape[0], : i.shape[1]] = i

@@ -26,7 +26,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).parent))
 from make_formulas import read_shard  # noqa: E402
-from netra.formulas import END, SIZES, FormulaNet, pad_to, vocabulary_of  # noqa: E402
+from netra.formulas import END, SIZES, STRIDE, FormulaNet, pad_to, vocabulary_of  # noqa: E402
 from netra.latex import tokens  # noqa: E402
 from netra.longrun import LongRun  # noqa: E402
 from netra.paths import DATA  # noqa: E402
@@ -35,6 +35,16 @@ from netra.wear import Wear  # noqa: E402
 
 FORMULAS = DATA / "formulas"
 MARGIN = 12  # of paper around each drawn formula, of which a batch keeps a random part
+# A batch's height and width for a picture's: up to a side, in steps of. All are multiples of STRIDE.
+HEIGHTS = ((128, 16), (256, 32), (1 << 30, 64))
+WIDTHS = ((256, 32), (768, 64), (1 << 30, 128))
+
+
+def side(n: int, steps: tuple, most: int) -> int:
+    """The side of the batch for a picture's side `n`: rounded up in `steps`, but never past `most`."""
+    step = next(s for top, s in steps if n <= top)
+    up = -(-n // step) * step
+    return min(up, most) if n <= most else up
 
 
 def token_distance(a: list[str], b: list[str]) -> int:
@@ -74,10 +84,10 @@ def load(folder: Path, limit: int = 0, packed: bool = False) -> list[tuple]:
 
 
 class Feed:
-    """Endless batches of formulas of about one size, at most `pixels` in all, made by a thread."""
+    """Endless batches of formulas of one padded size, at most `pixels` in all, made by a thread."""
 
     def __init__(self, sets: dict[str, tuple[list, float]], vocabulary: list[str], pixels: int, seed: int, longest: int,
-                 tokens: int = 1 << 62):
+                 tokens: int = 1 << 62, largest: tuple[int, int] = (1 << 30, 1 << 30)):
         index = {t: i for i, t in enumerate(vocabulary)}
         self.sets = []
         for name, (items, share) in sets.items():
@@ -91,44 +101,42 @@ class Feed:
                 self.sets.append((kept, share))
         if not self.sets:
             raise SystemExit("no formulas to learn from")
-        self.pixels, self.tokens, self.random = pixels, tokens, random.Random(seed)
+        self.pixels, self.tokens, self.largest, self.random = pixels, tokens, largest, random.Random(seed)
         self.queue = queue.Queue(16)
         threading.Thread(target=self.fill, daemon=True).start()
 
     def fill(self):
         shares = np.array([share for _, share in self.sets], float)
         orders = [[] for _ in self.sets]
+        # Formulas wait in buckets of one padded size and leave in batches of one count for that size, so that
+        # batches come in about a hundred shapes. The GPU's convolution library plans for each new shape, at about
+        # 46 ms of the CPU a layer: batches of a new shape each time kept an RTX 3090 idle most of the time.
+        buckets: dict[tuple, list] = {}
         while True:
             k = self.random.choices(range(len(self.sets)), weights=shares)[0]
             items = self.sets[k][0]
-            if len(orders[k]) < 512:
-                # A pool sorted by size gives batches of one size, in a new order each time.
-                more = list(range(len(items)))
-                self.random.shuffle(more)
-                orders[k] += more
-            pool = sorted(orders[k][:512], key=lambda i: (items[i][0].shape[0] // 24, items[i][0].shape[1]))
-            orders[k] = orders[k][512:]
-            start = 0
-            while start < len(pool):
-                # A batch is padded to its highest and widest picture and its longest formula, so these count.
-                some, h, w, t = [], 0, 0, 0
-                for i in pool[start : start + 256]:
-                    ink, ids = items[i]
-                    h, w, t = max(h, ink.shape[0]), max(w, ink.shape[1]), max(t, len(ids))
-                    if some and ((len(some) + 1) * h * w > self.pixels or (len(some) + 1) * t > self.tokens):
-                        break
-                    some.append(items[i])
-                start += len(some)
-                self.queue.put(self.batch(some))
+            if not orders[k]:
+                orders[k] = list(range(len(items)))
+                self.random.shuffle(orders[k])
+            ink, ids = items[orders[k].pop()]
+            h, w = side(ink.shape[0], HEIGHTS, self.largest[0]), side(ink.shape[1], WIDTHS, self.largest[1])
+            some = buckets.setdefault((k, h, w), [])
+            some.append((ink, ids))
+            if len(some) >= max(1, min(256, self.pixels // (h * w))):
+                del buckets[(k, h, w)]
+                # The longest formula sets the labels' length: a rare batch of long ones is split for the token cap.
+                each = max(1, self.tokens // max(len(i) for _, i in some))
+                for start in range(0, len(some), each):
+                    self.queue.put(self.batch(some[start : start + each], (h, w)))
 
-    def batch(self, some):
+    def batch(self, some, size: tuple[int, int] | None = None):
         images = []
         for ink, _ in some:
             ink = ink.image() if isinstance(ink, Packed) else ink
             h, w = ink.shape
             top, bottom, left, right = (self.random.randint(1, MARGIN) for _ in range(4))
             images.append(ink[MARGIN - top : h - MARGIN + bottom, MARGIN - left : w - MARGIN + right])
-        x, sizes = pad_to(images)
+        x, sizes = pad_to(images, size)
         longest = max(len(ids) for _, ids in some)
         labels = np.zeros((len(some), longest), np.int64)
         for row, (_, ids) in zip(labels, some):
@@ -162,13 +170,15 @@ class FormulaRun(LongRun):
         net = FormulaNet(SIZES[a.arch], vocabulary, a.arch)
         print(f"{net.parameters_count() / 1e6:.2f} M weights", flush=True)
         super().__init__(a, net)
-        torch.backends.cudnn.benchmark = False  # formulas come in hundreds of sizes, and each would be tried out
+        torch.backends.cudnn.benchmark = False  # formula batches come in about a hundred sizes, each would be tried out
         self.wear = Wear(self.device, a.seed)
         self.tests = load(FORMULAS / "drawn" / "test", a.check_count)
         self.page_tests = load(FORMULAS / "pages" / "test", a.check_count)
 
     def batches(self):
-        return Feed(self.sets, self.vocabulary, self.a.pixels, self.a.seed * 1000 + self.step, self.net.size.longest, self.a.tokens)
+        size = self.net.size
+        return Feed(self.sets, self.vocabulary, self.a.pixels, self.a.seed * 1000 + self.step, size.longest, self.a.tokens,
+                    (size.rows * STRIDE, size.columns * STRIDE))
 
     def loss(self, batch):
         images, sizes, labels, lengths = (x.to(self.device, non_blocking=True) for x in batch)
