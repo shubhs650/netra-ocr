@@ -19,7 +19,6 @@ import argparse
 import csv
 import dataclasses
 import json
-import multiprocessing
 import os
 import random
 import re
@@ -28,7 +27,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections import Counter
+from collections import Counter, deque
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, as_completed, wait
 from pathlib import Path
 
 import numpy as np
@@ -71,6 +71,33 @@ SHARD = 4000
 
 EXCLUDED = SOURCES / "formulas_excluded.txt"  # papers that share text with a benchmark's page
 LICENCE = re.compile(r"licen[cs]|creative commons|permits unrestricted|open access", re.I)
+
+
+# Workers: a pool of concurrent.futures, since one of multiprocessing waits for ever when a worker dies.
+
+
+def in_order(pool, fn, items, ahead: int):
+    """fn of each item, in their order, with at most `ahead` given to the workers at a time."""
+    waiting = deque()
+    for item in items:
+        waiting.append(pool.submit(fn, item))
+        if len(waiting) >= ahead:
+            yield waiting.popleft().result()
+    while waiting:
+        yield waiting.popleft().result()
+
+
+def as_they_end(pool, fn, items, ahead: int):
+    """fn of each item, in the order that they end, with at most `ahead` given to the workers at a time."""
+    pending = set()
+    for item in items:
+        pending.add(pool.submit(fn, item))
+        if len(pending) >= ahead:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                yield future.result()
+    for future in as_completed(pending):
+        yield future.result()
 
 
 def rows() -> list[dict]:
@@ -124,8 +151,8 @@ def check(a):
         sys.exit(f"{FILE} is missing: benchmark/overlap.py --keys makes it")
     todo = [r for r in rows() if (TEX / f"{r['name']}.src").exists() or (XML / f"{r['name']}.xml").exists()]
     shared, papers, counts = {}, Counter(), Counter()
-    with multiprocessing.Pool(a.cores) as pool:
-        for name, found in pool.imap_unordered(shared_of, todo, chunksize=4):
+    with ProcessPoolExecutor(a.cores) as pool:
+        for name, found in as_they_end(pool, shared_of, todo, 8 * a.cores):
             if found is None:
                 counts["unreadable"] += 1
                 continue
@@ -207,8 +234,8 @@ def texts(a):
     (OUT / "texts").mkdir(parents=True, exist_ok=True)
     todo = rows()
     total = Counter()
-    with multiprocessing.Pool(a.cores) as pool:
-        for i, (name, n) in enumerate(pool.imap_unordered(texts_of, todo, chunksize=4)):
+    with ProcessPoolExecutor(a.cores) as pool:
+        for i, (name, n) in enumerate(as_they_end(pool, texts_of, todo, 8 * a.cores)):
             total["papers" if n >= 0 else "missing"] += 1
             total["formulas"] += max(n, 0)
             if i % 200 == 199:
@@ -343,8 +370,8 @@ def draw(a):
         done = sorted(folder.glob("*.npz"))
         start = len(done) * SHARD // CHUNK  # shards are written in order, so a stop costs one shard
         shard, kept, t0 = [], len(done), time.time()
-        with multiprocessing.Pool(a.cores) as pool:
-            for i, drawn in enumerate(pool.imap(draw_chunk, jobs[start:], chunksize=1)):
+        with ProcessPoolExecutor(a.cores) as pool:
+            for i, drawn in enumerate(in_order(pool, draw_chunk, jobs[start:], 4 * a.cores)):
                 shard += drawn
                 if len(shard) >= SHARD or start + i + 1 == len(jobs):
                     write_shard(folder / f"{kept:05}.npz", shard)
