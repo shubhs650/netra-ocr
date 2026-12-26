@@ -92,15 +92,16 @@ Most pages are smaller: on two pages of papers, page-m with all that belongs to 
 | PubTables-1M | about 375,000 tables of papers, half of those that we may use | From the papers' XML, by its authors |
 | FinTabNet.c | about 70,000 of 78,500 tables of annual reports | From the reports' HTML, by its authors |
 | PubMed Central, 2026 | about 50,000 pages and 7,000 tables of 4,000 papers | From the papers' XML, by us |
-| arXiv, 2026 | pages with formulas | From the papers' TeX, by `train/make_formulas.py` |
+| arXiv, 2026 | about 28,000 pages with formulas | From the papers' LaTeX, by `train/make_formula_pages.py` |
 
 [DATA_LICENSES.md](../DATA_LICENSES.md) has the licences.
 
 **Documents that a benchmark has, too, stay out as a whole**, and `train/data_sources/excluded_*.tsv` lists them. That
 matters: the two versions of ParseBench have 49 pages straight from DocLayNet and 19 from FinTabNet, and other
 documents share text with olmOCR-bench and OmniDocBench. `benchmark/overlap.py --documents` finds them by runs of eight
-words, and papers of 2026 are compared as they are downloaded (`train/netra/known.py`). For a check: of the 19 pages of FinTabNet that ParseBench's file names give away, the text alone found 18, and
-all 37 documents of DocLayNet. The names count now, too. DocLayNet lost almost half of its pages by this.
+words, and papers of 2026 are compared as they are downloaded (`train/netra/known.py`). For a check: of the 19 pages of
+FinTabNet that ParseBench's file names give away, the text alone found 18, and all 37 documents of DocLayNet. The names
+count now, too. DocLayNet lost almost half of its pages by this.
 
 A source tells some kinds only. DocLayNet has no formulas inside lines, and our papers don't say where pictures
 are. So each page lists the kinds that it tells of (`known`), and the others don't count there.
@@ -110,7 +111,7 @@ are. So each page lists the kinds that it tells of (`known`), and the others don
 ```bash
 python train/make_layout_pages.py fetch                             # 8 GB
 python train/make_layout_pages.py make --split train --workers 8    # an hour or two
-python train/train_layout.py --run page-m --hours 6 --mix doclaynet-train=4 papers-train=4 arxiv-math=1
+python train/train_layout.py --run page-m --hours 6 --mix doclaynet-train=4 papers-train=4 arxiv-math=2
 python train/train_grid.py --run grid-m --hours 8 --mix pubtables-train=3 fintabnet-train=1 papers-train=1
 ```
 
@@ -120,3 +121,31 @@ with the other models. The checks give these numbers:
 - **Pages:** the mean precision of the boxes for each kind (mAP, at overlaps from 50 to 95%, as in COCO).
 - **Tables:** how many have all rows right, all columns, all merged cells, all of these ("whole"), and all heads. A
   row counts as right if each band lies where it should.
+
+## Tried out on a CPU
+
+These runs only show that the programs work and that both networks learn. All with the small sizes, on 4 virtual cores.
+
+**grid-s, one hour, about 3,000 tables.** Measured on 100 tables each that it never saw, from articles and reports that
+aren't in the training:
+
+| | Rows | Columns | Heads | Whole |
+| --- | --- | --- | --- | --- |
+| PubTables-1M after 15 minutes | 51% | 62% | 49% | 24% |
+| after an hour | 69% | 78% | 78% | 32% |
+| FinTabNet.c after 15 minutes | 18% | 23% | 4% | 3% |
+| after an hour | 50% | 31% | 26% | 9% |
+
+The long run on the GPU has a network of three times the size, and should see more than a thousand times as many
+tables, if our guess of 150 a second holds.
+
+**page-s, 21 minutes, 24 pages again and again.** A network that can't learn a few pages by heart has a mistake in it
+or in its labels. This one gives 99.6% of the regions the right kind. Upper and lower edges are off by 2 pixels (the
+median), but left and right ones by 14 and 21, and the mAP is 29. Most lines have the same height, while their
+lengths differ, so lengths take longer to learn.
+
+The same with `--boxes 2.5`, so that places count more, had an mAP of 36 after 1,200 steps, where the first run had 21
+after 1,150. Left and right edges were off by 8 and 11 pixels, upper and lower ones by 1. We stopped it there. So this
+is one of the trials on the GPU, with pages that the network doesn't know.
+
+One process makes 116 pages or 156 tables a second for the training, so four are enough for the GPU.

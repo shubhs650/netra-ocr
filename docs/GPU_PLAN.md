@@ -87,7 +87,7 @@ labeled and 445,000 tables, where the trees had 515 papers, some tagged PDFs and
 
 | Network | 0.6 has | Trials, 20 minutes each | Long run |
 | --- | --- | --- | --- |
-| page-m | Decision trees on lines of text | as is; twice the rate; batches of 10 instead of 24 million pixels | 6 hours |
+| page-m | Decision trees on lines of text | as is; twice the rate; batches of 10 instead of 24 million pixels; boxes count 2.5 times as much | 6 hours |
 | grid-m | Decision trees on gaps between words | as is; twice the rate; batches of 8 instead of 18 million pixels | 8 hours |
 
 Then, without the GPU: `train/quantize_sight.py` makes them 8-bit ones, `train_structure.py test` compares the engine

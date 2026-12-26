@@ -285,7 +285,7 @@ cores = 5
 command = """
 python train/make_layout_pages.py make --split val --clean --workers 5 $SMALL_PAGES
 python train/make_layout_pages.py make --split train --workers 5 $SMALL_PAGES
-rm $NETRA_DATA/doclaynet/extra.zip"""
+rm -f $NETRA_DATA/doclaynet/extra.zip"""
 
 [[job]]
 name = "tables"
@@ -296,7 +296,7 @@ python train/make_grids.py make fintabnet --split val --workers 6 $SMALL_TABLES
 python train/make_grids.py make fintabnet --split train --workers 6 $SMALL_TABLES
 python train/make_grids.py make pubtables --split val --workers 6 --count 4000 $SMALL_TABLES
 python train/make_grids.py make pubtables --split train --share 0.5 --workers 6 $SMALL_TABLES
-rm -r $NETRA_DATA/pubtables $NETRA_DATA/fintabnet"""
+rm -rf $NETRA_DATA/pubtables $NETRA_DATA/fintabnet"""
 
 # The engine reads the papers, and their XML says what each line is.
 [[job]]
@@ -336,6 +336,13 @@ hours = 0.4
 command = "python train/train_layout.py --run page-trial-steps --hours 0.33 --checks 2 --mix doclaynet-train=1 --pixels 10000000 $SMALL_SIGHT"
 
 [[job]]
+name = "page-trial-boxes"
+after = ["pages"]
+memory = 20
+hours = 0.4
+command = "python train/train_layout.py --run page-trial-boxes --hours 0.33 --checks 2 --pixels 24000000 --mix doclaynet-train=1 --boxes 2.5 $SMALL_SIGHT"
+
+[[job]]
 name = "table-trial"
 after = ["tables"]
 memory = 20
@@ -358,10 +365,10 @@ command = "python train/train_grid.py --run table-trial-steps --hours 0.33 --che
 
 [[job]]
 name = "choose-page"
-after = ["page-trial", "page-trial-rate", "page-trial-steps"]
+after = ["page-trial", "page-trial-rate", "page-trial-steps", "page-trial-boxes"]
 command = """
 python train/gpu/choose.py $NETRA_DATA/work/page-options page-trial \
-  "page-trial-rate=--rate 4e-3" "page-trial-steps=--pixels 10000000""""
+  "page-trial-rate=--rate 4e-3" "page-trial-steps=--pixels 10000000" "page-trial-boxes=--boxes 2.5""""
 
 [[job]]
 name = "choose-table"
@@ -378,7 +385,7 @@ after = ["choose-page"]
 ended = ["paper-pages"]
 memory = 20
 hours = 6.3
-command = "python train/train_layout.py --run page-m --arch page-m --hours 6 --pixels 24000000 --mix doclaynet-train=4 papers-train=4 arxiv-math=1 --check doclaynet-val papers-test arxiv-math-test $(cat $NETRA_DATA/work/page-options) $SMALL_SIGHT"
+command = "python train/train_layout.py --run page-m --arch page-m --hours 6 --pixels 24000000 --mix doclaynet-train=4 papers-train=4 arxiv-math=2 --check doclaynet-val papers-test arxiv-math-test $(cat $NETRA_DATA/work/page-options) $SMALL_SIGHT"
 
 [[job]]
 name = "grid-m"
