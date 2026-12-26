@@ -3,6 +3,7 @@
 //! The engine: reads pages from standard input, as `page-source` writes them, and writes their
 //! text to standard output. `ocr` starts both.
 
+use netra::formula::Formulas;
 use netra::output::{DocumentFormat, Format, Output};
 use netra::overlay::Overlay;
 use netra::page::{GreyPage, PageText};
@@ -256,7 +257,18 @@ fn form(options: &Options) -> Result<Output, String> {
     match options.format {
         Target::Text(Format::Json) => Ok(Output::Text(Format::Json, Some(structure()?))),
         Target::Text(format) => Ok(Output::Text(format, None)),
-        Target::Document(format) => Ok(Output::Document(format, structure()?)),
+        Target::Document(format) => {
+            // Only Markdown and HTML have a place for LaTeX. Without the file, formulas stay text.
+            let file = format!("{}/formula.ntr", options.models);
+            let has_latex = matches!(format, DocumentFormat::Markdown | DocumentFormat::Html);
+            let formulas = if has_latex && std::fs::metadata(&file).is_ok() {
+                let formulas = Formulas::read(&file);
+                Some(formulas.map_err(|error| format!("{} doesn't load: {}", file, error.0))?)
+            } else {
+                None
+            };
+            Ok(Output::Document(format, structure()?, formulas))
+        }
         Target::Pdf => pdf_form(options.original.as_deref().unwrap_or(""), options),
     }
 }

@@ -78,6 +78,24 @@ ended = ["letters", "old-books", "made-lines", "papers", "language-papers"]
 cores = 6
 command = "python train/pack_lines.py --there real-more real-languages pdf-more latin-pdf broad-more typed --workers 6"
 
+# ---- Formulas. Our sessions drew one set (drawn, with the test part) and upload.sh sends it, with the plain LaTeX
+# of each paper. The machine draws a second set in other fonts and sizes for the long run.
+
+[[job]]
+name = "formula-tex"
+command = """
+[ -n "$REHEARSAL" ] || command -v pdflatex || {
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    texlive-latex-extra texlive-fonts-extra texlive-science texlive-publishers tex-gyre >/dev/null; }"""
+
+[[job]]
+name = "formula-draw"
+after = ["formula-tex"]
+cores = 6
+command = """
+until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+python train/make_formulas.py draw --name drawn2 --seed 2 --each 1 --cores 6 $SMALL_DRAW"""
+
 # ---- Reader: trials of 20 minutes, each with one thing changed.
 
 [[job]]
@@ -149,6 +167,59 @@ python train/gpu/choose.py $NETRA_DATA/work/reader-options trial-base \
   "trial-rate-down=--rate 2e-3" \
   "trial-two-letters=--letters 2""""
 
+# ---- Formulas: trials of 20 minutes, each with one thing changed. The larger decoder (m) is for X+: it reads a page
+# of formulas in about three times the time of s.
+
+[[job]]
+name = "formula-base"
+memory = 12
+hours = 0.4
+command = """
+until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+python train/train_formula.py --run formula-base --arch s --hours 0.33 --checks 3 --check-count 2000 $SMALL_FORMULA"""
+
+[[job]]
+name = "formula-wear-low"
+memory = 12
+hours = 0.4
+command = """
+until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+python train/train_formula.py --run formula-wear-low --arch s --hours 0.33 --checks 3 --check-count 2000 --wear 0.4 $SMALL_FORMULA"""
+
+[[job]]
+name = "formula-wear-high"
+memory = 12
+hours = 0.4
+command = """
+until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+python train/train_formula.py --run formula-wear-high --arch s --hours 0.33 --checks 3 --check-count 2000 --wear 1 $SMALL_FORMULA"""
+
+[[job]]
+name = "formula-rate-up"
+memory = 12
+hours = 0.4
+command = """
+until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+python train/train_formula.py --run formula-rate-up --arch s --hours 0.33 --checks 3 --check-count 2000 --rate 2e-3 $SMALL_FORMULA"""
+
+[[job]]
+name = "formula-wide"
+memory = 12
+hours = 0.4
+command = """
+until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+python train/train_formula.py --run formula-wide --arch s --hours 0.33 --checks 3 --check-count 2000 --pixels 4000000 $SMALL_FORMULA"""
+
+[[job]]
+name = "choose-formula"
+after = ["formula-base", "formula-wear-low", "formula-wear-high", "formula-rate-up", "formula-wide"]
+command = """
+python train/gpu/choose.py $NETRA_DATA/work/formula-options formula-base \
+  "formula-wear-low=--wear 0.4" \
+  "formula-wear-high=--wear 1" \
+  "formula-rate-up=--rate 2e-3" \
+  "formula-wide=--pixels 4000000""""
+
 # ---- Reader: long runs. The large one comes first, as the small ones learn from it.
 
 [[job]]
@@ -157,6 +228,22 @@ after = ["choose-reader", "pack-more"]
 memory = 20
 hours = 8.3
 command = "python train/train_broad.py --run reader-l --arch broad-l --hours 8 --mix $(cat train/gpu/mix-long) $(cat $NETRA_DATA/work/reader-options) $SMALL_TRAIN"
+
+# ---- Formulas: the long run, with both drawings, and then its 8 bits, which the engine reads as models/formula.ntr.
+
+[[job]]
+name = "formula"
+after = ["choose-formula"]
+ended = ["formula-draw"]
+memory = 12
+hours = 12
+command = "python train/train_formula.py --run formula --arch s --hours 11.5 --mix drawn=1 drawn2=1 $(cat $NETRA_DATA/work/formula-options) $SMALL_FORMULA"
+
+[[job]]
+name = "formula-8bit"
+after = ["formula"]
+cores = 4
+command = "python train/quantize_formula.py $NETRA_DATA/runs/formula/formula.ntr $NETRA_DATA/runs/formula/formula8.ntr $SMALL_QUANTIZE"
 
 [[job]]
 name = "reader-m"

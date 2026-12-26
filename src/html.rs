@@ -105,6 +105,13 @@ fn block(out: &mut String, block: &Block) {
         out.push_str(&format!(" class=\"{}\"", class));
     }
     out.push_str(&format!(" data-page=\"{}\">", page));
+    if let Some(latex) = &block.latex {
+        // As KaTeX and MathJax find formulas in a page.
+        out.push_str("\\[");
+        escape(out, latex);
+        out.push_str(&format!("\\]</{}>\n", tag));
+        return;
+    }
     if !is_bullet(&block.marker) {
         escape(out, &block.marker);
         out.push(' ');
@@ -170,6 +177,12 @@ pub fn table(out: &mut String, table: &Table) {
 
 fn runs(out: &mut String, runs: &[Run]) {
     for run in runs {
+        if run.is_math {
+            out.push_str("\\(");
+            escape(out, run.text.trim());
+            out.push_str("\\)");
+            continue;
+        }
         // Spaces stay outside.
         let inner = run.text.trim_end();
         for (is, tag) in [(run.is_bold, "<b>"), (run.is_italic, "<i>")] {

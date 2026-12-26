@@ -4,6 +4,7 @@
 //! into the PDF that it comes from.
 
 use crate::document::{Block, Document, Part, Role, Run, blocks};
+use crate::formula::Formulas;
 use crate::hyphens::body_lines;
 use crate::overlay::{Layer, Overlay, Update};
 use crate::page::{Bounds, GreyPage, Kind, Line, PageText, join};
@@ -16,8 +17,8 @@ use crate::{excel, html, markdown, word};
 pub enum Output {
     /// Page by page. With the second part, JSON also has the headings, paragraphs and so on.
     Text(Format, Option<Structure>),
-    /// One document from all pages.
-    Document(DocumentFormat, Structure),
+    /// One document from all pages, and its formulas if there is a reader for them.
+    Document(DocumentFormat, Structure, Option<Formulas>),
     /// The PDF itself, with the text of its pages.
     Pdf(Overlay),
 }
@@ -77,7 +78,7 @@ impl Output {
 
     /// Whether `page` needs the pages' images.
     pub fn has_pictures(&self) -> bool {
-        matches!(self, Output::Document(format, _) if format.has_pictures())
+        matches!(self, Output::Document(format, _, formulas) if format.has_pictures() || formulas.is_some())
     }
 
     /// The page that is at place `turn` in the output. It fails if it can't be written. Pictures
@@ -87,7 +88,7 @@ impl Output {
             Output::Text(format, structure) => {
                 return Made::Text(format.page(turn, finished, structure.as_ref()));
             }
-            Output::Document(format, structure) => {
+            Output::Document(format, structure, formulas) => {
                 let Ok((page, _)) = &finished.result else {
                     return Made::Blocks([0.0; 2], String::new(), Vec::new());
                 };
@@ -97,6 +98,9 @@ impl Output {
                 let mut parts = structure.parts(page);
                 if format.has_pictures() {
                     add_pictures(page, &mut parts);
+                }
+                if let (Some(formulas), Some(image)) = (formulas, image) {
+                    let _ = formulas.add_latex(image, page, &mut parts);
                 }
                 let blocks = blocks(finished.page, page, finished.dpi, &parts, image);
                 return Made::Blocks(size, page.language.clone(), blocks);
@@ -135,7 +139,7 @@ impl Output {
     pub fn end(&self, progress: &mut Progress, out: &mut Vec<u8>) {
         match self {
             Output::Text(format, _) => out.extend_from_slice(format.end().as_bytes()),
-            Output::Document(format, _) => {
+            Output::Document(format, ..) => {
                 let document = &mut progress.document;
                 document.finish();
                 match format {
