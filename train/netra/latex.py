@@ -477,8 +477,45 @@ def _arg_span(ts: list[str], i: int) -> int:
     return i + 1
 
 
+# Old switches of fonts, which act to the end of their group.
+SWITCHES = {r"\rm": r"\mathrm", r"\bf": r"\mathbf", r"\it": r"\mathit", r"\cal": r"\mathcal",
+            r"\sf": r"\mathsf", r"\tt": r"\mathtt"}
+
+
+def switched(ts: list[str]) -> list[str]:
+    r"""Switches of fonts as commands with an argument: \rm{x} and {\rm x} as \mathrm{x}, but x_{\mathrm{x}}."""
+    out, i = [], 0
+    while i < len(ts):
+        t = ts[i]
+        if t not in SWITCHES:
+            out.append(t)
+            i += 1
+        elif i + 1 < len(ts) and ts[i + 1] == "{":
+            out.append(SWITCHES[t])
+            i += 1
+        else:
+            # To the end of the group, of a cell or of a line.
+            depth, j = 0, i + 1
+            while j < len(ts) and not (depth == 0 and ts[j] in ("}", "&", r"\\")):
+                depth += (ts[j] == "{") - (ts[j] == "}")
+                j += 1
+            inner = [x for x in switched(ts[i + 1 : j]) if x != SPACE or j > i + 2]
+            # A group of its own that is no argument needs no braces around it.
+            before = out[-2] if len(out) >= 2 else None
+            is_alone = (out and out[-1] == "{" and j < len(ts) and ts[j] == "}"
+                        and (before is None or before in ("&", r"\\") or (len(before) == 1 and before not in "^_}]")))
+            if is_alone:
+                out.pop()
+                j += 1
+            if inner:
+                out += [SWITCHES[t], "{", *inner, "}"]
+            i = j
+    return out
+
+
 def canonical(ts: list[str]) -> list[str] | None:
     """One way of writing what looks the same. None if the formula can't be used."""
+    ts = switched(ts)
     out: list[str] = []
     i = 0
     while i < len(ts):

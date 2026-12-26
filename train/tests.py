@@ -395,6 +395,9 @@ Let $\vect{x} \in \R^n$ and \begin{align} a &= b^{\prime} \label{e} \\ c &= \fra
     assert plain[0].startswith(r"\mathbf{x}"), plain
     assert r"\begin{aligned}" in plain[1] and "\\label" not in plain[1] and "b'" in plain[1], plain
     assert latex.tokens(plain[1]) == latex.tokens(latex.joined(latex.tokens(plain[1])))
+    # Old switches of fonts come out as the commands that draw the same.
+    for old, new in [(r"x_{\rm max}", r"x_{\mathrm{max}}"), (r"{\rm d}x", r"\mathrm{d}x"), (r"\frac{a}{\bf b}", r"\frac{a}{\mathbf{b}}")]:
+        assert latex.plain(old, "inline") == latex.plain(new, "inline"), (old, latex.plain(old, "inline"))
     torch.manual_seed(0)
     linear = torch.nn.Linear(40, 24)
     x = torch.randn(50, 40)
