@@ -70,7 +70,7 @@ stands in the way.
 
 ## Sizes
 
-With 8-bit weights, on one AVX2 core of the machine in [PERF_LOG.md](PERF_LOG.md), with random weights. The page has
+With 8-bit weights, on one core of machine B in [PERF_LOG.md](PERF_LOG.md), with random weights. The page has
 1088 x 800 pixels, and the table 512 x 1088, which is one over half a page.
 
 | Network | Weights | Multiply-adds | AVX2 | AVX-512 VNNI | Memory for images |

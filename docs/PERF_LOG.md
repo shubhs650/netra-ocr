@@ -1348,7 +1348,7 @@ saw. The columns to the right send fewer lines to it, with another `UNSURE` in `
 - **Nothing changes elsewhere.** 146 of 146 English pages give the same text, and the scores stay at 0.0398 on
   OmniDocBench and at 3.26% on BHL.
 
-## 2026-12-26: networks for regions and tables, with random weights (machine A)
+## 2026-12-26: networks for regions and tables, with random weights (machine B)
 
 Nothing changes in the engine that ships, since these networks aren't trained. What they will cost, with 8-bit
 weights on one core (`build/network-proved MODEL 1088 800` for pages, `512 1088` for tables):
