@@ -20,7 +20,10 @@ LEAST = 0.01
 
 
 def score(run: str) -> float:
-    """The last one, as all trials take the same time."""
+    """The last one, as all trials take the same time. A trial that broke down went on at a lower rate than its
+    options say, so it doesn't count."""
+    if (RUNS / run / "broke").exists():
+        return math.inf
     try:
         return json.loads((RUNS / run / "log.jsonl").read_text().splitlines()[-1])["score"]
     except (OSError, IndexError, ValueError, KeyError):

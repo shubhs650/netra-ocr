@@ -354,15 +354,38 @@ def test_bad_steps():
             toy.run()
         assert toy.step == 120 and all(p.isfinite().all() for p in toy.net.parameters()), said.getvalue()
         assert '"steps_left_out": 3' in said.getvalue()
+
+        class Falls(Toy):
+            def loss(self, x):
+                y = self.net(x).pow(2).mean()
+                return (y * float("nan") if self.step >= 60 and self.a.rate > 5e-3 else y), len(x), {}
+
+        a = longrun.LongRun.arguments(1, 1e-2).parse_args(["--run", "falls", "--steps", "400", "--checks", "1"])
+        falls = Falls(a, torch.nn.Linear(4, 1))
+        falls.save()
+        try:
+            with redirect_stdout(io.StringIO()):
+                falls.run()
+            raise AssertionError("it should have broken down")
+        except SystemExit:
+            pass
+        a = longrun.LongRun.arguments(1, 1e-2).parse_args(["--run", "falls", "--steps", "400", "--checks", "1"])
+        again = Falls(a, torch.nn.Linear(4, 1))
+        assert again.falls == 1 and abs(a.rate - 5e-3) < 1e-12
+        assert all(torch.equal(v, again.net.state_dict()[k]) for k, v in again.mean.items())
+        with redirect_stdout(io.StringIO()):
+            again.run()
+        assert again.step == 400 and all(p.isfinite().all() for p in again.net.parameters())
         import subprocess
 
         runs = Path(folder) / "runs"
-        for run, score in (("other", 1.5), ("best", 1.4)):
+        for run, score in (("other", 1.5), ("best", 1.4), ("fell", 1.0)):
             (runs / run).mkdir(parents=True)
             (runs / run / "log.jsonl").write_text(f'{{"score": {score}}}\n')
+        (runs / "fell" / "broke").write_text("1\n")
         out = Path(folder) / "options"
         subprocess.run([sys.executable, str(Path(__file__).parent / "gpu" / "choose.py"), str(out), "broken",
-                        "other=--a 1", "best=--b 2"], check=True, capture_output=True, env={**os.environ})
+                        "other=--a 1", "best=--b 2", "fell=--c 3"], check=True, capture_output=True, env={**os.environ})
         assert out.read_text() == "--b 2\n"
         del os.environ["NETRA_DATA"]
         importlib.reload(paths)
