@@ -67,12 +67,21 @@ class LongRun:
         self.optimizer = torch.optim.AdamW(groups, lr=a.rate, betas=(0.9, 0.98), fused=True)
         self.step, self.used, self.checks_done, self.best = 0, 0.0, 0, math.inf
         path = self.folder / "last.pt"
+        # After each breakdown the run goes on at half the rate, from the running mean of its weights, which lags
+        # behind what went wrong, and with a fresh optimizer. So a rate that a trial found for a smaller network
+        # can't cost a long run more than minutes.
+        self.falls = int((self.folder / "broke").read_text()) if (self.folder / "broke").exists() else 0
+        a.rate *= 0.5**self.falls
         if path.exists():
             state = torch.load(path, map_location=self.device)
             self.parts.load_state_dict(state["parts"])
-            self.optimizer.load_state_dict(state["optimizer"])
             self.mean = state["mean"]
             self.step, self.used, self.checks_done, self.best = (state[k] for k in ("step", "used", "checks_done", "best"))
+            if state.get("falls", 0) == self.falls:
+                self.optimizer.load_state_dict(state["optimizer"])
+            else:
+                self.net.load_state_dict(self.mean)
+                print(f"broke down {self.falls} times: goes on from the running mean, at the rate {a.rate:.1e}", flush=True)
             print(f"goes on from step {self.step}, after {self.used / 3600:.2f} of {a.hours} hours", flush=True)
         else:
             if a.start:
@@ -130,7 +139,7 @@ class LongRun:
         state = {"mean": self.mean, "arch": getattr(self.a, "arch", ""), "step": self.step, "used": self.used}
         if name == "last":
             state |= {"parts": self.parts.state_dict(), "optimizer": self.optimizer.state_dict(),
-                      "checks_done": self.checks_done, "best": self.best}
+                      "checks_done": self.checks_done, "best": self.best, "falls": self.falls}
         part = self.folder / f"{name}.part"
         torch.save(state, part)
         part.rename(self.folder / f"{name}.pt")
@@ -204,7 +213,8 @@ class LongRun:
                 # Single bad steps are left out; many in a row mean that the run has broken down.
                 bad = bad + 1 if sum(fine) < len(fine) / 2 else 0
                 if bad >= 3 or not all(v.isfinite().all() for v in self.parts.parameters()):
-                    raise SystemExit("the run has broken down; start it again with a lower --rate")
+                    (self.folder / "broke").write_text(f"{self.falls + 1}\n")
+                    raise SystemExit("the run has broken down; the next start goes on at half the rate")
                 values = [v for v, ok in zip(values, fine) if ok] or values
                 sums = {"loss": float(np.mean([x for x, _, _ in values])),
                         **{k: float(np.mean([n[k] for _, _, n in values])) for k in values[0][2]}}
