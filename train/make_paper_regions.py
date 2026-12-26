@@ -175,7 +175,7 @@ def paper(job):
             article = jats.Article(str(xml))
         except Exception as error:  # whatever is wrong with it, there are thousands of others
             return row["name"], 0, [], type(error).__name__
-        if is_checked and is_in_benchmark(article, known.load()):
+        if is_checked and (is_in_benchmark(article, keys := known.load()) or known.pdf_in_benchmarks(document, keys)):
             return row["name"], 0, [], "in a benchmark"
         pages = sorted(r.sample(range(1, len(document) + 1), min(MOST_PAGES, len(document))))
         source = [sys.executable, ROOT / "page-source/page_source.py", "--ocr-all", "--pages", ",".join(map(str, pages)), "--", pdf]

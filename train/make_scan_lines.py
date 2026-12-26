@@ -35,7 +35,7 @@ from fetch_fonts import get  # noqa: E402
 from fetch_scans import LIST, SCANS, grey_page, run_of_pages  # noqa: E402
 from fetch_text import MIRROR  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
-from netra import devanagari  # noqa: E402
+from netra import devanagari, known  # noqa: E402
 from netra.charset import ENGLISH, plain, to_charset  # noqa: E402
 from netra.languages import RISE  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
@@ -229,6 +229,7 @@ def lines_of(job) -> tuple[str, list, int, float]:
     pipeline.Page = FastPage
     if not _state:
         _state["models"] = pipeline.Models(f"{folder}/finder.ntr", f"{folder}/reader.ntr", wanted=language)
+        _state["known"] = known.load()
     models = _state["models"]
     try:
         book = Book((SCANS / f"{item}.txt").read_text() if language in devanagari.LANGUAGES else book_text(number))
@@ -245,15 +246,21 @@ def lines_of(job) -> tuple[str, list, int, float]:
         page = FastPage(grey, 200)
         found = models.read(grey)
         count += len(found)
+        own = []
         for line, true in zip(found, match(book, [x.text for x in found], hindi_knows if language in devanagari.LANGUAGES else is_english)):
             if true is None:
                 continue
             crop = page.cut(line.place, rise) if rise else page.cut(line.place)
             if crop.shape[1] > 2048 or crop.shape[1] // 4 < len(true) * 1.1 + 1:
                 continue
-            wrong += distance(plain(true), plain(line.text))
-            length += len(true)
-            lines.append((np.round(crop * 255).astype(np.uint8), true))
+            own.append((np.round(crop * 255).astype(np.uint8), true, distance(plain(true), plain(line.text))))
+        # A line alone has too few words to tell whether its page is a benchmark's.
+        if known.page_in_benchmarks([true for _, true, _ in own], _state["known"]):
+            print(f"a page of {item} is a benchmark's: left out", flush=True)
+            continue
+        lines += [(crop, true) for crop, true, _ in own]
+        wrong += sum(w for _, _, w in own)
+        length += sum(len(true) for _, true, _ in own)
     return split, lines, count, wrong / max(length, 1)
 
 

@@ -48,6 +48,7 @@ from fetch_languages import LIST as LANGUAGE_LIST  # noqa: E402
 from fetch_fonts import get  # noqa: E402
 from fetch_pdfs import LIST, MORE, MOST_BYTES, PDFS  # noqa: E402
 from make_lines import SHARD, write  # noqa: E402
+from netra import known  # noqa: E402
 from netra.charset import BROAD, CHARSET, ENGLISH, plain, to_charset  # noqa: E402
 from netra.languages import LANGUAGES, RISE  # noqa: E402
 from netra.paths import DATA  # noqa: E402
@@ -131,7 +132,7 @@ def document(job):
     if not _state:
         cv2.setNumThreads(1)
         torch.set_num_threads(1)
-        _state.update(maker=(HindiLines if language in LANGUAGES else LineMaker)("train", 0), net=reader and load(reader))
+        _state.update(maker=(HindiLines if language in LANGUAGES else LineMaker)("train", 0), net=reader and load(reader), known=known.load())
     maker, net = _state["maker"], _state["net"]
     is_hindi = language in LANGUAGES
     maker.rise = RISE if (language or url) and not is_hindi else 0.0
@@ -148,6 +149,9 @@ def document(job):
         count = len(doc)
     except (OSError, pypdfium2.PdfiumError):
         return name, [], "can't be opened"
+    # A line alone has too few words to tell, so the whole document goes if one of its pages is a benchmark's.
+    if not is_hindi and known.pdf_in_benchmarks(doc, _state["known"]):
+        return name, [], "a page of it is a benchmark's"
     found = []
     # The first page has the title and the authors, so it always counts.
     numbers = [0, *rng.sample(range(1, count), min(count - 1, MOST_PAGES - 1))]
