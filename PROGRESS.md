@@ -126,7 +126,7 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    (`regions/arxiv-math`), and the picture of each formula with its LaTeX, about 170 a paper, as a third set
    for the reader with a check of its own (`pages_score`).
 7. **Benchmarks stay out.** `train/make_formulas.py check` compares every paper's sentences with the
-   benchmarks' pages (`benchmark/overlap.py --keys`): 40 of the first 1,032 papers share two or more and
+   benchmarks' pages (`benchmark/overlap.py --keys`): 94 of the 4,827 papers we have shared two or more in one of the checks and
    are left out (`train/data_sources/formulas_excluded.txt`). All our papers are from 2026, and
    olmOCR-bench's arXiv papers from 2025 or before.
 
