@@ -10,7 +10,11 @@ picture's size. Each place of it gets a vector for its row and one for its colum
 transformer with its layer norm first: attention to the tokens so far, attention to the map, and two layers
 with a ReLU between. Its tokens' vectors also give their scores at the end.
 
-All matrices of the decoder are linear layers, so that they can have 8-bit weights as the convolutions do.
+All matrices of the decoder are linear layers, so that they can have 8-bit weights as the convolutions do:
+
+    net = load("formula.ntr")                 a file in floats
+    quantize(net, limits_of(net, batches))    from the inputs that some pictures give each layer
+    net.export().write("formula8.ntr")
 """
 
 import math
@@ -21,8 +25,9 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from .format import ModelFile
+from .format import ModelFile, read_tensors
 from .graph import Graph, Net
+from .quant import LARGEST, LEVELS, candidates, watch
 
 END, START = 0, 1  # the first two tokens: the end, and what the decoder starts with
 STRIDE = 16
@@ -66,6 +71,53 @@ def encoder(size: Size) -> Graph:
     return g
 
 
+LINEARS = ("sq", "sk", "sv", "so", "cq", "ck", "cv", "co", "up", "down")
+
+
+class QuantLinear(nn.Module):
+    """Takes the place of an `nn.Linear`, and gives what `Linear` in src/attention.rs gives with 8-bit
+    weights. An input x becomes `(x + zero / step) * step` rounded, from 0 to 255, so that inputs below 0
+    have numbers too. Weights are whole numbers from -64 to 64 with a scale for each output, and an
+    output is `sum * scale + bias - scale * zero * (the sum of its weights)`."""
+
+    def __init__(self, weight, bias, steps, scales, zero: float):
+        super().__init__()
+        # Doubles hold the sums exactly.
+        self.register_buffer("weight", weight.double())
+        self.register_buffer("bias", bias.float())
+        self.register_buffer("steps", steps.float())
+        self.register_buffer("scales", scales.float())
+        self.zero = float(zero)
+
+    @staticmethod
+    def from_floats(weight: torch.Tensor, bias: torch.Tensor, limits: torch.Tensor, signed: bool) -> "QuantLinear":
+        """`limits` is the largest size of each input. Inputs that can be below 0 get 0 at 128."""
+        weight, limits = weight.detach().double(), limits.detach().double()
+        # An input that was never seen to be large still needs a range.
+        limits = limits.clamp(min=float(limits.max()) / 64 + 1e-6)
+        zero = 128.0 if signed else 0.0
+        steps = (127.0 if signed else LEVELS) / limits
+        scaled = weight / steps[None]
+        scales = scaled.abs().amax(1).clamp(min=1e-30) / LARGEST
+        whole = (scaled / scales[:, None]).round()
+        return QuantLinear(whole, bias.detach(), steps, scales, zero)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        steps = self.steps
+        shift = torch.where(steps > 0, self.zero / steps, torch.zeros_like(steps))
+        # The engine multiplies and rounds in one step, as doubles do here.
+        numbers = ((x.float() + shift).double() * steps.double()).round().clamp(0, LEVELS)
+        sums = (numbers @ self.weight.T).float()
+        bias = self.bias - (self.scales * self.zero) * self.weight.sum(1).float()
+        return sums * self.scales + bias
+
+    def put(self, tensors: dict, name: str) -> None:
+        tensors[f"{name}.w"] = self.weight.cpu().numpy().astype(np.int8)
+        tensors[f"{name}.b"] = self.bias.cpu().numpy()
+        tensors[f"{name}.s"] = torch.cat([self.steps, self.scales]).cpu().numpy()
+        tensors[f"{name}.z"] = np.array([self.zero], np.float32)
+
+
 class Layer(nn.Module):
     def __init__(self, dim: int, heads: int, hidden: int):
         super().__init__()
@@ -95,11 +147,12 @@ class Layer(nn.Module):
 
 
 class FormulaNet(nn.Module):
-    def __init__(self, size: Size, vocabulary: list[str], arch: str = ""):
+    def __init__(self, size: Size, vocabulary: list[str], arch: str = "", net: Net | None = None):
+        """`net` is an encoder that is there already, as `load` gives it."""
         super().__init__()
         self.size, self.vocabulary, self.arch = size, list(vocabulary), arch
-        self.graph = encoder(size)
-        self.encoder = Net(self.graph)
+        self.encoder = net or Net(encoder(size))
+        self.graph = self.encoder.graph
         d = size.dim
         self.rows = nn.Parameter(torch.randn(size.rows, d) * 0.02)
         self.columns = nn.Parameter(torch.randn(size.columns, d) * 0.02)
@@ -110,6 +163,8 @@ class FormulaNet(nn.Module):
         self.layers = nn.ModuleList(Layer(d, size.heads, size.hidden) for _ in range(size.layers))
         self.norm = nn.LayerNorm(d)
         self.bias = nn.Parameter(torch.zeros(len(vocabulary)))
+        # The tokens' vectors and the bias as an 8-bit layer, once `quantize` has made one.
+        self.scores = None
 
     def memory(self, images: torch.Tensor, sizes: torch.Tensor):
         """The map as [n, places, dim], and which places are past the picture's own size."""
@@ -135,6 +190,8 @@ class FormulaNet(nn.Module):
         x = self.tokens(given) + self.places[:t]
         for layer, (k, v) in zip(self.layers, keys):
             x = layer(x, k, v, empty)
+        if self.scores is not None:
+            return self.scores(self.norm(x))
         return self.norm(x) @ self.tokens.weight.T + self.bias
 
     def forward(self, images, sizes, labels, lengths):
@@ -193,10 +250,99 @@ class FormulaNet(nn.Module):
             for name in ("norm1", "norm2", "norm3"):
                 put(f"{i}.{name}.w", getattr(layer, name).weight)
                 put(f"{i}.{name}.b", getattr(layer, name).bias)
-            for name in ("sq", "sk", "sv", "so", "cq", "ck", "cv", "co", "up", "down"):
-                put(f"{i}.{name}.w", getattr(layer, name).weight)
-                put(f"{i}.{name}.b", getattr(layer, name).bias)
+            for name in LINEARS:
+                linear = getattr(layer, name)
+                if isinstance(linear, QuantLinear):
+                    linear.put(t, f"{i}.{name}")
+                else:
+                    put(f"{i}.{name}.w", linear.weight)
+                    put(f"{i}.{name}.b", linear.bias)
+        if self.scores is not None:
+            self.scores.put(t, "scores")
         return file
+
+
+def load(path) -> FormulaNet:
+    """The network of a weights file, with its encoder's norms folded in, in floats or 8 bits."""
+    from .pipeline import load as load_net
+
+    net, texts = load_net(str(path))
+    t = {name: torch.from_numpy(np.array(v)) for name, v in read_tensors(path).items()}
+    number = lambda key: int(texts[key])
+    size = Size(number("dim"), number("heads"), number("layers"), number("hidden"), (0, 0, 0, 0), (0, 0, 0, 0),
+                len(t["rows"]), len(t["columns"]), len(t["places"]))
+    formula = FormulaNet(size, texts["vocabulary"].split("\n"), texts.get("arch", ""), net=net).eval()
+
+    def linear(name: str, module: nn.Module | None):
+        if t[f"{name}.w"].dtype == torch.int8:
+            w, s = t[f"{name}.w"], t[f"{name}.s"]
+            return QuantLinear(w.double(), t[f"{name}.b"], s[: w.shape[1]], s[w.shape[1] :], float(t[f"{name}.z"][0]))
+        module.weight.copy_(t[f"{name}.w"])
+        module.bias.copy_(t[f"{name}.b"])
+        return module
+
+    with torch.no_grad():
+        formula.rows.copy_(t["rows"])
+        formula.columns.copy_(t["columns"])
+        formula.memory_norm.weight.copy_(t["memory.norm.w"])
+        formula.memory_norm.bias.copy_(t["memory.norm.b"])
+        formula.tokens.weight.copy_(t["tokens"])
+        formula.places.copy_(t["places"])
+        formula.norm.weight.copy_(t["norm.w"])
+        formula.norm.bias.copy_(t["norm.b"])
+        formula.bias.copy_(t["bias"])
+        for i, layer in enumerate(formula.layers):
+            for name in ("norm1", "norm2", "norm3"):
+                getattr(layer, name).weight.copy_(t[f"{i}.{name}.w"])
+                getattr(layer, name).bias.copy_(t[f"{i}.{name}.b"])
+            for name in LINEARS:
+                setattr(layer, name, linear(f"{i}.{name}", getattr(layer, name)))
+        if "scores.w" in t:
+            formula.scores = linear("scores", None)
+    return formula
+
+
+def limits_of(net: FormulaNet, batches, share: float = 1.0) -> dict:
+    """The largest size of each input of each layer that `quantize` turns into 8 bits, as the network
+    reads `batches` of (images, sizes, labels, lengths) as in training. With a `share` below 1, that share
+    of an input's values lies below its limit, in the encoder."""
+    found = {}
+
+    def hook_of(name):
+        def hook(_, inputs, output=None):
+            x = (inputs[0] if output is None else output).detach().abs().flatten(0, -2).amax(0)
+            found[name] = torch.maximum(found[name], x) if name in found else x
+
+        return hook
+
+    hooks = []
+    for i, layer in enumerate(net.layers):
+        for name in LINEARS:
+            hooks.append(getattr(layer, name).register_forward_pre_hook(hook_of(f"{i}.{name}")))
+    hooks.append(net.norm.register_forward_hook(hook_of("scores")))
+    layers = candidates(net.encoder, 32, 9)
+    try:
+        with watch(net.encoder, layers, share) as encoder, torch.no_grad():
+            for batch in batches:
+                net(*batch)
+    finally:
+        for hook in hooks:
+            hook.remove()
+    return {"encoder": encoder, **found}
+
+
+def quantize(net: FormulaNet, limits: dict) -> None:
+    """Turns the encoder's convolutions that read no negative number, all linear layers of the decoder
+    and the scores into 8-bit ones. The encoder has to have its norms folded in, as `load` gives it."""
+    from .quant import quantize as quantize_net
+
+    quantize_net(net.encoder, limits["encoder"])
+    for i, layer in enumerate(net.layers):
+        for name in LINEARS:
+            linear = getattr(layer, name)
+            # The second layer of each pair reads the ReLU's output, which is never below 0.
+            setattr(layer, name, QuantLinear.from_floats(linear.weight, linear.bias, limits[f"{i}.{name}"], name != "down"))
+    net.scores = QuantLinear.from_floats(net.tokens.weight, net.bias, limits["scores"], True)
 
 
 def vocabulary_of(counts: dict[str, int], least: int) -> list[str]:

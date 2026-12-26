@@ -154,10 +154,16 @@ impl Linear {
     }
 
     /// The same with 8-bit weights, as WEIGHTS_FORMAT.md has them, and inputs that are first moved
-    /// up by `zero / step`. Then the bias has to take back what that adds.
+    /// up by `zero / step`, so that those below 0 have numbers too. Then the bias takes back what that
+    /// adds: `scale * zero` times the sum of the output's weights.
     pub fn small(k: usize, cout: usize, weight: &[i8], scales: &[f32], bias: &[f32], zero: f32) -> Option<Linear> {
         let steps = &scales[..k];
-        let kernel = Quantized::new(k, cout, |o, i| weight[o * k + i], |i| steps[i], &scales[k..], bias)?;
+        let mut moved = bias.to_vec();
+        for (o, b) in moved.iter_mut().enumerate() {
+            let sum: i32 = weight[o * k..][..k].iter().map(|&w| w as i32).sum();
+            *b -= scales[k + o] * zero * sum as f32;
+        }
+        let kernel = Quantized::new(k, cout, |o, i| weight[o * k + i], |i| steps[i], &scales[k..], &moved)?;
         let mut shift = vec![V::splat(0.0); blocks(k)];
         for (i, step) in steps.iter().enumerate() {
             let value = if *step > 0.0 { zero / step } else { 0.0 };

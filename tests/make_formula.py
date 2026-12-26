@@ -8,13 +8,14 @@ step. Run this again only when the reader or its file changes.
 """
 
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "train"))
-from netra.formulas import START, FormulaNet, Size, pad_to  # noqa: E402
+from netra.formulas import START, FormulaNet, Size, limits_of, load, pad_to, quantize  # noqa: E402
 
 TINY = Size(32, 4, 2, 64, (8, 16, 16, 32), (0, 1, 1, 1), rows=8, columns=16, longest=48)
 STEPS = 24
@@ -66,7 +67,7 @@ def bias_to_end(net, images: list[np.ndarray]) -> float:
     return chosen
 
 
-def make(seed: int, end_bias: float | None):
+def make(seed: int, end_bias: float | None, small: bool = False):
     torch.manual_seed(seed)
     vocabulary = ["<end>", "<start>", *[f"t{i}" for i in range(47)]]
     net = FormulaNet(TINY, vocabulary, "tiny")
@@ -81,8 +82,20 @@ def make(seed: int, end_bias: float | None):
     net.eval()
     rng = np.random.default_rng(seed)
     images = [(rng.random(size) ** 3).astype(np.float32) for size in SIZES]
+    if small:
+        # 8-bit layers, from the ranges of other pictures, which these exceed in places.
+        with tempfile.TemporaryDirectory() as folder:
+            net.export().write(Path(folder) / "floats.ntr")
+            net = load(Path(folder) / "floats.ntr")
+        some = [(rng.random(size) ** 4 * 0.9).astype(np.float32) for size in SIZES]
+        x, sizes = pad_to(some)
+        labels = torch.from_numpy(rng.integers(2, len(vocabulary), (len(some), 12)))
+        batch = (torch.from_numpy(x), torch.from_numpy(sizes), labels, torch.full((len(some),), 11))
+        quantize(net, limits_of(net, [batch]))
     with torch.no_grad():
         net.bias[0] = bias_to_end(net, images) if end_bias is None else end_bias
+        if small and end_bias is not None:
+            net.scores.bias[0] = end_bias
     results = [scores_of(net, image, STEPS) for image in images]
     return net, images, results
 
@@ -90,10 +103,10 @@ def make(seed: int, end_bias: float | None):
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    for name, end_bias in (("long", -8.0), ("ends", None)):
+    for name, end_bias, small in (("long", -8.0, False), ("ends", None, False), ("small", -8.0, True)):
         for seed in range(100):
             try:
-                net, images, results = make(seed, end_bias)
+                net, images, results = make(seed, end_bias, small)
                 break
             except ValueError:
                 continue
