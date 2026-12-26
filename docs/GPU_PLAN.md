@@ -13,6 +13,7 @@ places it among the vision-language models on public leaderboards.
 | olmOCR-bench, all 1,403 pages | 55.1 | 65 | 75 | Indra 60.8, OCRia-nano-1 60.9, GLM-OCR 75.2, DeepSeek-OCR-2 76.3 |
 | OmniDocBench English blocks, edit distance | 0.040 | 0.028 | 0.025 | PP-OCRv6 small 0.026 |
 | BHL old print, all 2,165 pages, character error | 2.72% | 2.4% | 2.1% | OCRia-nano-1 4.62%, PaddleOCR-VL-1.8 2.36%, chandra-ocr-2 2.13% |
+| ParseBench, all 2,078 PDF pages | 46.2 | 54 | 60 | PyMuPDF4LLM 55.0, MinerU2.5 45.9, DeepSeek-OCR-2 41.2, LightOnOCR-3-4B 75.1 |
 | A page on one AVX2 core | 173 ms | 450 ms | 700 ms | Indra Tiny 710 ms |
 | Memory of one worker | 62 MB | 200 MB | 200 MB | PP-OCRv6 small over 500 MB |
 
@@ -31,6 +32,19 @@ olmOCR-bench is the mean of eight parts. 0.6 has these, and the last columns sho
 | Long text in tiny print | 88.9 | 90 | 92 | reader |
 | Sound text at all | 99.2 | 99.2 | 99.5 | |
 | Mean | 55.1 | 67 | 76 | |
+
+ParseBench is the mean of five parts. Most of its pages have a text layer, which engines may use, so it is mainly
+about structure. By its own program, run here on 2026-12-26, 0.6 would be about 32nd of 49 in the official list on
+Hugging Face:
+
+| Part | 0.6 | X | X+ | From |
+| --- | --- | --- | --- | --- |
+| Text | 83.3 | 86 | 88 | page network, for the order |
+| Formatting | 54.4 | 62 | 66 | page network, for headings; bold and raised print from the text layer |
+| Layout | 47.9 | 60 | 66 | page network |
+| Tables | 44.0 | 60 | 68 | table network, above all for the rows with column headings |
+| Charts as tables | 1.3 | 2 | 12 | X+ only for charts that print their values |
+| Mean | 46.2 | 54 | 60 | |
 
 These pages are for reports only. Trials are compared on our own held-out lines and pages.
 

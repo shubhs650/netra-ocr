@@ -8,7 +8,7 @@ Each FOLDER holds lines that training reads, as shards of train/make_lines.py. T
 eight words that such a line shares with a page, so that a person can tell set phrases, such as licence
 notes, from a document that is in both. It only reads, and nothing it prints may reach training. Needs
 data.py's pages (`omnidoc`, `bhl` and `olmocr-full`), and pdftotext for the text of olmOCR-bench's PDFs. The
-two versions of ParseBench count too, if folders called `parsebench*` have their files.
+two versions of ParseBench count too if they are there, in folders called `parsebench*`. So do the full sets.
 
 The second form is for sets that are older than the benchmarks, such as DocLayNet. It reads lines with a
 document's name, a tab and some of its text, and writes the documents that share at least LEAST runs (default

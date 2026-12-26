@@ -43,6 +43,7 @@ environment indra indra-ocr==1.3.1 onnxruntime==1.32.0 &
 environment rapid rapidocr==3.10.1 onnxruntime==1.32.0 openvino==2026.5.1 &
 environment ocria1 liteparse==2.22.0 &
 environment ocria15 liteparse==2.26.0 &
+environment parse parse-bench==2.4.0 pillow pypdfium2 &
 for job in $(jobs -p); do wait "$job"; done
 
 # The olmOCR-bench tests, without the package's large dependencies.

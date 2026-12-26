@@ -33,6 +33,9 @@ them with `--sets olmocr-full --engines netra-markdown`, which writes Markdown a
 then also gives the overall number of the public leaderboard. Formulas are compared as a browser draws
 them: set `PLAYWRIGHT_BROWSERS_PATH` to a folder that has the Chromium of Playwright 1.63.
 
+[ParseBench](https://huggingface.co/datasets/llamaindex/ParseBench) has its own program for all of this, and
+`parsebench.py` adds Netra to it. The start of that file says how to run it. It takes 15 minutes on four cores.
+
 | File | What it does |
 | --- | --- |
 | `setup.sh` | Installs each rival in its own environment, with pinned versions |
@@ -42,6 +45,7 @@ them: set `PLAYWRIGHT_BROWSERS_PATH` to a folder that has the Chromium of Playwr
 | `score.py` | Scores the text |
 | `report.py` | Writes the tables |
 | `compare.py` | Compares two versions of our engine page by page, with the range of the difference |
+| `parsebench.py` | Runs Netra through ParseBench, with its 2,078 PDF pages of tables, charts, text and layout |
 | `overlap.py` | Looks for text that training lines share with these pages |
 
 ## Hosts
