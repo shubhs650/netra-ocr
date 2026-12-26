@@ -118,7 +118,8 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
    3 are. m takes about three times as long, so s is the size for X and m for X+ (docs/PERF_LOG.md).
 5. **GPU plan.** Its section in `train/gpu/plan.toml`: five trials of 20 minutes, the long run of 12 hours
    with a second drawing made on the machine and the formulas of real pages, and the 8-bit file.
-   `train/gpu/rehearse.sh` runs them.
+   `train/gpu/rehearse.sh` runs them. `train/pack_formulas.sh` packs all formula data and pages into five
+   archives with checksums, which `upload.sh` checks before and after sending them.
 6. **Real pages.** `train/make_formula_pages.py` sets each arXiv paper twice with pdflatex, once with a color
    for each formula and once in black, and keeps the pages whose ink is the same in both: 97 in 100 are.
    From about 6.6 pages a paper it saves where each formula stands, for the page network

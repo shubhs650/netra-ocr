@@ -5,7 +5,8 @@
 # folder for each kind, as make_lines.py describes them. It can run again after a stop.
 #
 # Beside FOLDER is benchmark-keys, made by `benchmark/overlap.py --keys`. With it the machine leaves out what the
-# benchmarks have too, so nothing starts without it.
+# benchmarks have too, so nothing starts without it. Also beside it is formula-archives, made by
+# `train/pack_formulas.sh`.
 set -euo pipefail
 from=${1:-/mnt/project-files/data/lines}
 home=${NETRA_POD_HOME:-/workspace/netra}
@@ -16,21 +17,15 @@ for kind in val-clean val-mixed real-test pdf-test short-test pdf-short-test rea
   broad real pdf short pdf-short; do
   if [ -d "$from/$kind" ]; then $pod put "$from/$kind" "$home/data/lines"; else echo "$kind is missing"; fi
 done
-# Formulas: the plain LaTeX of each paper, and the drawn ones with the test part.
-formulas=${NETRA_FORMULAS:-/mnt/project-files/data/formulas}
-for kind in texts drawn pages; do
-  if [ -d "$formulas/$kind" ]; then $pod put "$formulas/$kind" "$home/data/formulas"; else echo "formulas/$kind is missing"; fi
-done
-# Pages of arXiv papers with the place of each formula, for the page network (make_formula_pages.py). They are many
-# small files, so they go in one archive, which stays there so that a second run doesn't send it again.
-regions=${NETRA_REGIONS:-/mnt/project-files/data/regions}
-for kind in arxiv-math arxiv-math-test; do
-  if [ -d "$regions/$kind" ]; then
-    pack=$(mktemp -d)
-    tar -cf "$pack/$kind.tar" -C "$regions" "$kind"
-    $pod put "$pack/$kind.tar" "$home/data"
-    $pod run "mkdir -p $home/data/regions && tar -xf $home/data/$kind.tar -C $home/data/regions"
-    rm -r "$pack"
-  else echo "regions/$kind is missing"; fi
-done
+# Formulas, and pages with the place of each formula, as archives that train/pack_formulas.sh made: the shared folder
+# shows many small files to other sessions only slowly, so a copy of the folders could miss some without an error.
+# Each archive is checked here and on the machine, and stays there, so that a second run doesn't send it again.
+packs=${NETRA_FORMULA_ARCHIVES:-$from/../formula-archives}
+[ -e "$packs/formulas.sha256" ] || { echo "$packs/formulas.sha256 is missing: train/pack_formulas.sh makes it" >&2; exit 1; }
+(cd "$packs" && sha256sum -c --quiet formulas.sha256) || { echo "an archive in $packs is missing or not whole" >&2; exit 1; }
+while read -r sum name; do
+  case $name in arxiv-math*) into=regions ;; *) into=formulas ;; esac
+  $pod put "$packs/$name" "$home/data/archives" </dev/null
+  $pod run "cd $home/data/archives && echo '$sum  $name' | sha256sum -c --quiet - && mkdir -p $home/data/$into && tar -xf $name -C $home/data/$into" </dev/null
+done <"$packs/formulas.sha256"
 $pod run "touch $home/data/work/uploaded"
