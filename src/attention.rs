@@ -322,7 +322,7 @@ fn softmax(scores: &mut [V], n: usize) {
         }
         most = most.simd_max(*s);
     }
-    let most = V::splat(most.reduce_max());
+    let most = V::splat(most.to_array().into_iter().fold(f32::NEG_INFINITY, f32::max));
     let mut sum = zero();
     for s in scores.iter_mut() {
         *s = exp(*s - most);

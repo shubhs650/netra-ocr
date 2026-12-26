@@ -161,8 +161,10 @@ def download(one: dict) -> str:
         path, start = TEX / f"{one['name']}.src", (b"\x1f\x8b",)  # gzip: a tar file or one .tex
     if path.exists() or path.with_suffix(".none").exists():
         return "there"
+    # Programs are to use arXiv's export address, which gives the same files.
+    url = one["url"].replace("https://arxiv.org/e-print/", "https://export.arxiv.org/src/")
     try:
-        data = get(one["url"], tries=2)
+        data = get(url, tries=2)
     except OSError as e:
         return f"failed {getattr(e, 'code', '')}"
     finally:

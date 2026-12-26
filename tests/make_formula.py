@@ -21,7 +21,7 @@ STEPS = 24
 SIZES = ((40, 150), (23, 61), (90, 200))
 
 
-def scores_of(net, image: np.ndarray, steps: int) -> tuple[list[int], np.ndarray]:
+def scores_of(net, image: np.ndarray, steps: int, careful: bool = True) -> tuple[list[int], np.ndarray]:
     """Greedy reading of one picture, with the scores of each step, as the engine reads it."""
     x, sizes = pad_to([image])
     x = torch.from_numpy(x).float()
@@ -36,7 +36,7 @@ def scores_of(net, image: np.ndarray, steps: int) -> tuple[list[int], np.ndarray
             best = int(scores.argmax())
             # Two scores this close could swap between two programs that add in another order.
             top = scores.topk(2).values
-            if float(top[0] - top[1]) < 1e-3 * float(scores.abs().max()):
+            if careful and float(top[0] - top[1]) < 1e-3 * float(scores.abs().max()):
                 raise ValueError("too close")
             if best == 0:
                 break
@@ -45,7 +45,28 @@ def scores_of(net, image: np.ndarray, steps: int) -> tuple[list[int], np.ndarray
     return out, np.stack(all_scores)
 
 
-def make(seed: int, end_bias: float):
+def bias_to_end(net, images: list[np.ndarray]) -> float:
+    """A bias of the end's score under which the readings of `images` end at varied steps.
+
+    With the end held down, each step's scores tell the bias at which the end would first
+    win there. Those steps don't change with the bias, since the end only stops a reading."""
+    with torch.no_grad():
+        net.bias[0] = -1e4
+        needed = []
+        for image in images:
+            _, scores = scores_of(net, image, STEPS, careful=False)
+            needed.append(scores[:, 1:].max(1) - (scores[:, 0] + 1e4))
+    best, chosen = -1, 0.0
+    for b in sorted(float(v) + 0.05 for n in needed for v in n):
+        ends = [next((j for j, v in enumerate(n) if v < b), STEPS) for n in needed]
+        # Several readings ended inside, at different steps, and at least one goes on.
+        spread = len({e for e in ends if 2 <= e < STEPS}) + (STEPS in ends)
+        if spread > best:
+            best, chosen = spread, b
+    return chosen
+
+
+def make(seed: int, end_bias: float | None):
     torch.manual_seed(seed)
     vocabulary = ["<end>", "<start>", *[f"t{i}" for i in range(47)]]
     net = FormulaNet(TINY, vocabulary, "tiny")
@@ -53,7 +74,6 @@ def make(seed: int, end_bias: float):
         for p in net.parameters():
             if p.ndim >= 1:
                 p.add_(torch.randn_like(p) * 0.05)
-        net.bias[0] = end_bias
     # A few steps in training mode give the encoder's norms statistics, and then they are folded.
     net.train()
     for _ in range(3):
@@ -61,6 +81,8 @@ def make(seed: int, end_bias: float):
     net.eval()
     rng = np.random.default_rng(seed)
     images = [(rng.random(size) ** 3).astype(np.float32) for size in SIZES]
+    with torch.no_grad():
+        net.bias[0] = bias_to_end(net, images) if end_bias is None else end_bias
     results = [scores_of(net, image, STEPS) for image in images]
     return net, images, results
 
@@ -68,13 +90,15 @@ def make(seed: int, end_bias: float):
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    for name, end_bias in (("long", -8.0), ("ends", 1.5)):
+    for name, end_bias in (("long", -8.0), ("ends", None)):
         for seed in range(100):
             try:
                 net, images, results = make(seed, end_bias)
                 break
             except ValueError:
                 continue
+        else:
+            raise SystemExit(f"{name}: no seed gives scores far enough apart")
         file = net.export({"name": name})
         for i, (image, (tokens, scores)) in enumerate(zip(images, results)):
             file.tensors[f"test.input{i}"] = image

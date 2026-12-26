@@ -209,7 +209,7 @@ def pad_to(images: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
     """Pictures of ink [n, 1, H, W] with H and W multiples of the stride, and the size of each."""
     h = -(-max(i.shape[0] for i in images) // STRIDE) * STRIDE
     w = -(-max(i.shape[1] for i in images) // STRIDE) * STRIDE
-    out = np.zeros((len(images), 1, h, w), np.uint8)
+    out = np.zeros((len(images), 1, h, w), images[0].dtype)
     for row, i in zip(out, images):
         row[0, : i.shape[0], : i.shape[1]] = i
     return out, np.array([i.shape for i in images], np.int64)
