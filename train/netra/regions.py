@@ -82,11 +82,13 @@ def padded(image: np.ndarray) -> np.ndarray:
 
 CELL = 8  # pixels of the image for one cell of the maps
 NOTHING, DOUBTFUL = -1, -2  # kinds of a cell
+UNCLEAR = 2  # half a cell of which nobody knows whether a formula inside a line is there
 
 
 def targets(boxes: np.ndarray, kinds: np.ndarray, h: int, w: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """For an image of h x w pixels: the kind of each cell's region as int8, that region's box in pixels as [4, ..],
-    a weight, and the formulas inside lines as uint8 [2, ..]. Where regions lie on each other, the smallest counts."""
+    a weight, and the formulas inside lines as uint8 [2, ..], with UNCLEAR where a box has no kind. Where regions lie on
+    each other, the smallest counts."""
     rows, columns = h // CELL, w // CELL
     kind, box = np.full((rows, columns), NOTHING, np.int8), np.zeros((4, rows, columns), np.float32)
     weight, inline = np.full((rows, columns), 0.5, np.float32), np.zeros((2, rows, columns), np.uint8)
@@ -103,10 +105,12 @@ def targets(boxes: np.ndarray, kinds: np.ndarray, h: int, w: int) -> tuple[np.nd
     for i in np.argsort(-area, kind="stable"):
         x0, y0, x1, y1 = boxes[i]
         a, b = cells(y0, y1, rows, CELL)
-        if kinds[i] == INLINE:
+        if kinds[i] in (INLINE, UNSURE):
             c, d = cells(x0, x1, 2 * columns, CELL / 2)
             for half in range(c, d):
-                inline[half % 2, a:b, half // 2] = 1
+                own = inline[half % 2, a:b, half // 2]
+                own[own != 1] = 1 if kinds[i] == INLINE else UNCLEAR
+        if kinds[i] == INLINE:
             continue
         c, d = cells(x0, x1, columns, CELL)
         if a >= b or c >= d:

@@ -41,6 +41,9 @@ KINDS = {
     "Picture": "picture", "Section-header": "heading", "Table": "table", "Text": "text", "Title": "title",
 }  # fmt: skip
 KNOWN = (*KINDS.values(), "contents")
+# DocLayNet doesn't label formulas inside lines. But its 44,700 pages of these for train and val have only 56 that stand
+# alone. So the network learns from them that numbers and odd names aren't formulas.
+NO_FORMULAS = ("financial_reports", "manuals", "government_tenders")
 ENTRY = re.compile(r"(\. ?){4,}\s*(\d{1,4}|[ivxlc]{1,6}|[A-Z]{1,2}-?\d{1,3})\s*$")
 _state = {}
 
@@ -129,7 +132,7 @@ def make(job) -> bool:
     from netra.fastpage import FastPage
     from netra.regions import page_input, save
 
-    out, name, regions, is_clean = job
+    out, name, regions, has_none, is_clean = job
     path = out / f"{name}-0.npz"
     if path.exists():
         return True
@@ -159,7 +162,7 @@ def make(job) -> bool:
         across, down = w / SIDE / frame.ux, h / SIDE / frame.ux
         left, top = frame.ox / frame.ux, frame.oy / frame.ux
         boxes.append((x * across - left, y * down - top, (x + wide) * across - left, (y + high) * down - top))
-    save(path, image, boxes, kinds, KNOWN)
+    save(path, image, boxes, kinds, (*KNOWN, "inline") if has_none and "formula" not in kinds else KNOWN)
     return True
 
 
@@ -204,7 +207,8 @@ def main():
     excluded = {line.split("\t")[0] for line in EXCLUDED.read_text().splitlines()[1:]} if EXCLUDED.exists() else set()
     images = [i for i in labels["images"] if i["doc_name"] not in excluded]
     random.Random(1).shuffle(images)
-    jobs = [(out, Path(i["file_name"]).stem, regions[i["id"]], a.clean) for i in images[: a.count or None]]
+    jobs = [(out, Path(i["file_name"]).stem, regions[i["id"]], i["doc_category"] in NO_FORMULAS, a.clean)
+            for i in images[: a.count or None]]
     start, made = time.time(), 0
     with ProcessPoolExecutor(a.workers) as pool:
         for i, good in enumerate(pool.map(make, jobs, chunksize=8), 1):

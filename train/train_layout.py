@@ -60,6 +60,9 @@ def source(shares: dict[str, float], seed: int):
         yield example_of(Path(files[name][orders[name].pop()]), random)
 
 
+LEAST_AMOUNT = 500  # a page's weight of cells with a region: 95% of the pages in DocLayNet have more
+
+
 def losses(maps: torch.Tensor, kind, box, weight, inline, told) -> dict[str, torch.Tensor]:
     n, _, h, w = maps.shape
     kinds = regions.INLINE
@@ -72,7 +75,8 @@ def losses(maps: torch.Tensor, kind, box, weight, inline, told) -> dict[str, tor
     # Cells that the network already gets right count little ("focal loss").
     focus = (wanted - p).abs().detach() ** 1.5
     each = F.binary_cross_entropy_with_logits(scores, wanted, reduction="none") * focus * counts
-    amount = (weight * has).sum().clamp_min(1)
+    # Half of the pages from arXiv have no region with a kind, so a small batch may have none at all.
+    amount = (weight * has).sum().clamp_min(LEAST_AMOUNT * n)
     named = {"kinds": 4 * (each.sum(1) * weight).sum() / amount}
     y = (torch.arange(h, device=maps.device) + 0.5).view(1, h, 1)
     x = (torch.arange(w, device=maps.device) + 0.5).view(1, 1, w)
@@ -88,13 +92,13 @@ def losses(maps: torch.Tensor, kind, box, weight, inline, told) -> dict[str, tor
     named["boxes"] = ((1 - iou + apart) * weight * has).sum() / amount
     good = F.binary_cross_entropy_with_logits(maps[:, QUALITY], iou.detach().clamp(0, 1), reduction="none")
     named["quality"] = (good * weight * has).sum() / amount
-    lines = F.binary_cross_entropy_with_logits(maps[:, IN_LINE:], inline.float(), reduction="none")
+    lines = F.binary_cross_entropy_with_logits(maps[:, IN_LINE:], (inline == 1).float(), reduction="none")
     tells = told[:, regions.INLINE, None, None, None]
-    named["inline"] = (lines * tells).sum() / (2 * h * w * tells.sum()).clamp_min(1)
+    named["inline"] = (lines * tells * (inline != regions.UNCLEAR)).sum() / (2 * h * w * tells.sum()).clamp_min(1)
     return named
 
 
-WEIGHTS = {"kinds": 1.0, "quality": 0.5, "inline": 5.0}  # --boxes has the other one
+WEIGHTS = {"kinds": 1.0, "quality": 0.5, "inline": 10.0}  # --boxes has the other one
 
 
 def measure(look, names: list[str], count: int) -> dict:
@@ -102,23 +106,32 @@ def measure(look, names: list[str], count: int) -> dict:
     result = {}
     for name in shares_of(names, DATA / "regions"):
         pages, right = [], np.zeros((regions.INLINE, 2))
+        hits = found = true = told = 0  # half cells with a formula inside a line, and pages that tell of them
         for path in sorted((DATA / "regions" / name).glob("*.npz"))[:count]:
             image, boxes, kinds, known = regions.load(path)
             image = regions.padded(image)
             maps = look(image)
             pages.append((regions.detect(maps), boxes, kinds))
             # The kind of a region whose place is known: what most of its cells say.
-            cells, corner, _, _ = regions.targets(boxes, kinds, *image.shape)
+            cells, corner, _, inline = regions.targets(boxes, kinds, *image.shape)
             scores = regions.sigmoid(maps[: regions.INLINE])
             for box, kind in zip(boxes, kinds):
                 mine = (cells == kind) & (corner == box[:, None, None]).all(0)
                 if 0 <= kind < regions.INLINE and mine.any():
                     right[kind] += scores[:, mine].mean(1).argmax() == kind, 1
+            if regions.INLINE in known:
+                seen, there = (maps[IN_LINE:] > 0) & (inline != regions.UNCLEAR), inline == 1
+                hits, found = hits + int((seen & there).sum()), found + int(seen.sum())
+                true, told = true + int(there.sum()), told + 1
         precision = regions.average_precision(pages)
         result[f"{name} mAP"] = round(float(np.mean(list(precision.values()))), 2)
         result[f"{name} kinds"] = round(float(np.mean([100 * a / b for a, b in right if b])), 2)
+        if true:
+            result[f"{name} inline F1"] = round(200 * hits / (found + true), 2)
+        elif told:
+            result[f"{name} inline by mistake"] = round(found / told, 2)  # half cells on a page that has none
         result[f"{name} each"] = {k: round(v, 1) for k, v in precision.items()}
-    result["score"] = 100 - float(np.mean([v for k, v in result.items() if k.endswith("mAP")]))
+    result["score"] = 100 - float(np.mean([v for k, v in result.items() if k.endswith(("mAP", "F1"))]))
     return result
 
 
