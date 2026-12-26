@@ -1347,3 +1347,25 @@ saw. The columns to the right send fewer lines to it, with another `UNSURE` in `
 - **Fewer lines save little and cost accuracy** at every step, so the threshold stays at 0.9.
 - **Nothing changes elsewhere.** 146 of 146 English pages give the same text, and the scores stay at 0.0398 on
   OmniDocBench and at 3.26% on BHL.
+
+## 2026-12-26: the formula reader with random weights (machine of the formula thread)
+
+`python bench/formula.py build/formula` writes readers of each size with random weights, whose end never
+wins, and `bench/run.sh formula build/formula/*.ntr` reads pictures of formulas for so many tokens, the best
+of 7 runs, on one core of the 4-vCPU Xeon, with an unproved build (8-bit layers with the slower kernel of
+`pairs.rs`). A CPU training ran on two other cores at the time. Milliseconds a picture:
+
+| Reader | inline 48x400, 15 tokens, alone | 20 together | display 96x800, 60 tokens, alone | 3 together |
+| --- | ---: | ---: | ---: | ---: |
+| xs, f32 | 1.9 | 1.2 | 8.9 | 6.5 |
+| s, f32 | 13.4 | 6.9 | 58.0 | 35.3 |
+| s, 8 bits | 12.4 | 5.5 | 54.6 | 33.0 |
+| m, f32 | 36.2 | 19.6 | 152.4 | 92.6 |
+| m, 8 bits | 31.1 | 16.9 | 141.2 | 82.2 |
+
+- **One formula alone is bound by memory**: s reads 15 MB of f32 weights for each token, 0.6 ms. Read together,
+  20 formulas share each reading, and a token costs 0.15 to 0.22 ms each.
+- **The encoder and the keys of the map** are the first step: 3.4 to 4.7 ms for an inline picture with s, and
+  13 to 15 ms for one that stands alone.
+- **A page of a math paper**, with 30 inline formulas and 5 alone, would take about 0.4 s with s and 1 s with m.
+  Not measured yet: proved builds, whose 8-bit kernel is faster, and real formulas, which end earlier.

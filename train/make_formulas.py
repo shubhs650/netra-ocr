@@ -3,9 +3,9 @@
 
     python train/make_formulas.py texts         the formulas of each paper in their plain form, which KaTeX
                                                 draws: DATA/formulas/texts/NAME.jsonl
-    python train/make_formulas.py draw [--each 2] [--limit N]
+    python train/make_formulas.py draw [--each 2] [--limit N] [--name drawn --seed 1]
                                                 each formula drawn by LaTeX in some of our fonts, as ink:
-                                                DATA/formulas/drawn/PART/NNNNN.npz, PART "train" or "test"
+                                                DATA/formulas/NAME/PART/NNNNN.npz, PART "train" or "test"
     python train/make_formulas.py look PART     a picture of some of them, with their LaTeX, for the eye
 
 A paper's split in formulas_2026.tsv decides the part of its formulas, so that the test part has papers that no
@@ -15,6 +15,7 @@ engine cuts its lines, give or take a third. Damage comes later, while training 
 
 import argparse
 import csv
+import dataclasses
 import gzip
 import json
 import multiprocessing
@@ -37,6 +38,7 @@ from netra.katex import KaTeX  # noqa: E402
 from netra.paths import DATA, SOURCES  # noqa: E402
 
 TEX = DATA / "tex"
+XML = DATA / "xml"
 OUT = DATA / "formulas"
 LIST = SOURCES / "formulas_2026.tsv"
 # The fonts of formulas, as packages of TeX Live, all of them free: see DATA_LICENSES.md.
@@ -74,16 +76,42 @@ def rows() -> list[dict]:
 # The plain forms -------------------------------------------------------------------------------------------------
 
 
+TEX_MATH = re.compile(r"<tex-math[^>]*>(.*?)</tex-math>", re.S)
+CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.S)
+
+
+def tex_math(xml: str) -> list[latex.Formula]:
+    """The formulas of a paper's XML from PubMed Central, whose tex-math is mostly a small LaTeX
+    document with the formula between dollars."""
+    found = []
+    for m in TEX_MATH.finditer(xml):
+        inner = CDATA.sub(lambda c: c.group(1), m.group(1))
+        inner = inner.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        if "\\begin{document}" not in inner:
+            inner = "\\begin{document}" + inner
+        # The element around it tells whether it stands in a line or alone, as its dollars mostly don't.
+        at = m.start()
+        kind = "inline" if xml.rfind("<inline-formula", 0, at) > xml.rfind("<disp-formula", 0, at) else "display"
+        found += [dataclasses.replace(f, kind=kind) for f in latex.formulas(inner)]
+    return found
+
+
 def texts_of(one: dict) -> tuple[str, int]:
-    path = TEX / f"{one['name']}.src"
+    is_xml = one["source"] == "pmc"
+    path = (XML / f"{one['name']}.xml") if is_xml else (TEX / f"{one['name']}.src")
     out = OUT / "texts" / f"{one['name']}.jsonl"
     if out.exists() or not path.exists():
         return one["name"], -1
     try:
-        files = latex.unpack(path)
-        text = latex.flatten(files)
-        known = latex.all_macros(files, text)
-        found = latex.formulas(text)
+        if is_xml:
+            # Their macros are those of the usual packages only.
+            files, known = {}, {}
+            found = tex_math(path.read_text(errors="replace"))
+        else:
+            files = latex.unpack(path)
+            text = latex.flatten(files)
+            known = latex.all_macros(files, text)
+            found = latex.formulas(text)
     except (OSError, EOFError, ValueError, RecursionError):
         found = []
     counts, kinds = Counter(), {}
@@ -107,7 +135,7 @@ def texts_of(one: dict) -> tuple[str, int]:
 
 def texts(a):
     (OUT / "texts").mkdir(parents=True, exist_ok=True)
-    todo = [r for r in rows() if r["source"] == "arxiv"]
+    todo = rows()
     total = Counter()
     with multiprocessing.Pool(a.cores) as pool:
         for i, (name, n) in enumerate(pool.imap_unordered(texts_of, todo, chunksize=4)):
@@ -210,7 +238,7 @@ def draw_chunk(job) -> list[tuple[np.ndarray, str, str, str]]:
 
 def chosen(part: str, each: int, limit: int, seed: int) -> list[tuple[str, str]]:
     """Formulas to draw, `each` times each, and short ones that are in many papers only so often."""
-    names = [r["name"] for r in rows() if r["source"] == "arxiv" and (r["split"] == "test") == (part == "test")]
+    names = [r["name"] for r in rows() if (r["split"] == "test") == (part == "test")]
     seen, papers = Counter(), Counter()
     kinds = {}
     for name in names:
@@ -233,7 +261,9 @@ def chosen(part: str, each: int, limit: int, seed: int) -> list[tuple[str, str]]
 
 def draw(a):
     for part in ("test", "train"):
-        folder = OUT / "drawn" / part
+        if part == "test" and a.name != "drawn":
+            continue  # one test part is enough
+        folder = OUT / a.name / part
         folder.mkdir(parents=True, exist_ok=True)
         items = chosen(part, a.each, a.limit if part == "train" else a.limit // 10, a.seed)
         rng = random.Random(a.seed)
@@ -298,6 +328,7 @@ def main():
     p.add_argument("--each", type=int, default=2, help="drawings of each formula, in other fonts")
     p.add_argument("--limit", type=int, default=0, help="at most so many formulas for training, a tenth for tests")
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--name", default="drawn", help="the folder, for another drawing with another --seed")
     p.add_argument("--count", type=int, default=40)
     p.add_argument("--out", default="/tmp/formulas.png")
     a = p.parse_args()

@@ -352,6 +352,34 @@ def test_widen():
     assert (wide[:, :44] == 0).all() and np.allclose(wide[:, 46:134], 1) and (wide[:, 136:] == 0).all()
 
 
+def test_formulas():
+    """LaTeX of papers becomes the plain form that the formula reader learns, and its 8 bits stay close."""
+    import torch
+
+    from netra import latex
+    from netra.formulas import QuantLinear
+
+    text = r"""\newcommand{\vect}[1]{\mathbf{#1}}
+\begin{document}
+Let $\vect{x} \in \R^n$ and \begin{align} a &= b^{\prime} \label{e} \\ c &= \frac12 \end{align} % $no$
+"""
+    files = {"main.tex": text.encode()}
+    found = latex.formulas(latex.strip_comments(text))
+    assert [f.kind for f in found] == ["inline", "display"], found
+    known = latex.all_macros(files, text)
+    plain = [latex.joined(latex.plain(f.latex, f.kind, known, f.env)) for f in found]
+    assert plain[0].startswith(r"\mathbf{x}"), plain
+    assert r"\begin{aligned}" in plain[1] and "\\label" not in plain[1] and "b'" in plain[1], plain
+    assert latex.tokens(plain[1]) == latex.tokens(latex.joined(latex.tokens(plain[1])))
+    torch.manual_seed(0)
+    linear = torch.nn.Linear(40, 24)
+    x = torch.randn(50, 40)
+    small = QuantLinear.from_floats(linear.weight, linear.bias, x.abs().amax(0), signed=True)
+    error = (small(x) - linear(x)).abs().max() / linear(x).abs().max()
+    assert error < 0.03, error
+    assert small.weight.abs().max() <= 64
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):

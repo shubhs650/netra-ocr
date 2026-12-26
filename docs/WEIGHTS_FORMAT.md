@@ -75,6 +75,34 @@ output(o) = act(scale(o) * sum over i of weight(o, i) * number(i) + bias(o))
 The sum is exact. So the layer's input should have no negative numbers, as after a ReLU.
 `train/quantize.py` makes such a file from one with f32 weights.
 
+## The formula reader
+
+`formula.ntr` has the layers of its encoder as any network, and the decoder's tensors by name, which
+`src/formula.rs` reads. The texts `model` (= `formula`), `dim`, `heads`, `layers`, `hidden`, `stride` and
+`vocabulary` (the tokens, one a line: the end first, then the start) give their sizes.
+
+| Tensor | Shape | What |
+| --- | --- | --- |
+| `rows`, `columns` | `[most rows or columns of the map, dim]` | added to each place of the encoder's map |
+| `memory.norm.w`, `.b` | `[dim]` | layer norm of the map |
+| `tokens`, `places` | `[tokens, dim]`, `[longest, dim]` | vectors of each token and each step |
+| `I.norm1.w` .. `I.norm3.b` | `[dim]` | the three layer norms of decoder layer I |
+| `I.sq`, `I.sk`, `I.sv`, `I.so` | `.w [dim, dim]`, `.b [dim]` | attention to the tokens so far |
+| `I.cq`, `I.ck`, `I.cv`, `I.co` | the same | attention to the map |
+| `I.up`, `I.down` | `.w [hidden, dim]` and `[dim, hidden]` | the two layers with a ReLU between |
+| `norm.w`, `.b`, `bias` | `[dim]`, `[tokens]` | the last norm, and the bias of the scores |
+| `scores` | `.w [tokens, dim]` | only with 8 bits: the tokens' vectors, which give the scores otherwise |
+
+A linear layer `NAME` with 8 bits has an i8 `NAME.w`, and `NAME.s` with a step for each input, then a scale
+for each output, as above. Its inputs can be below 0, so `NAME.z` holds the number that 0 becomes, 128 or 0:
+
+```
+number(i) = (x(i) + z / step(i)) * step(i), rounded with halves to even, and from 0 to 255
+output(o) = scale(o) * sum over i of weight(o, i) * number(i) + bias(o) - scale(o) * z * sum over i of weight(o, i)
+```
+
+`train/quantize_formula.py` makes such a file from one in f32.
+
 ## Texts
 
 Pairs of a key and a value in UTF-8. Each pair is two u32 with their lengths, then the bytes.

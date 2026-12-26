@@ -63,7 +63,10 @@ class Feed:
                 if -1 not in ids and len(ids) < longest:
                     kept.append((ink, np.array(ids + [END], np.int64)))
             print(f"  {name}: {len(kept):,} of {len(items):,} formulas, with known tokens only", flush=True)
-            self.sets.append((kept, share))
+            if kept:
+                self.sets.append((kept, share))
+        if not self.sets:
+            raise SystemExit("no formulas to learn from")
         self.pixels, self.random = pixels, random.Random(seed)
         self.queue = queue.Queue(16)
         threading.Thread(target=self.fill, daemon=True).start()

@@ -93,6 +93,30 @@ For `train/` and new fixtures, also install PyTorch as `train/requirements.txt` 
 9. **Next:** other parts that are taken for tables, such as lists of authors, and figures that come out in
    several pieces because their panels lie far apart.
 
+## Formulas (preparation for the GPU run, 2026-12-26)
+
+1. **Data.** `train/fetch_formulas.py` lists 4,738 arXiv papers first published in 2026 under CC BY 4.0
+   or CC0, from all fields with formulas, and 1,500 papers of the PubMed Central open data set whose XML
+   has `tex-math`, and downloads their sources (arXiv asks for one every 3 seconds, so about 4 hours).
+   `train/make_formulas.py texts` takes out each formula with the paper's own macros expanded, in one plain
+   form (`train/netra/latex.py`), and keeps those that KaTeX 0.16.21 draws, as olmOCR-bench does: 98.6% of
+   the inline ones and 91% of those that stand alone. `draw` draws them with pdflatex in 13 open math fonts
+   at the size of a text line, about 400 a second on 4 cores. The test part is papers that training never sees.
+2. **The reader.** `train/netra/formulas.py`: a MobileNet-like encoder to 1/16, a transformer decoder with
+   attention to the map and greedy reading, in three sizes: xs 0.8 M, s 5.3 M and m 14 M weights.
+   `train/train_formula.py` trains it by hours with damage from `wear.py`. A CPU run of 0.4 hours brought the
+   loss from 3.7 to 1.8; it reads hardly any formula right yet, which is what 0.4 hours of xs can do.
+3. **The engine.** `src/formula.rs` and `src/attention.rs` read all formulas of a page together, in f32 or
+   with 8-bit layers. `tests/formula.rs` checks tokens and scores of every step against PyTorch (within
+   5e-7), and Rattle and rustc agree. With `models/formula.ntr` there, `--format markdown` writes formulas
+   that stand alone as `$$..$$` and HTML as `\[..\]`; inline ones (`$..$`) wait for the page network,
+   which finds them. Markdown no longer writes `[` as `\[`, which olmOCR-bench takes for a formula.
+4. **Speed with random weights**, one core, `bench/formula.rs`: s reads an inline formula of 15 tokens in
+   5.5 to 7 ms when 20 are read together, and one that stands alone, of 60 tokens, in 33 to 35 ms when
+   3 are. m takes about three times as long, so s is the size for X and m for X+ (docs/PERF_LOG.md).
+5. **GPU plan.** Its section in `train/gpu/plan.toml`: five trials of 20 minutes, the long run of 12 hours
+   with a second drawing made on the machine, and the 8-bit file. `train/gpu/rehearse.sh` runs them.
+
 ## Next
 
 - **M2:** more steps don't help either reader, so better results need other data or larger designs.

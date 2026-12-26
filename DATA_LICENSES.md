@@ -38,6 +38,10 @@ Non-commercial data, benchmark test pages, and anything from Indra or OCRia are 
 | 22 issues of the Federal Register of 2026, from govinfo.gov, whose dates are in `train/fetch_text.py` | Text for the language model only | Public domain, as a work of the US government | 2026-12-24 |
 | Titles and abstracts of about 7,000 arXiv papers | The same | CC0, as all arXiv metadata | 2026-12-24 |
 | Damage, layouts, tables and drawings made by `train/netra` | Made pages and lines | Ours, Apache 2.0 | 2026-12-24 |
+| LaTeX sources of 4,738 arXiv papers that were first published in 2026, listed with their links and licences in `train/data_sources/formulas_2026.tsv` | The formulas in them, which we draw in our fonts for the formula reader (`train/make_formulas.py`), and pages of the papers with the place of each formula | CC BY 4.0, or CC0 1.0; the list names it for each, and its link names the authors. We changed the formulas to one plain form. Neither the sources nor their formulas are in this repository | 2026-12-26 |
+| The `tex-math` of 1,500 papers of 2026 from the PubMed Central open data set, in the same list | The same | CC BY or CC0 only; the list names it for each | 2026-12-26 |
+| TeX fonts for drawing formulas: Computer Modern and AMSFonts (SIL OFL 1.1), Latin Modern and TeX Gyre Termes, Pagella, Schola and Heros (GUST Font Licence), MLModern, CM Bright, Arev Sans, Euler and Concrete (LPPL, and Knuth's licence for Concrete), STIX Two and Noto Math (SIL OFL 1.1), Utopia through `fourier` (Adobe's free licence), RSFS through `mathrsfs` (GPL). The licences are those that CTAN gives | Drawings of formulas for training. No font file is in this repository or in our models | 2026-12-26 |
+| [KaTeX](https://katex.org) 0.16.21 | Checks that each formula draws, as olmOCR-bench does; it isn't part of the engine | MIT | 2026-12-26 |
 
 `train/fetch_fonts.py` reads the licence in each font file and drops a font if it isn't one of
 these. Neither the fonts nor the texts are in this repository.
