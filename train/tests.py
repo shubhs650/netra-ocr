@@ -512,6 +512,11 @@ def test_regions():
         assert min(np.abs(area - b).max() for b, own in zip(true, kinds) if own == k) < 0.01
     assert set(regions.average_precision([(found, true, kinds)]).values()) == {100.0}
     assert inline.sum() > 0 and not inline[:, :, 12:].any()
+    # Math of no kind counts neither for nor against a formula inside a line, but where one is, it stays one.
+    unsure = np.float32([[60, 60, 200, 72]])
+    both = regions.targets(np.concatenate([true, unsure]), np.append(kinds, np.int8(regions.UNSURE)), 224, 320)[3]
+    for row in both[:, 7:9].transpose(1, 2, 0).reshape(2, -1).tolist():  # half cells of 4 pixels
+        assert row == [0] * 10 + [1] * 12 + [regions.UNCLEAR] * 28 + [0] * 30
 
 
 def test_grids():

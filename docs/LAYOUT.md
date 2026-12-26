@@ -92,7 +92,7 @@ Most pages are smaller: on two pages of papers, page-m with all that belongs to 
 | PubTables-1M | about 375,000 tables of papers, half of those that we may use | From the papers' XML, by its authors |
 | FinTabNet.c | about 70,000 of 78,500 tables of annual reports | From the reports' HTML, by its authors |
 | PubMed Central, 2026 | about 50,000 pages and 7,000 tables of 4,000 papers | From the papers' XML, by us |
-| arXiv, 2026 | about 28,000 pages with formulas | From the papers' LaTeX, by `train/make_formula_pages.py` |
+| arXiv, 2026 | 26,166 pages with formulas of 3,524 papers | From the papers' LaTeX, by `train/make_formula_pages.py` |
 
 [DATA_LICENSES.md](../DATA_LICENSES.md) has the licences.
 
@@ -104,7 +104,9 @@ FinTabNet that ParseBench's file names give away, the text alone found 18, and a
 count now, too. DocLayNet lost almost half of its pages by this.
 
 A source tells some kinds only. DocLayNet has no formulas inside lines, and our papers don't say where pictures
-are. So each page lists the kinds that it tells of (`known`), and the others don't count there.
+are. So each page lists the kinds that it tells of (`known`), and the others don't count there. Reports, manuals and
+tenders of DocLayNet have practically no formulas, so these pages do tell of formulas inside lines: that there are
+none. Else the network would learn what is no formula from papers alone.
 
 ## Training
 
@@ -118,7 +120,9 @@ python train/train_grid.py --run grid-m --hours 8 --mix pubtables-train=3 fintab
 Both write the engine's weights at each check: copy `regions.ntr` or `grid.ntr` from the run's folder into a folder
 with the other models. The checks give these numbers:
 
-- **Pages:** the mean precision of the boxes for each kind (mAP, at overlaps from 50 to 95%, as in COCO).
+- **Pages:** the mean precision of the boxes for each kind (mAP, at overlaps from 50 to 95%, as in COCO). For pages that
+  tell of formulas inside lines, F1 says how well half cells of 4 x 8 pixels with such a formula are found. Math that
+  the page's source can't name counts neither way, in training and here.
 - **Tables:** how many have all rows right, all columns, all merged cells, all of these ("whole"), and all heads. A
   row counts as right if each band lies where it should.
 
@@ -144,8 +148,13 @@ or in its labels. This one gives 99.6% of the regions the right kind. Upper and 
 median), but left and right ones by 14 and 21, and the mAP is 29. Most lines have the same height, while their
 lengths differ, so lengths take longer to learn.
 
-The same with `--boxes 2.5`, so that places count more, had an mAP of 36 after 1,200 steps, where the first run had 21
-after 1,150. Left and right edges were off by 8 and 11 pixels, upper and lower ones by 1. We stopped it there. So this
-is one of the trials on the GPU, with pages that the network doesn't know.
+The same with `--boxes 2.5`, so that places count more, had an mAP of 54 after 1,800 steps, where the first run had 26
+after 1,650 and 29 at its end. After 1,200 steps, left and right edges were off by 8 and 11 pixels, upper and lower
+ones by 1. We stopped it before its end. So this is one of the trials on the GPU, with pages that the network doesn't
+know.
+
+**page-s, 12 minutes, 2,494 pages of DocLayNet and all of arXiv in equal shares.** On 60 pages each that it never saw,
+F1 for formulas inside lines is 54% (41% after 6 minutes), and a page of a report or a manual has less than one of
+the half cells by mistake. Formulas that stand alone have an mAP of 39, and all kinds of DocLayNet 12.
 
 One process makes 116 pages or 156 tables a second for the training, so four are enough for the GPU.
