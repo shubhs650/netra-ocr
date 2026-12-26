@@ -367,26 +367,34 @@ def draw(a):
         fonts = [f for f, n in SHARES.items() for _ in range(n)]
         jobs = [(a.seed * 1_000_003 + i, rng.choice(fonts), items[i : i + CHUNK]) for i in range(0, len(items), CHUNK)]
         print(f"{part}: {len(items)} formulas in {len(jobs)} chunks", flush=True)
+        for left in folder.glob("*.part.npz"):
+            left.unlink()  # from a stop while it was written
         done = sorted(folder.glob("*.npz"))
-        start = len(done) * SHARD // CHUNK  # shards are written in order, so a stop costs one shard
+        # Shards are written in order, and each knows the chunk that comes after it, so a stop costs one shard.
+        start = 0
+        if done:
+            with np.load(done[-1]) as z:
+                start = int(z["next"]) if "next" in z.files else len(done) * SHARD // CHUNK
         shard, kept, t0 = [], len(done), time.time()
         with ProcessPoolExecutor(a.cores) as pool:
             for i, drawn in enumerate(in_order(pool, draw_chunk, jobs[start:], 4 * a.cores)):
                 shard += drawn
                 if len(shard) >= SHARD or start + i + 1 == len(jobs):
-                    write_shard(folder / f"{kept:05}.npz", shard)
+                    write_shard(folder / f"{kept:05}.npz", shard, next_chunk=start + i + 1)
                     kept += 1
                     rate = (i + 1) * CHUNK / (time.time() - t0)
                     print(f"{part}: shard {kept}, {rate:.0f} formulas a second", flush=True)
                     shard = []
 
 
-def write_shard(path: Path, drawn: list[tuple[np.ndarray, str, str, str]]):
+def write_shard(path: Path, drawn: list[tuple[np.ndarray, str, str, str]], next_chunk: int = -1):
+    """`next_chunk` is the first chunk of drawings that the shard doesn't hold, so that a stop can go on."""
     shapes = np.array([d[0].shape for d in drawn], np.int32).reshape(-1, 2)
     pixels = np.concatenate([d[0].ravel() for d in drawn]) if drawn else np.zeros(0, np.uint8)
     part = path.with_suffix(".part.npz")
     np.savez_compressed(part, pixels=pixels, shapes=shapes, latex=np.array([d[1] for d in drawn]),
-                        kinds=np.array([d[2] for d in drawn]), fonts=np.array([d[3] for d in drawn]))
+                        kinds=np.array([d[2] for d in drawn]), fonts=np.array([d[3] for d in drawn]),
+                        next=np.array(next_chunk))
     part.rename(path)
 
 

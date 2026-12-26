@@ -65,7 +65,8 @@ def load(folder: Path, limit: int = 0, packed: bool = False) -> list[tuple]:
 
     out = []
     with ThreadPoolExecutor(8) as pool:
-        for some in pool.map(one, sorted(folder.glob("*.npz"))):
+        # Not those that are being written, which end in .part.npz.
+        for some in pool.map(one, sorted(f for f in folder.glob("*.npz") if not f.name.endswith(".part.npz"))):
             out += some
             if limit and len(out) >= limit:
                 return out[:limit]
