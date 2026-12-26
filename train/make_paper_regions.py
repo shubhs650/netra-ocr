@@ -7,7 +7,8 @@ says what each piece of text is.
 
 Each paper is downloaded, read by our engine (build/netra), and compared with its XML as `train_structure.py` does it.
 Only the pages and tables stay: DATA/regions/papers-SPLIT and DATA/grids/papers-SPLIT, in the formats of
-`netra/regions.py` and `netra/grids.py`. It goes on after a stop.
+`netra/regions.py` and `netra/grids.py`. It goes on after a stop. A paper that a benchmark has, too, is left out, by
+the numbers in DATA/benchmark-keys (`netra/known.py`).
 """
 
 import argparse
@@ -33,6 +34,7 @@ KNOWN = ("text", "title", "heading", "item", "caption", "note", "table", "formul
 MOST_PAGES = 14  # of one paper
 FAR = 2.2  # heights of a line between the middles of two lines, from which on they are two regions
 EDGE = 0.13  # of a page, for running heads and footers
+LONG = 20  # words of a paragraph that says something
 LEAST_KNOWN = 0.7  # of a page's lines have to be found in the XML
 HEIGHT = 14.0  # pixels of a table's lines, as the largest that training uses
 MARGIN = 45  # pixels of the page around a table
@@ -43,6 +45,18 @@ def is_upright(lines) -> bool:
     """Whether the page is as the engine has read it. A page with a table on its side isn't."""
     times = np.array([(line["box"][2] - line["box"][0]) / max(line["place"][1] - line["place"][0], 1) for line in lines])
     return np.mean(np.abs(times - np.median(times)) < 0.05 * np.median(times)) > 0.8
+
+
+def is_in_benchmark(article, keys: np.ndarray) -> bool:
+    """Whether the benchmarks have at least half of two of its paragraphs. A single one can be a licence note, and
+    papers share eight words here and there in their references and set phrases."""
+    from netra import known
+
+    count = 0
+    for unit in article.units:
+        runs = [run for run in known.runs(" ".join(unit.words)) if known.says_something(run)] if len(unit.words) >= LONG else []
+        count += bool(runs) and known.in_benchmarks(runs, keys).mean() >= 0.5
+    return count >= 2
 
 
 def lines_apart(lines, own) -> list[list[int]]:
@@ -142,13 +156,13 @@ def paper(job):
     import pypdfium2
 
     from fetch_fonts import get
-    from netra import cells, jats
+    from netra import cells, jats, known
     from netra.damage import damage
     from netra.fastpage import FastPage
     from netra.regions import page_input, save
     from netra.truth import settle
 
-    row, engine, out = job
+    row, engine, out, is_checked = job
     cv2.setNumThreads(1)
     r, tables = random.Random(row["name"]), []
     with tempfile.TemporaryDirectory() as folder:
@@ -161,6 +175,8 @@ def paper(job):
             article = jats.Article(str(xml))
         except Exception as error:  # whatever is wrong with it, there are thousands of others
             return row["name"], 0, [], type(error).__name__
+        if is_checked and is_in_benchmark(article, known.load()):
+            return row["name"], 0, [], "in a benchmark"
         pages = sorted(r.sample(range(1, len(document) + 1), min(MOST_PAGES, len(document))))
         source = [sys.executable, ROOT / "page-source/page_source.py", "--ocr-all", "--pages", ",".join(map(str, pages)), "--", pdf]
         stream = subprocess.run(source, capture_output=True).stdout
@@ -199,14 +215,17 @@ def paper(job):
 
 
 def main():
-    from netra import grids
+    from netra import grids, known
 
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--list", default="pdfs_2026.tsv")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--count", type=int, default=0, help="only so many papers")
     p.add_argument("--engine", default=str(ROOT / "build/netra"))
+    p.add_argument("--unchecked", action="store_true", help="don't compare with the benchmarks, for a rehearsal")
     a = p.parse_args()
+    if not a.unchecked and known.load() is None:
+        sys.exit(f"{known.FILE} isn't there; benchmark/overlap.py --keys writes it")
     if not Path(a.engine).exists():
         sys.exit("there is no engine; tools/setup.sh and tools/rattle-build.sh build/netra programs/netra.rs -O3 make it")
     with open(SOURCES / a.list, newline="") as f:
@@ -219,7 +238,7 @@ def main():
     # Papers count as done once their tables are on the disk, too.
     log = DATA / "regions" / "papers.done"
     done = set(log.read_text().split()) if log.exists() else set()
-    jobs = [(row, a.engine, folders[row["split"]]) for row in rows if row["name"] not in done]
+    jobs = [(row, a.engine, folders[row["split"]], not a.unchecked) for row in rows if row["name"] not in done]
     split_of = {row["name"]: row["split"] for row in rows}
     waiting, names = collections.defaultdict(list), collections.defaultdict(list)
     start, pages, lost = time.time(), 0, collections.Counter()
