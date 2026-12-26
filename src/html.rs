@@ -178,9 +178,16 @@ pub fn table(out: &mut String, table: &Table) {
 fn runs(out: &mut String, runs: &[Run]) {
     for run in runs {
         if run.is_math {
-            out.push_str("\\(");
-            escape(out, run.text.trim());
-            out.push_str("\\)");
+            // Spaces stay outside.
+            let inner = run.text.trim();
+            let start = run.text.len() - run.text.trim_start().len();
+            out.push_str(&run.text[..start]);
+            if !inner.is_empty() {
+                out.push_str("\\(");
+                escape(out, inner);
+                out.push_str("\\)");
+                out.push_str(&run.text[start + inner.len()..]);
+            }
             continue;
         }
         // Spaces stay outside.

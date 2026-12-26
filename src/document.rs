@@ -70,6 +70,18 @@ pub struct Part {
     pub area: Option<[f64; 4]>,
     /// The LaTeX of a formula, once the formula reader has read it.
     pub latex: Option<String>,
+    /// Formulas inside its lines, once the formula reader has read them.
+    pub math: Vec<Math>,
+}
+
+/// A formula inside a line: some of its words, which the formula's LaTeX stands for.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Math {
+    pub line: usize,
+    /// The first of the words, and the one after the last.
+    pub from: usize,
+    pub to: usize,
+    pub latex: String,
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -326,7 +338,7 @@ pub fn blocks(
             let mut block =
                 Block { page: number, end: number, role: part.role, ..Block::default() };
             let pieces = part.lines.iter().map(|&i| (i, 0, page.lines[i].words.len()));
-            block.runs = runs(page, pieces, 0, usual);
+            block.runs = runs(page, pieces, 0, usual, &[]);
             block.picture = image.and_then(|image| self::image(image, page, area, points));
             blocks.push(block);
             continue;
@@ -352,7 +364,7 @@ pub fn blocks(
             words = 1;
         }
         let pieces = part.lines.iter().map(|&i| (i, 0, page.lines[i].words.len()));
-        block.runs = runs(page, pieces, words, usual);
+        block.runs = runs(page, pieces, words, usual, &part.math);
         if part.role == Role::Formula {
             block.latex = part.latex.clone();
         }
@@ -435,7 +447,7 @@ fn usual_weight<'a>(lines: impl Iterator<Item = &'a Line>) -> f32 {
 
 fn table(page: &PageText, grid: &Grid, usual: f32) -> Table {
     let cell = |cell: &Cell| {
-        let mut runs = runs(page, cell.words.iter().copied(), 0, usual);
+        let mut runs = runs(page, cell.words.iter().copied(), 0, usual, &[]);
         drop_leader(&mut runs);
         TableCell {
             row: cell.row,
@@ -526,12 +538,14 @@ fn drop_leader(runs: &mut Vec<Run>) {
     }
 }
 
-/// The words of some pieces of lines, but for the first `skipped`, as text.
+/// The words of some pieces of lines, but for the first `skipped`, as text. The LaTeX of a formula
+/// stands for its words.
 fn runs(
     page: &PageText,
     pieces: impl Iterator<Item = (usize, usize, usize)>,
     mut skipped: usize,
     usual: f32,
+    math: &[Math],
 ) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     // The line whose first word is the other half of the last one.
@@ -549,6 +563,18 @@ fn runs(
                 continue;
             }
             let is_joined = at == 0 && from == 0 && other_half.take() == Some(i);
+            let k = from + at;
+            if let Some(formula) = math.iter().find(|m| m.line == i && m.from <= k && k < m.to) {
+                // Once, at its first word in these pieces.
+                if k == formula.from.max(from) {
+                    if let Some(last) = runs.last_mut() {
+                        last.text.push(' ');
+                    }
+                    let text = formula.latex.clone();
+                    push(&mut runs, Run { text, is_math: true, ..Run::default() });
+                }
+                continue;
+            }
             let mut text = short_leader(&word.text);
             if from + at + 1 == line.words.len()
                 && let Some(joint) = line.joint

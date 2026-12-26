@@ -11,10 +11,11 @@
 
 use crate::act::Act;
 use crate::attention::{Attend, Keys, Linear, Norm, Rows, Scratch};
-use crate::document::{Part, Role};
+use crate::document::{Math, Part, Role};
 use crate::net::{Net, Workspace};
-use crate::page::{GreyPage, Line, PageText};
+use crate::page::{GreyPage, Line, PageText, Word};
 use crate::pictures::cut;
+use crate::regions::Seen;
 use crate::tensor::{LANES, Picture, Plane};
 use crate::weights::{Error, File};
 use std::sync::{Mutex, MutexGuard};
@@ -407,6 +408,20 @@ const DPI: usize = 200;
 /// Around the lines of a formula, in the height of a line, up and down and to the sides.
 const ABOVE: f64 = 0.65;
 const BESIDE: f64 = 0.4;
+/// To the sides of a formula inside a line, which has words close by.
+const BESIDE_INLINE: f64 = 0.15;
+/// Pixels of paper around the ink of a formula at `DPI`, as the pictures that the reader learned from have.
+const MARGIN: usize = 12;
+/// From this on a pixel is ink, to tell which ink belongs to a formula.
+const INKED: f32 = 0.3;
+/// Fewer pixels of ink than this, away from the formula's words, are dust.
+const DUST: usize = 3;
+
+/// Where the LaTeX of a picture goes: to a part that is a formula, or into a part's line.
+enum Place {
+    Part(usize),
+    Inline(usize, Math),
+}
 
 impl Formulas {
     pub fn read(path: &str) -> Result<Formulas, Error> {
@@ -414,29 +429,36 @@ impl Formulas {
         Ok(Formulas { reader: Formula::new(&file)?, works: Mutex::new(Vec::new()) })
     }
 
-    /// Reads the formulas among `parts` from the page's image, and gives each its LaTeX. A formula that
-    /// doesn't fit or doesn't end keeps the text of its lines. Gives how many pictures it read.
+    /// Reads the formulas among `parts` from the page's image and gives each its LaTeX, and so the
+    /// formulas inside lines that the page network found. A formula that doesn't fit or doesn't end
+    /// keeps its words. Gives how many pictures it read.
     pub fn add_latex(&self, image: &GreyPage, page: &PageText, parts: &mut [Part]) -> usize {
         let mut planes = Vec::new();
-        let mut which = Vec::new();
+        let mut places = Vec::new();
         for (k, part) in parts.iter().enumerate() {
             if part.role != Role::Formula || part.grid.is_some() || part.area.is_some() {
                 continue;
             }
             let lines: Vec<&Line> = part.lines.iter().filter_map(|&i| page.lines.get(i)).collect();
-            let Some(area) = area_of(&lines) else { continue };
-            let Some(picture) = cut(image, page, area) else { continue };
-            if picture.width == 0
-                || picture.height == 0
-                || picture.grey.len() != picture.width * picture.height
-            {
-                continue;
-            }
-            let plane = ink(&picture.grey, picture.width, picture.height, image.dpi);
-            let (most_h, most_w) = self.reader.largest();
-            if plane.h > 0 && plane.w > 0 && plane.h <= most_h && plane.w <= most_w {
+            let Some((area, cores)) = area_of(&lines) else { continue };
+            if let Some(plane) = self.picture(image, page, area, &cores) {
                 planes.push(plane);
-                which.push(k);
+                places.push(Place::Part(k));
+            }
+        }
+        for (math, area, core) in inline_formulas(page) {
+            // Only in parts of running text. Formulas and tables are read otherwise.
+            let Some(k) = parts.iter().position(|part| {
+                part.lines.contains(&math.line)
+                    && part.grid.is_none()
+                    && part.area.is_none()
+                    && !matches!(part.role, Role::Formula | Role::Table)
+            }) else {
+                continue;
+            };
+            if let Some(plane) = self.picture(image, page, area, &[core]) {
+                planes.push(plane);
+                places.push(Place::Inline(k, math));
             }
         }
         if planes.is_empty() {
@@ -446,27 +468,180 @@ impl Formulas {
         let mut work = lock(&self.works).pop().unwrap_or_default();
         let most = self.reader.longest();
         if let Ok(found) = self.reader.read(&pictures, most, &mut work, &mut |_, _| {}) {
-            for (tokens, &k) in found.iter().zip(&which) {
-                if !tokens.is_empty() && tokens.len() < most {
-                    parts[k].latex = Some(self.reader.latex(tokens));
+            for (tokens, place) in found.iter().zip(places) {
+                if tokens.is_empty() || tokens.len() >= most {
+                    continue;
+                }
+                let latex = self.reader.latex(tokens);
+                match place {
+                    Place::Part(k) => parts[k].latex = Some(latex),
+                    Place::Inline(k, math) => parts[k].math.push(Math { latex, ..math }),
                 }
             }
         }
         lock(&self.works).push(work);
         planes.len()
     }
+
+    /// The picture of a formula as the reader takes it, from an area of the page with some paper around:
+    /// the ink that meets the formula's own boxes, or that lies wholly inside the area, with `MARGIN`
+    /// around it. Ink at the area's edge that meets none of them is a neighbour's. All in the units of
+    /// `Line::place`.
+    fn picture(
+        &self,
+        image: &GreyPage,
+        page: &PageText,
+        area: [f64; 4],
+        cores: &[[f64; 4]],
+    ) -> Option<Plane> {
+        let picture = cut(image, page, area)?;
+        if picture.width == 0
+            || picture.height == 0
+            || picture.grey.len() != picture.width * picture.height
+        {
+            return None;
+        }
+        let plane = ink(&picture.grey, picture.width, picture.height, image.dpi);
+        // From the units of the page to the plane's pixels.
+        let (across, down) =
+            (plane.w as f64 / (area[2] - area[0]), plane.h as f64 / (area[3] - area[1]));
+        let x = |v: f64| (((v - area[0]) * across).round().max(0.0) as usize).min(plane.w);
+        let y = |v: f64| (((v - area[1]) * down).round().max(0.0) as usize).min(plane.h);
+        let mut boxes = Vec::new();
+        for c in cores {
+            boxes.push([x(c[0]), y(c[1]), x(c[2]), y(c[3])]);
+        }
+        let plane = own_ink(plane, &boxes)?;
+        let (most_h, most_w) = self.reader.largest();
+        (plane.h <= most_h && plane.w <= most_w).then_some(plane)
+    }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+/// The formulas inside lines that the page network found, each with the area to cut and the box of its
+/// words, in the units of `Line::place`.
+fn inline_formulas(page: &PageText) -> Vec<(Math, [f64; 4], [f64; 4])> {
+    let mut out = Vec::new();
+    let Some(sight) = &page.sight else { return out };
+    for region in sight.regions.iter().filter(|r| r.kind == Seen::Inline) {
+        let [x0, y0, x1, y1] = region.area.map(|v| v as f64);
+        let middle = (y0 + y1) / 2.0;
+        // The line that the network looked at for it.
+        let mut best = None;
+        for (i, line) in page.lines.iter().enumerate() {
+            let off = (line.place.y - middle).abs();
+            let meets = line.place.x0 < x1 && x0 < line.place.x1;
+            let is_nearer = match best {
+                Some((_, o)) => off < o,
+                None => true,
+            };
+            if meets && off < 0.25 * line.place.height && is_nearer {
+                best = Some((i, off));
+            }
+        }
+        let Some((i, _)) = best else { continue };
+        let line = &page.lines[i];
+        let inside = |w: &Word| {
+            let middle = (w.extent.0 + w.extent.1) / 2.0;
+            x0 <= middle && middle <= x1
+        };
+        let Some(from) = line.words.iter().position(|w| inside(w)) else { continue };
+        let to = from + line.words[from..].iter().take_while(|w| inside(w)).count();
+        let (left, right) =
+            (x0.min(line.words[from].extent.0), x1.max(line.words[to - 1].extent.1));
+        let height = line.place.height;
+        if !(right > left && height > 0.0) {
+            continue;
+        }
+        let core = [left, line.place.y - height / 2.0, right, line.place.y + height / 2.0];
+        let area = [
+            left - BESIDE_INLINE * height,
+            line.place.y - ABOVE * height,
+            right + BESIDE_INLINE * height,
+            line.place.y + ABOVE * height,
+        ];
+        out.push((Math { line: i, from, to, latex: String::new() }, area, core));
+    }
+    out
 }
 
-/// What the lines of a formula cover, with some paper around, but without a number at the end of a
-/// line such as "(12)" or "(2.3a)", which isn't part of the formula.
-fn area_of(lines: &[&Line]) -> Option<[f64; 4]> {
+/// The ink of a plane that belongs to a formula, with `MARGIN` of paper around: each piece of ink that
+/// meets one of `boxes`, or doesn't reach the plane's edge, and isn't dust.
+pub fn own_ink(plane: Plane, boxes: &[[usize; 4]]) -> Option<Plane> {
+    let (h, w) = (plane.h, plane.w);
+    let is_ink = |i: usize| plane.data[i] >= INKED;
+    let in_box =
+        |x: usize, y: usize| boxes.iter().any(|b| b[0] <= x && x < b[2] && b[1] <= y && y < b[3]);
+    // 0 is paper or not looked at yet, 1 is dropped ink, 2 is kept ink.
+    let mut state = vec![0u8; h * w];
+    let mut stack = Vec::new();
+    let mut piece = Vec::new();
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for start in 0..h * w {
+        if state[start] != 0 || !is_ink(start) {
+            continue;
+        }
+        piece.clear();
+        stack.push(start);
+        state[start] = 1;
+        let (mut meets, mut at_edge) = (false, false);
+        while let Some(i) = stack.pop() {
+            piece.push(i);
+            let (x, y) = (i % w, i / w);
+            meets |= in_box(x, y);
+            at_edge |= x == 0 || y == 0 || x + 1 == w || y + 1 == h;
+            for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                let (nx, ny) = (x as isize + dx, y as isize + dy);
+                if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
+                    continue;
+                }
+                let n = ny as usize * w + nx as usize;
+                if state[n] == 0 && is_ink(n) {
+                    state[n] = 1;
+                    stack.push(n);
+                }
+            }
+        }
+        if meets || (!at_edge && piece.len() >= DUST) {
+            for &i in &piece {
+                state[i] = 2;
+                let (x, y) = (i % w, i / w);
+                (left, top, right, bottom) =
+                    (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
+            }
+        }
+    }
+    if right <= left || bottom <= top {
+        return None;
+    }
+    // The smooth edges of kept ink stay, those of dropped ink go with it.
+    let (left, top) = (left.saturating_sub(1), top.saturating_sub(1));
+    let (right, bottom) = ((right + 1).min(w), (bottom + 1).min(h));
+    let (oh, ow) = (bottom - top + 2 * MARGIN, right - left + 2 * MARGIN);
+    let mut data = vec![0.0f32; oh * ow];
+    for y in top..bottom {
+        for x in left..right {
+            let i = y * w + x;
+            let near_dropped = || {
+                (y.saturating_sub(1)..(y + 2).min(h)).any(|ny| {
+                    (x.saturating_sub(1)..(x + 2).min(w)).any(|nx| state[ny * w + nx] == 1)
+                })
+            };
+            let keep = state[i] == 2 || (state[i] == 0 && !near_dropped());
+            if keep {
+                data[(y - top + MARGIN) * ow + x - left + MARGIN] = plane.data[i];
+            }
+        }
+    }
+    Some(Plane { h: oh, w: ow, data })
+}
+
+/// What the lines of a formula cover, with some paper around, and the box of each line's words, but
+/// without a number at the end of a line such as "(12)" or "(2.3a)", which isn't part of the formula.
+fn area_of(lines: &[&Line]) -> Option<([f64; 4], Vec<[f64; 4]>)> {
     let (mut x0, mut y0, mut x1, mut y1) =
         (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     let height = lines.iter().map(|line| line.place.height).fold(0.0, f64::max);
+    let mut cores = Vec::new();
     for line in lines {
         let mut words = &line.words[..];
         if let Some((last, rest)) = words.split_last()
@@ -475,15 +650,25 @@ fn area_of(lines: &[&Line]) -> Option<[f64; 4]> {
         {
             words = rest;
         }
+        let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
         for word in words {
-            x0 = x0.min(word.extent.0);
-            x1 = x1.max(word.extent.1);
+            left = left.min(word.extent.0);
+            right = right.max(word.extent.1);
         }
+        let half = line.place.height / 2.0;
+        if right > left {
+            cores.push([left, line.place.y - half, right, line.place.y + half]);
+        }
+        (x0, x1) = (x0.min(left), x1.max(right));
         y0 = y0.min(line.place.y - ABOVE * line.place.height);
         y1 = y1.max(line.place.y + ABOVE * line.place.height);
     }
     let is_sound = x1 > x0 && y1 > y0 && height > 0.0;
-    is_sound.then(|| [x0 - BESIDE * height, y0, x1 + BESIDE * height, y1])
+    is_sound.then(|| ([x0 - BESIDE * height, y0, x1 + BESIDE * height, y1], cores))
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Whether a word is the number of an equation.
