@@ -15,6 +15,9 @@ from .paths import DATA
 
 FILE = DATA / "benchmark-keys/keys.npy"
 WORDS = 8
+# Of a page's runs, the share that a benchmark's page has too, from which on the page is that one. The same page has
+# most of them. A licence note or a set phrase has a few in a hundred.
+PAGE_SHARE = 0.2
 
 
 def runs(text: str) -> set[str]:
@@ -45,6 +48,21 @@ def in_benchmarks(texts: list[str], known: np.ndarray) -> np.ndarray:
         at = np.minimum(np.searchsorted(known, values), len(known) - 1)
         shared[places[known[at] == values].astype(np.int64)] = True
     return shared
+
+
+def page_in_benchmarks(texts: list[str], known: np.ndarray | None) -> bool:
+    """Whether a page, given by the texts of its lines in their order, is a benchmark's page. A line alone can't tell,
+    as most lines have fewer than eight words."""
+    found = [run for run in runs(" ".join(texts)) if says_something(run)]
+    if known is None or not found:
+        return False
+    shared = in_benchmarks(found, known)
+    return shared.sum() >= 3 and shared.mean() >= PAGE_SHARE
+
+
+def pdf_in_benchmarks(document, known: np.ndarray | None) -> bool:
+    """Whether a page of a PDF that pypdfium2 has opened is a benchmark's page, by its text."""
+    return any(page_in_benchmarks(document[i].get_textpage().get_text_range().splitlines(), known) for i in range(len(document)))
 
 
 def load() -> np.ndarray | None:

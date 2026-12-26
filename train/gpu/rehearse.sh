@@ -13,6 +13,11 @@ data=$(realpath "${NETRA_DATA:-../netra-data}")
 small=$(mktemp -d "${TMPDIR:-/tmp}/rehearsal.XXXX")
 trap 'rm -rf "$small"' EXIT
 mkdir -p "$small/lines" "$small/work" "$small/runs"
+# The first N shards of a folder. A `find | sort | head` would end the rehearsal under pipefail once there are many.
+first_of() {
+  local files=("$1"/*.npz)
+  if [ -e "${files[0]}" ]; then printf '%s\n' "${files[@]:0:$2}"; fi
+}
 for part in fonts text pdfs scans benchmark-keys; do [ -e "$data/$part" ] && ln -s "$data/$part" "$small/$part"; done
 # The jobs remove archives that they have used, so these are links to single files.
 for part in doclaynet pubtables fintabnet; do
@@ -25,7 +30,7 @@ for facts in "$data"/fonts*.json; do [ -e "$facts" ] && cp "$facts" "$small"; do
 # One shard of each kind is enough.
 for kind in "$data"/lines/*/; do
   [ -d "$kind" ] || continue
-  first=$(find "$kind" -name '*.npz' | sort | head -n 1)
+  first=$(first_of "$kind" 1)
   [ -n "$first" ] && mkdir -p "$small/lines/$(basename "$kind")" && ln -s "$first" "$small/lines/$(basename "$kind")/"
 done
 rm -rf "$small"/lines/{real-more,real-languages,pdf-more,latin-pdf,broad-more} # the jobs make these
@@ -35,8 +40,7 @@ if [ -d "$data/formulas/texts" ]; then
   ln -s "$data/formulas/texts" "$small/formulas/texts"
   for kind in drawn pages; do
     for part in train test; do
-      [ -d "$data/formulas/$kind/$part" ] || continue # with pipefail, a find that fails would end the rehearsal
-      first=$(find "$data/formulas/$kind/$part" -name '*.npz' | sort | head -n 1)
+      first=$(first_of "$data/formulas/$kind/$part" 1)
       [ -n "$first" ] && mkdir -p "$small/formulas/$kind/$part" && ln -s "$first" "$small/formulas/$kind/$part/"
     done
   done
@@ -45,7 +49,7 @@ fi
 for kind in arxiv-math arxiv-math-test; do
   [ -d "$data/regions/$kind" ] || continue
   mkdir -p "$small/regions/$kind"
-  find "$data/regions/$kind" -name '*.npz' | sort | head -n 4 | xargs -r ln -s -t "$small/regions/$kind"
+  first_of "$data/regions/$kind" 4 | xargs -r ln -s -t "$small/regions/$kind"
 done
 touch "$small/work/uploaded"
 export NETRA_DATA=$small REHEARSAL=1 OMP_NUM_THREADS=1 OPENCV_LOG_LEVEL=ERROR
@@ -55,7 +59,11 @@ export SMALL_FORMULA="--steps 12 --checks 1 --check-count 12 --limit 300 --pixel
 export SMALL_DRAW="--limit 200 --cores 2" SMALL_QUANTIZE="--count 16 --check 16 --threads 1"
 export SMALL_PAGES="--count 24" SMALL_TABLES="--count 40" SMALL_PAPER_PAGES="--count 2"
 export SMALL_SIGHT="--steps 3 --checks 1 --pixels 600000 --check-count 4 --loaders 1"
-[ -e "$small/benchmark-keys" ] || SMALL_PAPER_PAGES+=" --unchecked" # nothing of it is kept
+# Without the numbers of the benchmarks' pages none is left out, which doesn't matter here, as nothing of it is kept.
+if [ ! -e "$small/benchmark-keys" ]; then
+  mkdir -p "$small/benchmark-keys"
+  python -c "import numpy, sys; numpy.save(sys.argv[1], numpy.zeros(0, numpy.uint64))" "$small/benchmark-keys/keys.npy"
+fi
 python train/gpu/supervise.py "$plan" --work "$small/work" --cores "${CORES:-12}" --every 0.5 --wait 1 --patience 0.02 --quiet 0.05
 python - "$small/work" <<'P'
 import json, sys

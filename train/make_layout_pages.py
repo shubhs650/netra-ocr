@@ -99,6 +99,8 @@ def fetch():
             with urllib.request.urlopen(ask, timeout=60) as answer, open(path, "ab") as f:
                 while data := answer.read(1 << 22):
                     f.write(data)
+                    if f.tell() % (1 << 30) < len(data):  # a word now and then, or it looks as if it hangs
+                        print(f"{path.name}: {f.tell() >> 30} of {size >> 30} GB", flush=True)
         except OSError as error:
             print(f"{error}; goes on", flush=True)
             time.sleep(5 * attempt)

@@ -37,6 +37,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from make_lines import SHARD, write  # noqa: E402
 from make_scan_lines import Book, _state, match  # noqa: E402
+from netra import known  # noqa: E402
 from netra.charset import plain, to_charset  # noqa: E402
 from netra.languages import RISE  # noqa: E402
 from netra.paths import DATA  # noqa: E402
@@ -71,7 +72,7 @@ def clean(text: str) -> str:
 def pages(folder: Path) -> list[tuple[str, str, str, str]]:
     """The name of each page that may be typed, train or test, its picture's address and its text."""
     csv.field_size_limit(10**9)
-    found = []
+    found, keys = [], known.load()
     for number, name in COLLECTIONS.items():
         path = folder / f"{number}.zip"
         if not path.exists():
@@ -85,6 +86,8 @@ def pages(folder: Path) -> list[tuple[str, str, str, str]]:
             if any(n in (r["Campaign"] + r["Item"]).lower() for n in NEVER):
                 continue
             if len(text) < 300 or text.count("[?") > 3 or max(years, default=0) > LAST_YEAR or 0 < max(years, default=0) < 1885:
+                continue
+            if known.page_in_benchmarks([text], keys):  # besides the campaigns that olmOCR-bench took its pages from
                 continue
             split = "test" if random.Random(r["ItemId"]).random() < 0.05 else "train"
             address = re.sub(r"/full/[^/]*/", f"/full/{WIDTH},/", r["DownloadUrl"].replace("http:", "https:"))

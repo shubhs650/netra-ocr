@@ -271,7 +271,8 @@ def test_corpus():
 
 
 def test_known():
-    """A line that says what a benchmark's page says stays out of the packed file, and the others keep their places."""
+    """A line that says what a benchmark's page says stays out of the packed file, and the others keep their places.
+    A page is found by all its lines."""
     import pack_lines
     from make_lines import write
     from netra import known
@@ -295,6 +296,11 @@ def test_known():
             known.FILE = before
     assert left_out == (0, 1) and list(widths) == [600] * 4
     assert list(np.frombuffer(pixels, np.uint8)[:: 32 * 600]) == [1, 3, 4, 5]
+    # A page by its short lines, which none says enough alone; a page of other words with one set phrase isn't one.
+    column = ["The committee met on Tuesday,", "and heard from the owners", "of both mills."]
+    assert not known.in_benchmarks(column, keys).any() and known.page_in_benchmarks(column, keys)
+    other = [f"Line {i} of another page says something else entirely, as pages do" for i in range(5)]
+    assert not known.page_in_benchmarks(other + column, keys) and not known.page_in_benchmarks(column, None)
 
 
 def test_wear():
@@ -310,7 +316,8 @@ def test_wear():
 
 
 def test_supervisor():
-    """A plan's jobs run in order, again after a failure, and fillers give way."""
+    """A plan's jobs run in order, again after a failure, and fillers give way. A job that needs one that failed is
+    held, and those that wait for it to end go on."""
     import subprocess
 
     plan = """
@@ -345,6 +352,10 @@ def test_supervisor():
         name = "never"
         after = ["broken"]
         command = "true"
+        [[job]]
+        name = "after-never"
+        ended = ["never"]
+        command = "true"
         """
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "plan.toml").write_text(plan.format(folder))
@@ -353,7 +364,8 @@ def test_supervisor():
         subprocess.run([sys.executable, program, f"{folder}/plan.toml", "--work", folder, *options], check=True, capture_output=True, timeout=50)
         jobs = __import__("json").loads((Path(folder) / "state.json").read_text())["jobs"]
         assert {n: j["state"] for n, j in jobs.items()} == {"first": "done", "second": "done", "filler": "done", "broken": "failed",
-                                                              "broken-early": "failed", "hangs": "failed", "last": "done", "never": "waiting"}
+                                                              "broken-early": "failed", "hangs": "failed", "last": "done", "never": "held",
+                                                              "after-never": "done"}
         assert "2" in (Path(folder) / "order").read_text() and (Path(folder) / "end").exists()
 
 

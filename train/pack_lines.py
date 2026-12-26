@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Turns shards of lines into one file for each kind, which `train_broad.py` keeps in memory.
 
-    python train/pack_lines.py real pdf short [--out DATA/packed] [--workers 4] [--remove]
+    python train/pack_lines.py real pdf short [--out DATA/packed] [--workers 4] [--remove] [--unchecked]
 
 `netra/corpus.py` describes the files. Lines whose text has an unknown character are left out, and so are
-those with more characters than columns, and those with words of a benchmark's page if `netra/known.py` finds its
-file. A folder may get more shards later: then pack it again. `--remove` deletes each folder of shards once it is
+those with more characters than columns, and those with words of a benchmark's page, by the file of `netra/known.py`.
+Without that file it stops, unless --unchecked says that the lines were compared otherwise. A folder may get more
+shards later: then pack it again. `--remove` deletes each folder of shards once it is
 packed, as the disk doesn't hold both.
 """
 
@@ -63,6 +64,8 @@ def pack(folder: Path, out: Path, pool) -> str:
                 f.write(pixels)
                 parts.append(rest)
                 bad += left_out
+            if first and first % (10 * AT_ONCE) == 0:
+                print(f"{folder.name}: {first} of {len(shards)} shards", flush=True)
     widths, classes, lengths = (np.concatenate(p) for p in zip(*parts))
     np.savez_compressed(out.with_suffix(".npz"), widths=widths, classes=classes, lengths=lengths)
     part.rename(out.with_suffix(".pixels"))
@@ -78,9 +81,10 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--there", action="store_true", help="leave out the folders that aren't there")
     p.add_argument("--remove", action="store_true", help="delete each folder of shards once it is packed")
+    p.add_argument("--unchecked", action="store_true", help="pack without the file of netra/known.py")
     a = p.parse_args()
-    if known.load() is None:
-        print(f"{known.FILE} isn't there, so lines from the benchmarks' pages would stay in", flush=True)
+    if known.load() is None and not a.unchecked:
+        sys.exit(f"{known.FILE} isn't there, so lines from the benchmarks' pages would stay in; benchmark/overlap.py --keys writes it")
     with ProcessPoolExecutor(a.workers) as pool:
         for name in a.folders:
             if a.there and not any((a.lines / name).glob("*.npz")):

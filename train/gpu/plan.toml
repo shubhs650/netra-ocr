@@ -18,10 +18,12 @@ command = "nvidia-smi || true; python train/gpu/measure.py $SMALL_SPEED"
 name = "pack"
 cores = 4
 command = """
-until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+train/gpu/await.sh $NETRA_DATA/work/uploaded
 python train/pack_lines.py broad real pdf short pdf-short --workers 4"""
 
 # ---- What the long runs need. The machine makes it for itself while the trials run, in about 30 hours of one core.
+# The jobs that make lines of documents first wait for the numbers of the benchmarks' pages, which upload.sh sends
+# first, so that they leave out such pages.
 
 [[job]]
 name = "fonts"
@@ -45,13 +47,16 @@ command = "[ -n \"$REHEARSAL\" ] || { python train/fetch_languages.py --only pdf
 [[job]]
 name = "letters"
 cores = 4
-command = "[ -n \"$REHEARSAL\" ] || { python train/make_letter_lines.py --workers 4 --hours 6; }"
+command = """
+train/gpu/await.sh $NETRA_DATA/benchmark-keys/keys.npy
+[ -n "$REHEARSAL" ] || { python train/make_letter_lines.py --workers 4 --hours 6; }"""
 
 # 48 pages from each of 810 old books, and 144 from each of 67 in other languages.
 [[job]]
 name = "old-books"
 cores = 6
 command = """
+train/gpu/await.sh $NETRA_DATA/benchmark-keys/keys.npy
 python train/make_scan_lines.py --stream 48 --split train --folder real-more --rise --workers 6 $SMALL_BOOKS
 python train/make_scan_lines.py --stream 144 --split train --folder real-languages --list scans_languages.tsv --rise --workers 6 $SMALL_BOOKS"""
 
@@ -65,13 +70,17 @@ command = "python train/make_lines.py --broad --name broad-more --shards ${SMALL
 name = "papers"
 ended = ["arxiv", "old-books"]
 cores = 6
-command = "python train/make_pdf_lines.py --more --workers 6 $SMALL_PAPERS"
+command = """
+train/gpu/await.sh $NETRA_DATA/benchmark-keys/keys.npy
+python train/make_pdf_lines.py --more --workers 6 $SMALL_PAPERS"""
 
 [[job]]
 name = "language-papers"
 ended = ["language-pdfs", "made-lines"]
 cores = 6
-command = "python train/make_pdf_lines.py --languages --workers 6 $SMALL_PAPERS"
+command = """
+train/gpu/await.sh $NETRA_DATA/benchmark-keys/keys.npy
+python train/make_pdf_lines.py --languages --workers 6 $SMALL_PAPERS"""
 
 # Whatever of it there is by then, without the lines that a benchmark's page has too. The shards go once they are
 # packed, since the disk and the memory were counted without them.
@@ -96,7 +105,7 @@ name = "formula-draw"
 after = ["formula-tex"]
 cores = 6
 command = """
-until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+train/gpu/await.sh $NETRA_DATA/work/uploaded
 python train/make_formulas.py draw --name drawn2 --seed 2 --each 1 --cores 6 $SMALL_DRAW"""
 
 # ---- Reader: trials of 20 minutes, each with one thing changed.
@@ -178,7 +187,7 @@ name = "formula-base"
 memory = 12
 hours = 0.4
 command = """
-until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+train/gpu/await.sh $NETRA_DATA/work/uploaded
 python train/train_formula.py --run formula-base --arch s --hours 0.33 --checks 3 --check-count 2000 $SMALL_FORMULA"""
 
 [[job]]
@@ -186,7 +195,7 @@ name = "formula-wear-low"
 memory = 12
 hours = 0.4
 command = """
-until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+train/gpu/await.sh $NETRA_DATA/work/uploaded
 python train/train_formula.py --run formula-wear-low --arch s --hours 0.33 --checks 3 --check-count 2000 --wear 0.4 $SMALL_FORMULA"""
 
 [[job]]
@@ -194,7 +203,7 @@ name = "formula-wear-high"
 memory = 12
 hours = 0.4
 command = """
-until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+train/gpu/await.sh $NETRA_DATA/work/uploaded
 python train/train_formula.py --run formula-wear-high --arch s --hours 0.33 --checks 3 --check-count 2000 --wear 1 $SMALL_FORMULA"""
 
 [[job]]
@@ -202,7 +211,7 @@ name = "formula-rate-up"
 memory = 12
 hours = 0.4
 command = """
-until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+train/gpu/await.sh $NETRA_DATA/work/uploaded
 python train/train_formula.py --run formula-rate-up --arch s --hours 0.33 --checks 3 --check-count 2000 --rate 2e-3 $SMALL_FORMULA"""
 
 [[job]]
@@ -210,7 +219,7 @@ name = "formula-wide"
 memory = 12
 hours = 0.4
 command = """
-until [ -e $NETRA_DATA/work/uploaded ]; do sleep 5; done
+train/gpu/await.sh $NETRA_DATA/work/uploaded
 python train/train_formula.py --run formula-wide --arch s --hours 0.33 --checks 3 --check-count 2000 --pixels 4000000 $SMALL_FORMULA"""
 
 [[job]]

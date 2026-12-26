@@ -128,9 +128,12 @@ Estimated from the files that we have here. The shards of the lines that the mac
 | PDFs, fonts, texts, Python, runs | 15 | |
 | Most at one time | about 230 | about 105 |
 
-So the volume has 300 GB, and a machine with less than 110 GB of memory is too small. The programs share one copy
-of the lines in memory, and the system can drop part of it when the memory runs short, which slows the training but
-doesn't stop it. `setup.sh` warns if either is too little.
+So the volume has 300 GB, and the machine should have 110 GB of memory or more: this is the computer's memory, not
+the GPU's. Only the long runs of the reader need it all, as they read about 87 GB of lines, and the programs take some
+10 GB beside. The programs share one copy of the lines in memory, and the system can drop part of it when the memory
+runs short, which slows the training but doesn't stop it. With 64 GB a third of the lines would come from the disk
+each time: `waiting_percent` in the numbers of reader-l shows within its first hour whether the GPU waits for them,
+and if it does, fewer lines of papers go in. `setup.sh` warns if the disk or the memory is too little.
 
 ## Benchmarks stay out
 
@@ -138,8 +141,12 @@ doesn't stop it. `setup.sh` warns if either is too little.
 numbers in common between our lines and all four benchmarks and ParseBench-2 (2026-12-26). But the machine
 fetches 7,700 papers, 880 books and 31,600 letters that nobody has compared. So `overlap.py --keys` writes a number
 for each eight words in a row on the benchmarks' pages, `upload.sh` sends these numbers without any text, and
-`train/pack_lines.py` leaves out each line that has one of them and says how many there were.
-
+`train/pack_lines.py` leaves out each line that has one of them and says how many there were. It stops if the
+numbers aren't there. Most lines have fewer than eight words, so the programs that make lines of papers, old books and
+letters also look at whole pages: a page of which a fifth of the runs are on a benchmark's page goes, and with a page
+of a paper the whole paper. On 2026-12-26 that caught 745 of 761 benchmark pages and none of 4,437 pages of our own
+papers, of which only 2 had a tenth of their runs on a benchmark page. The jobs that make lines wait for the numbers,
+which `upload.sh` sends first.
 ## Rules for the money
 
 - **Hour 8, first gate.** If the best trial of broad-s isn't below a score of 1.45 after 20 minutes, or its curve
