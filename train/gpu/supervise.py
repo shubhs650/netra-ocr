@@ -17,7 +17,8 @@ A plan is a file with one [[job]] for each:
 
 The plan is read again when it changes, so jobs can be added while others run. A job that fails starts again,
 three times at most, and holds up only those that need it. So does a job that writes nothing for --quiet hours, as
-it hangs. A job that is done isn't run again, also not
+it hangs. A job held up so counts as over for those that only wait for it to end. A job that is done isn't run again,
+also not
 after a restart of the machine. WORK/state.json always tells how things stand. Files in WORK/orders do the
 rest: `stop` ends everything, `skip-NAME` drops a job, `again-NAME` runs one again.
 """
@@ -187,13 +188,29 @@ class Supervisor:
                 self.of(name).update(state="waiting", tries=0)
         return True
 
+    def hold(self):
+        """A job that needs one that failed can't run, so it is held, which counts as over for `ended`. It waits
+        again when the one that failed is run again."""
+        changed = True
+        while changed:
+            changed = False
+            for name, job in self.plan.items():
+                own = self.of(name)
+                needs = [m for m in job["after"] if self.of(m)["state"] in ("failed", "held")]
+                if own["state"] == "waiting" and needs:
+                    own["state"], changed = "held", True
+                    self.say(f"{name} is held, as {', '.join(needs)} failed")
+                elif own["state"] == "held" and not needs:
+                    own["state"], changed = "waiting", True
+
     def ready(self) -> list[str]:
         """Jobs that could start now, in the order of the plan, and fillers last."""
+        self.hold()
         now = time.time()
         found = [n for n, j in self.plan.items()
                  if self.of(n)["state"] == "waiting" and self.of(n).get("not_before", 0) <= now
                  and all(self.of(m)["state"] in ("done", "skipped") for m in j["after"])
-                 and all(self.of(m)["state"] in ("done", "skipped", "failed") for m in j["ended"])]
+                 and all(self.of(m)["state"] in ("done", "skipped", "failed", "held") for m in j["ended"])]
         return sorted(found, key=lambda n: self.plan[n]["filler"])
 
     def fits(self, name: str, beside: list[str]) -> bool:
